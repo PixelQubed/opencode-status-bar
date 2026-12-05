@@ -1,0 +1,146 @@
+/**
+ * The allowance model shared by the server capture and the window.
+ *
+ * An allowance window is only ever built from values a provider or OpenCode reported. Nothing here estimates a
+ * percentage: a window without a reported or exactly derivable figure keeps `usedPercent` undefined, and the window
+ * shows what it does know (a reset time, an exhausted flag) instead.
+ */
+
+/** How long a window lasts, as the provider names it or as its length implies. */
+export type WindowKind = "five-hour" | "daily" | "weekly" | "monthly" | "rolling" | "minute" | "cooldown" | "budget" | "other"
+
+/** Where an observation came from. Shown in the detail view, so the user can judge it. */
+export type SourceKind =
+  | "response-headers" // headers of a model response OpenCode received
+  | "socket-frame" // a frame of a model WebSocket OpenCode received
+  | "opencode-usage" // OpenCode's own usage endpoint (Go allowance and Console budgets)
+  | "acp-cooldown" // the Antigravity ACP plugin's quota cooldown
+
+export interface AllowanceWindow {
+  /** Stable within a provider, e.g. `anthropic-unified:5h`. */
+  readonly id: string
+  readonly kind: WindowKind
+  /** Provider wording of the window, e.g. `7d_opus`, when it is more specific than `kind`. */
+  readonly scope?: string
+  /** The window's length in seconds, when reported. */
+  readonly windowSeconds?: number
+  /** Percentage used, 0–100, as reported or derived exactly from reported remaining and limit. */
+  readonly usedPercent?: number
+  readonly remaining?: number
+  readonly limit?: number
+  readonly unit?: "requests" | "tokens" | "input-tokens" | "output-tokens" | "usd"
+  /** When the window resets, epoch milliseconds. */
+  readonly resetsAt?: number
+  /** The provider said this window is exhausted or rejecting requests. */
+  readonly limited?: boolean
+  /** Provider status word, e.g. `allowed_warning`. */
+  readonly status?: string
+  /** When this was observed, epoch milliseconds. */
+  readonly observedAt: number
+  readonly source: SourceKind
+  /** The raw header or field names the window was read from. */
+  readonly fields: readonly string[]
+  /** The model whose response carried the observation. */
+  readonly model?: string
+}
+
+/** A provider's own throttling notice (HTTP 429 or a retry delay), kept apart from allowance windows. */
+export interface Throttle {
+  readonly at: number
+  readonly status?: number
+  readonly retryAfterMs?: number
+  readonly message?: string
+  readonly model?: string
+}
+
+export interface ProviderAllowance {
+  readonly providerID: string
+  readonly windows: readonly AllowanceWindow[]
+  readonly throttle?: Throttle
+  readonly updatedAt: number
+}
+
+export interface Snapshot {
+  readonly version: 1
+  readonly revision: number
+  readonly capture: boolean
+  readonly providers: readonly ProviderAllowance[]
+}
+
+/**
+ * What the bar says about a window.
+ * - `unknown`: no figure was ever reported.
+ * - `stale`: the figure is older than the stale limit, or the window has reset since it was observed.
+ * - `exhausted`: the provider reported it exhausted, rejecting, or at 100 %.
+ * - `warning`: at or above the warning threshold, or the provider said it is close.
+ * - `ok`: reported and below the threshold.
+ */
+export type AllowanceState = "unknown" | "stale" | "exhausted" | "warning" | "ok"
+
+export interface ClassifyOptions {
+  readonly now: number
+  readonly staleAfterMs: number
+  readonly warnAt: number
+}
+
+export function classify(window: AllowanceWindow | undefined, options: ClassifyOptions): AllowanceState {
+  if (!window) return "unknown"
+  // A window that has reset since it was observed no longer describes the present, whatever it said.
+  if (window.resetsAt !== undefined && window.resetsAt <= options.now) return "stale"
+  if (options.now - window.observedAt > options.staleAfterMs) return "stale"
+  if (window.limited || (window.usedPercent !== undefined && window.usedPercent >= 100) || window.remaining === 0) return "exhausted"
+  if (window.usedPercent === undefined && window.status === undefined) return "unknown"
+  if (window.status === "allowed_warning") return "warning"
+  if (window.usedPercent !== undefined && window.usedPercent >= options.warnAt) return "warning"
+  return "ok"
+}
+
+/** Severity order for choosing what a compact chip shows first. */
+const rank: Record<AllowanceState, number> = { exhausted: 4, warning: 3, ok: 2, stale: 1, unknown: 0 }
+
+/** The window a compact chip leads with: the most severe current one, then the most used, then the shortest. */
+export function headline(windows: readonly AllowanceWindow[], options: ClassifyOptions): AllowanceWindow | undefined {
+  const order = (w: AllowanceWindow) => [rank[classify(w, options)], w.usedPercent ?? -1, -(w.windowSeconds ?? Number.MAX_SAFE_INTEGER)] as const
+  return [...windows].sort((a, b) => {
+    const x = order(a)
+    const y = order(b)
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return (y[i] as number) - (x[i] as number)
+    return 0
+  })[0]
+}
+
+/** Display order of windows in the detail view: shortest first, then by id. */
+export function ordered(windows: readonly AllowanceWindow[]): AllowanceWindow[] {
+  const weight: Record<WindowKind, number> = { cooldown: 0, minute: 1, "five-hour": 2, rolling: 3, daily: 4, weekly: 5, monthly: 6, budget: 7, other: 8 }
+  return [...windows].sort((a, b) => weight[a.kind] - weight[b.kind] || (a.windowSeconds ?? 0) - (b.windowSeconds ?? 0) || a.id.localeCompare(b.id))
+}
+
+/** Clamps a reported percentage into 0–100 and rounds to one decimal place; undefined for anything not finite. */
+export function percent(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined
+  return Math.round(Math.min(100, Math.max(0, value)) * 10) / 10
+}
+
+/** The used percentage implied exactly by a reported limit and remaining amount. */
+export function usedFrom(limit: number | undefined, remaining: number | undefined): number | undefined {
+  if (limit === undefined || remaining === undefined || !(limit > 0) || remaining < 0) return undefined
+  return percent(((limit - remaining) / limit) * 100)
+}
+
+/** The kind a window length implies, in seconds. */
+export function kindFromSeconds(seconds: number | undefined): WindowKind {
+  if (seconds === undefined) return "other"
+  if (seconds <= 120) return "minute"
+  if (Math.abs(seconds - 5 * 3600) <= 60) return "five-hour"
+  if (Math.abs(seconds - 86_400) <= 3600) return "daily"
+  if (Math.abs(seconds - 7 * 86_400) <= 3600) return "weekly"
+  if (seconds >= 28 * 86_400 && seconds <= 31 * 86_400) return "monthly"
+  return "other"
+}
+
+/** Epoch milliseconds from a value that may be seconds or milliseconds since the epoch. */
+export function epochMs(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined
+  // Seconds stay below 1e11 until the year 5138; milliseconds have been above 1e12 since 2001.
+  return value < 1e11 ? Math.round(value * 1000) : Math.round(value)
+}

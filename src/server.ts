@@ -1,0 +1,72 @@
+/**
+ * Server part: observes the allowance headers and socket frames of model responses OpenCode already receives, and
+ * serves the latest figures to the window. It never sends a request, never reads a body, never changes a response or
+ * frame, and never throws into OpenCode: every observer is wrapped.
+ */
+import { Plugin } from "@opencode/plugin"
+import { readFrame } from "./core/frames"
+import { readHeaders } from "./core/headers"
+import { Tracker } from "./core/tracker"
+import { STATUS_BAR_ID, StatusRpc } from "./rpc"
+
+const STORAGE_KEY = "allowances.v1"
+const SAVE_DELAY_MS = 2000
+
+export default Plugin.define({
+  id: STATUS_BAR_ID,
+  async setup(ctx) {
+    const capture = ctx.options.capture !== false
+    let saved: unknown
+    try {
+      saved = await ctx.storage.get(STORAGE_KEY)
+    } catch {
+      saved = undefined
+    }
+    const tracker = new Tracker(saved)
+
+    const rpc = await ctx.rpc.register(StatusRpc, {
+      snapshot: async () => tracker.snapshot(capture, Date.now()) as unknown as Record<string, unknown>,
+    })
+
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = tracker.onChange(() => {
+      void rpc.events.emit("changed", { revision: tracker.revision }).catch(() => undefined)
+      if (timer) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void ctx.storage.set(STORAGE_KEY, tracker.serialize(Date.now()) as never).catch(() => undefined)
+      }, SAVE_DELAY_MS)
+    })
+
+    const registrations: { dispose(): Promise<void> }[] = [rpc]
+    if (capture) {
+      registrations.push(
+        await ctx.session.hook("http.response", input => {
+          try {
+            const now = Date.now()
+            const reading = readHeaders(input.response.headers, { now, status: input.response.status, model: input.model.id })
+            tracker.observe(input.model.providerID, reading, now)
+          } catch {
+            // An observer must never disturb the request it watches.
+          }
+        }),
+        await ctx.session.hook("experimental.ws.receive", input => {
+          try {
+            const now = Date.now()
+            const reading = readFrame(input.frame, { now, model: input.model.id })
+            if (reading) tracker.observe(input.model.providerID, reading, now)
+          } catch {
+            // As above.
+          }
+        }),
+      )
+    }
+
+    return async () => {
+      stop()
+      if (timer) clearTimeout(timer)
+      await ctx.storage.set(STORAGE_KEY, tracker.serialize(Date.now()) as never).catch(() => undefined)
+      for (const registration of registrations) await registration.dispose().catch(() => undefined)
+    }
+  },
+})

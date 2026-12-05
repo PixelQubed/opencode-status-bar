@@ -1,0 +1,72 @@
+/**
+ * The Desktop part: the bar in the window's bottom strip, its Settings page and two palette commands. It has no
+ * main-process part; the server part (src/server.ts) supplies allowance figures through src/rpc.ts.
+ */
+import { Command, Plugin, SettingsPage, Slot, Store, Style } from "@opencode/plugin/gui"
+import { Schema } from "effect"
+import { DEFAULT_PREFS, normalise, type Prefs } from "./core/prefs"
+import { i18n } from "./i18n"
+import { Bar } from "./gui/bar"
+import { PAGE, SettingsView, type PrefsStore } from "./gui/settings"
+import { createStatus } from "./gui/status"
+import { styles } from "./gui/styles"
+
+// Stored loosely and repaired by `normalise`, so a value saved by another version never fails to load.
+const prefsSchema = Schema.Struct({
+  visible: Schema.Boolean,
+  widgets: Schema.Array(Schema.Struct({ id: Schema.String, on: Schema.Boolean, side: Schema.Literals(["start", "end"]) })),
+  warnAt: Schema.Number,
+  staleMinutes: Schema.Number,
+  allowanceDisplay: Schema.Literals(["used", "left"]),
+  allowanceScope: Schema.Literals(["active", "all"]),
+  labels: Schema.Boolean,
+})
+
+export default Plugin.define({
+  i18n,
+  stores: { prefs: Store.global(prefsSchema, DEFAULT_PREFS as typeof prefsSchema.Type) },
+  setup(ctx) {
+    const store = ctx.stores.prefs
+    const prefs = (): Prefs => normalise(store.value as Prefs)
+    const prefsStore: PrefsStore = {
+      get value() {
+        return prefs()
+      },
+      set: next => store.set(next as typeof prefsSchema.Type),
+    }
+    const status = createStatus(ctx)
+    const openSettings = () => ctx.layout.settings(PAGE)
+
+    ctx.add(Style, styles)
+    ctx.add(Slot, {
+      at: "window.bottom",
+      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} />,
+    })
+    ctx.add(SettingsPage, (): SettingsPage => ({
+      id: PAGE,
+      title: ctx.t("title"),
+      icon: "layout-bottom",
+      entries: [
+        { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
+        { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
+        { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
+        { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold" },
+        { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
+      ],
+      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} />,
+    }))
+    ctx.add(Command, (): Command => ({
+      id: "toggle",
+      title: ctx.t("command.toggle"),
+      description: ctx.t("command.toggle.description"),
+      keywords: "status bar footer quota usage",
+      run: () => prefsStore.set({ ...prefs(), visible: !prefs().visible }),
+    }))
+    ctx.add(Command, (): Command => ({
+      id: "settings",
+      title: ctx.t("command.settings"),
+      keywords: "status bar footer quota usage settings",
+      run: openSettings,
+    }))
+  },
+})
