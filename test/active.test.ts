@@ -147,6 +147,17 @@ describe("codex app-server", () => {
     expect(seen.some(c => c.input)).toBe(false)
     expect(working.reader.status().find(r => r.id === "codex")).toMatchObject({ state: "none" })
   })
+  test("a failed direct read is enough to try the CLI, even when the provider lookup finds nothing", async () => {
+    const h = harness({
+      fetch: async () => new Response("no", { status: 401 }),
+      present: async () => undefined,
+      run: async (_f, args, _e, io) => (io?.input ? CODEX : args[0] === "--version" ? "2.1.334" : args[0] === "usage" ? AGY : CLAUDE),
+    })
+    h.reader.setEnabled(true)
+    h.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 5))
+    expect(h.reader.status().find(r => r.id === "codex")).toMatchObject({ state: "ok" })
+  })
 })
 
 describe("command reader", () => {

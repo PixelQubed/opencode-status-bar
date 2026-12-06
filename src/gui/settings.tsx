@@ -7,6 +7,9 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
 import { age } from "../core/format"
+import { LOGO_NAMES, logoChoice } from "../core/provider-logo"
+import { hasLogo } from "./provider-logos"
+import { MAX_CODEX_PATH, cleanCodexPath, isAbsolutePath } from "../core/codex-path"
 import {
   ACP_REFRESH,
   CONTEXT_WARN_CHOICES,
@@ -94,9 +97,26 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
     for (const id of p().providerHidden) if (!rows.some(r => r.id === id)) rows.push({ id, name: id, windows: 0 })
     return rows
   })
+  // Icon choices: automatic (the provider's own logo, else its initial), any bundled logo, the initial, a host icon.
+  const iconOptions = [
+    { value: "auto", label: t("settings.provider.icon.auto") },
+    ...Object.entries(LOGO_NAMES)
+      .filter(([id]) => hasLogo(id))
+      .map(([id, label]) => ({ value: logoChoice(id), label })),
+    { value: "initial", label: t("settings.provider.icon.initial") },
+    ...PROVIDER_ICONS.map(icon => ({ value: icon as string, label: t(`icon.${icon}`) })),
+  ]
   // Rows are keyed by provider id, so saving a name does not rebuild the row (and the field) being typed in.
   const providerIds = createMemo(() => providerRows().map(r => r.id), [], { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) })
   const rowOf = (id: string) => providerRows().find(r => r.id === id) ?? { id, name: id, windows: 0 }
+  // The Codex CLI location as typed; sent to the server part when applied (Enter or the button), not on every key.
+  const [codexDraft, setCodexDraft] = createSignal<string | undefined>()
+  const applyCodex = () => {
+    const value = codexDraft()
+    if (value === undefined) return
+    setCodexDraft(undefined)
+    void props.status.setCodexPath(value)
+  }
   // What the user is typing in a name field, kept as typed (a trailing space is lost once the name is cleaned).
   const [draft, setDraft] = createSignal<Record<string, string>>({})
   const setName = (id: string, value: string) => {
@@ -308,7 +328,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                 <ctx.ui.Select<string>
                   label={t("settings.provider.icon", { provider: row.name })}
                   value={p().providerIcons[row.id] ?? "auto"}
-                  options={[{ value: "auto", label: t("settings.provider.icon.auto") }, ...PROVIDER_ICONS.map(icon => ({ value: icon as string, label: t(`icon.${icon}`) }))]}
+                  options={iconOptions}
                   onChange={value => setIcon(row.id, value)}
                 />
                 <ctx.ui.Switch checked={!p().providerHidden.includes(row.id)} label={row.name} hideLabel onChange={shown => setProvider(row.id, shown)} />
@@ -382,6 +402,25 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
           </div>
         </ctx.ui.SettingsRow>
         <Show when={props.status.activeReads()}>
+          <ctx.ui.SettingsRow
+            id="codex-path"
+            title={t("settings.codex")}
+            description={`${t("settings.codex.description")} ${props.status.codexFound() ? t("settings.codex.found") : t("settings.codex.missing")}`}
+          >
+            <div class="osb-order osb-codex-controls">
+              <ctx.ui.TextInput
+                label={t("settings.codex")}
+                placeholder={t("settings.codex.placeholder")}
+                value={codexDraft() ?? props.status.codexPath()}
+                invalid={codexDraft() !== undefined && cleanCodexPath(codexDraft()) !== "" && !isAbsolutePath(cleanCodexPath(codexDraft()))}
+                onInput={value => setCodexDraft(value.slice(0, MAX_CODEX_PATH))}
+                onSubmit={() => applyCodex()}
+              />
+              <ctx.ui.Button size="small" variant="ghost" disabled={codexDraft() === undefined} onClick={() => applyCodex()}>
+                {t("settings.codex.apply")}
+              </ctx.ui.Button>
+            </div>
+          </ctx.ui.SettingsRow>
           <For each={props.status.activeResults()}>
             {r => (
               <ctx.ui.SettingsRow id={`active-${r.id}`} title={r.name} description={`${t(`settings.active.state.${r.state}`)}${r.message ? ` · ${r.message}` : ""} · ${age(Date.now() - r.at)}`}>

@@ -69,13 +69,25 @@ export class ActiveReader {
     this.schedule(2_000)
   }
 
-  /** The user asked for a read now; honoured at most once a minute. */
-  refresh(): Promise<void> {
-    if (!this.on) return Promise.resolve()
-    if (this.running) return this.running
-    if (this.deps.now() - this.lastRun < ACTIVE_MIN_GAP_MS) return Promise.resolve()
+  /** Whether the command-line tool of a command source can be found now. */
+  hasBinary(id: string): boolean {
+    const source = SOURCES.find((s): s is CommandSource => s.kind === "command" && s.id === id)
+    return source ? this.deps.binary(source) !== undefined : false
+  }
+
+  /**
+   * The user asked for a read now; honoured at most once a minute, unless `force` (a changed setting must be tried at
+   * once). A read in progress is waited for, then repeated when forced, since it may have used the old setting.
+   */
+  async refresh(force = false): Promise<void> {
+    if (!this.on) return
+    if (this.running) {
+      await this.running
+      if (!force) return
+    }
+    if (!force && this.deps.now() - this.lastRun < ACTIVE_MIN_GAP_MS) return
     this.stopTimer()
-    return this.run()
+    await this.run()
   }
 
   dispose() {
@@ -126,7 +138,10 @@ export class ActiveReader {
     const latch = this.latched.get(source.id)
     if (latch) return result("error", latch)
     try {
-      const provider = await this.deps.present(source.requires).catch(() => undefined)
+      let provider = await this.deps.present(source.requires).catch(() => undefined)
+      // A fallback runs when its direct read failed (not when nothing is connected): a failed read means a sign-in exists,
+      // whatever the provider lookup says.
+      if (!provider && source.fallbackFor && this.results.get(source.fallbackFor)?.state === "error") provider = {}
       if (!provider) return result("none", "Provider not in use")
       // A provider configured with its own key or endpoint is not the subscription, so there is no plan to read.
       const settings = provider.settings

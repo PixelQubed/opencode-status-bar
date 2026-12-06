@@ -413,6 +413,13 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     await ctx.client.rpc(StatusRpc).setActive({ enabled }).catch(() => undefined)
     await reload()
   }
+  /** Where the user says the Codex CLI is (empty: found by itself), and whether the server part can find it. */
+  const codexPath = () => snapshot()?.active?.codexPath ?? ""
+  const codexFound = () => snapshot()?.active?.codexFound === true
+  const setCodexPath = async (value: string) => {
+    await ctx.client.rpc(StatusRpc).setActive({ codexPath: value }).catch(() => undefined)
+    await reload()
+  }
   const refreshActive = async () => {
     await ctx.client.rpc(StatusRpc).refreshActive({}).catch(() => undefined)
     await reload()
@@ -516,6 +523,9 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     activeReads,
     activeResults,
     setActiveReads,
+    codexPath,
+    codexFound,
+    setCodexPath,
     refreshActive,
     link,
     capture: () => snapshot()?.capture ?? true,

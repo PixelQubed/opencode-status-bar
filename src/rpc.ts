@@ -17,7 +17,7 @@ export const StatusRpc = Rpc.define({
       output: { type: "object" },
     },
     setActive: {
-      input: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"], additionalProperties: false },
+      input: { type: "object", properties: { enabled: { type: "boolean" }, codexPath: { type: "string", maxLength: 400 } }, additionalProperties: false },
       output: { type: "object" },
     },
     refreshActive: {

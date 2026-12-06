@@ -30,9 +30,11 @@ export const RING_CENTERS = ["none", "percent", "icon"] as const
 export const RING_WEIGHTS = ["thin", "normal", "bold"] as const
 export const PROVIDER_STYLES = ["name", "icon", "both"] as const
 export type ProviderStyle = (typeof PROVIDER_STYLES)[number]
-/** Host icons a provider can be given; any other value is ignored. An unset provider shows its initial. */
+/** Host icons a provider can be given; any other value is ignored. An unset provider shows its own logo, else its initial. */
 export const PROVIDER_ICONS = ["providers", "models", "brain", "cube", "key", "globe", "cloud-upload", "server", "monitor", "code", "flask", "puzzle", "speed-test", "waveform", "shield", "graduation-cap", "glasses", "fork", "terminal", "status"] as const
-export type ProviderIcon = (typeof PROVIDER_ICONS)[number]
+/** A stored choice: a host icon, "initial", or `logo:<id>` (a bundled provider logo; an unknown id shows the initial). */
+export type ProviderIcon = (typeof PROVIDER_ICONS)[number] | "initial" | `logo:${string}`
+const LOGO_CHOICE = /^logo:[a-z0-9-]{1,40}$/
 export const MAX_PROVIDER_NAME = 24
 export type Typeface = (typeof TYPEFACES)[number]
 export type Size = (typeof SIZES)[number]
@@ -187,7 +189,7 @@ function cleanNames(value: unknown): Record<string, string> {
 function cleanIcons(value: unknown): Record<string, ProviderIcon> {
   const out: Record<string, ProviderIcon> = {}
   if (!isRecord(value)) return out
-  for (const [id, raw] of Object.entries(value).slice(0, 64)) if (validID(id) && (PROVIDER_ICONS as readonly unknown[]).includes(raw)) out[id] = raw as ProviderIcon
+  for (const [id, raw] of Object.entries(value).slice(0, 64)) if (validID(id) && (raw === "initial" || (typeof raw === "string" && LOGO_CHOICE.test(raw)) || (PROVIDER_ICONS as readonly unknown[]).includes(raw))) out[id] = raw as ProviderIcon
   return out
 }
 

@@ -10,9 +10,10 @@ import { headerMap, readHeaders } from "./core/headers"
 import { SeenCounter } from "./core/seen"
 import { ActiveReader } from "./active"
 import { spawn } from "node:child_process"
-import { accessSync, constants, readdirSync } from "node:fs"
+import { accessSync, constants, readdirSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { delimiter, dirname, join } from "node:path"
+import { cleanCodexPath, resolveCodex, type CodexFs } from "./core/codex-path"
 import { json } from "./core/json"
 import { Tracker } from "./core/tracker"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
@@ -27,22 +28,40 @@ const accessible = (path: string) => {
     return false
   }
 }
-/** The native Codex executable inside an npm global install in `dir`, if there is one. */
+/**
+ * The native Codex executable inside an npm install: `dir` is the npm global folder (with `node_modules/@openai/codex`
+ * in it) or the `@openai/codex` package folder itself.
+ */
 const codexNative = (dir: string): string | undefined => {
-  try {
-    const scope = join(dir, "node_modules", "@openai", "codex", "node_modules", "@openai")
-    for (const platform of readdirSync(scope)) {
-      if (!platform.startsWith("codex-")) continue
-      const vendor = join(scope, platform, "vendor")
-      for (const triple of readdirSync(vendor)) {
-        const exe = join(vendor, triple, "bin", process.platform === "win32" ? "codex.exe" : "codex")
-        if (accessible(exe)) return exe
+  for (const scope of [join(dir, "node_modules", "@openai", "codex", "node_modules", "@openai"), join(dir, "node_modules", "@openai")]) {
+    try {
+      for (const platform of readdirSync(scope)) {
+        if (!platform.startsWith("codex-")) continue
+        const vendor = join(scope, platform, "vendor")
+        for (const triple of readdirSync(vendor)) {
+          const exe = join(vendor, triple, "bin", process.platform === "win32" ? "codex.exe" : "codex")
+          if (accessible(exe)) return exe
+        }
       }
+    } catch {
+      // Not an npm install here.
     }
-  } catch {
-    // Not an npm install here.
   }
   return undefined
+}
+const codexFs: CodexFs = {
+  kind: path => {
+    try {
+      const stat = statSync(path)
+      return stat.isDirectory() ? "dir" : stat.isFile() ? "file" : undefined
+    } catch {
+      return undefined
+    }
+  },
+  join,
+  dirname,
+  native: codexNative,
+  windows: process.platform === "win32",
 }
 const SAVE_DELAY_MS = 2000
 const ANNOUNCE_DELAY_MS = 1000
@@ -66,6 +85,8 @@ export default Plugin.define({
     } catch {
       activeSaved = undefined
     }
+    // Where the user says the Codex CLI is (empty: look it up from the environment and PATH).
+    let codexPath = cleanCodexPath((activeSaved as { codexPath?: unknown } | undefined)?.codexPath)
     let rpcRef: { events: { emit(name: "changed", value: { revision: number }): Promise<unknown> } } | undefined
     const active = new ActiveReader({
       // The credential is resolved from OpenCode's own store inside the server part and goes nowhere but the request.
@@ -84,6 +105,12 @@ export default Plugin.define({
         return record ? { settings: record.settings } : undefined
       },
       binary: source => {
+        // A location the user gave wins; if it holds nothing runnable the source reports "not found" rather than
+        // quietly using another Codex.
+        if (source.id === "codex" && codexPath) {
+          const found = resolveCodex(codexPath, codexFs)
+          return found && accessible(found) ? found : undefined
+        }
         const named = process.env[source.binaryEnv]
         if (named) return accessible(named) ? named : undefined
         for (const dir of (process.env.PATH ?? "").split(delimiter)) {
@@ -133,13 +160,24 @@ export default Plugin.define({
       clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
     })
     active.setEnabled((activeSaved as { enabled?: unknown } | undefined)?.enabled === true)
-    const activeState = () => ({ enabled: active.enabled, results: active.status() })
+    
+    const activeState = () => ({
+      enabled: active.enabled,
+      results: active.status(),
+      codexPath,
+      codexFound: active.hasBinary("codex"),
+    })
 
     const rpc = await ctx.rpc.register(StatusRpc, {
       snapshot: async () => json({ ...tracker.snapshot(capture, Date.now()), seen: seen.list(), active: activeState() }),
       setActive: async input => {
-        active.setEnabled((input as { enabled?: unknown } | null)?.enabled === true)
-        await ctx.storage.set(ACTIVE_KEY, { enabled: active.enabled } as never).catch(() => undefined)
+        const given = (input ?? {}) as { enabled?: unknown; codexPath?: unknown }
+        if (typeof given.enabled === "boolean") active.setEnabled(given.enabled)
+        const moved = typeof given.codexPath === "string" && cleanCodexPath(given.codexPath) !== codexPath
+        if (typeof given.codexPath === "string") codexPath = cleanCodexPath(given.codexPath)
+        await ctx.storage.set(ACTIVE_KEY, { enabled: active.enabled, codexPath } as never).catch(() => undefined)
+        // A new location is tried at once, so the settings page can say whether the CLI was found.
+        if (moved && active.enabled) await active.refresh(true).catch(() => undefined)
         return json(activeState())
       },
       refreshActive: async () => {

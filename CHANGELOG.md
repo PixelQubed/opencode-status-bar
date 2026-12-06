@@ -19,6 +19,14 @@ Widget and UX refinement on top of the initial candidate.
 - Providers: a custom display name per provider, a choice of icon per provider, and a "Provider mark" setting
   (name, icon, or icon and name). The ring centre of an allowance shows the provider's icon (its initial by default)
   instead of a clock.
+- Provider marks are the providers' own monochrome logos (the ones OpenCode uses; they follow the text colour and the
+  theme), with the initial only as a last resort. Each provider's icon can be set to automatic, any bundled logo, the
+  initial or a host icon. When the mark is shown beside the name, the ring centre stays empty instead of repeating it.
+- A usage warning colours the gauge, never the text beside it. Ring thickness is now the same in pixels at every size
+  (it grew with the ring before, so large rings looked heavy). Tight, normal and loose spacing now differ clearly.
+- Settings, Codex CLI location: type the path of `codex.exe`, the folder it is in, or your npm global folder for the
+  ChatGPT plan read through the Codex CLI; the page says whether it was found. Empty keeps the automatic lookup. A
+  failed direct ChatGPT read now always lets the CLI fallback run.
 - Fixes: the gauge choice (bar or ring) now applies at once instead of after a reload; cells no longer overlap when
   the window is too narrow for every allowance (content is clipped instead).
 - Server part: RPC answers are now valid JSON. A snapshot with an absent reset time or throttle made the host reject

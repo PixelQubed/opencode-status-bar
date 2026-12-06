@@ -4,7 +4,7 @@
  * allowance is the exception, because "unknown" is itself the information (unless the user hides unavailable ones).
  * Each widget also gives a one-line `summary`, which the overflow menu uses when the window is too narrow for the cell.
  */
-import { ErrorBoundary, For, Show, type JSX } from "solid-js"
+import { ErrorBoundary, For, Match, Show, Switch, createMemo, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
@@ -13,7 +13,9 @@ import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
-import { Gauge, Tick } from "./parts"
+import { choiceLogo, logoFor } from "../core/provider-logo"
+import { Gauge, Logo, Tick } from "./parts"
+import { hasLogo } from "./provider-logos"
 import type { ProviderView } from "./status"
 
 export interface CellHooks {
@@ -420,16 +422,32 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     tip: () => t("requests.tip"),
   })
 
-  /** A provider's mark: the icon the user chose, else its initial in a small badge. */
-  const Glyph = (g: { providerID: string; name: string }) => (
-    <Show when={prefs().providerIcons[g.providerID]} fallback={<span class="osb-initial">{initialOf(g.name)}</span>}>
-      {icon => (
-        <span class="osb-icon">
-          <ctx.ui.Icon name={icon() as IconName} size="small" />
-        </span>
-      )}
-    </Show>
-  )
+  /** A provider's mark: the choice the user made, else the provider's own monochrome logo, else its initial. */
+  const Glyph = (g: { providerID: string; name: string }) => {
+    const mark = createMemo<{ kind: "logo"; id: string } | { kind: "icon"; name: string } | { kind: "initial" }>(() => {
+      const choice = prefs().providerIcons[g.providerID]
+      if (choice === "initial") return { kind: "initial" }
+      const logo = choice === undefined ? logoFor(g.providerID, hasLogo) : choiceLogo(choice)
+      if (logo && hasLogo(logo)) return { kind: "logo", id: logo }
+      if (choice !== undefined && !choiceLogo(choice)) return { kind: "icon", name: choice }
+      return { kind: "initial" }
+    })
+    return (
+      <Switch>
+        <Match when={mark().kind === "logo"}>
+          <Logo id={(mark() as { id: string }).id} />
+        </Match>
+        <Match when={mark().kind === "icon"}>
+          <span class="osb-icon">
+            <ctx.ui.Icon name={(mark() as { name: string }).name as IconName} size="small" />
+          </span>
+        </Match>
+        <Match when={true}>
+          <span class="osb-initial">{initialOf(g.name)}</span>
+        </Match>
+      </Switch>
+    )
+  }
 
   // ---- Allowances: one cell per provider
   const providerList = () =>
@@ -497,7 +515,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             <Show when={style() !== "icon"}>
               <span class="osb-label osb-provider">{label()}</span>
             </Show>
-            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
+            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
             <Show
               when={env.detailed() && env.squeeze() < 2 && meters().length > 1}
               fallback={<Tick value={value()} stale={state() === "stale"} />}

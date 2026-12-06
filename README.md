@@ -6,7 +6,8 @@ type (match OpenCode or monospace), size, spacing, dividers, label style and, fo
 (nothing, its percentage or an icon) and how thick it is. **Compact mode** shortens the bar and shows one gauge per
 provider; the bar also thins its allowances by itself when the window is too narrow. Under **Providers and
 allowances** each provider can have its own display name and icon, and **Provider mark** chooses whether the bar
-shows the name, the icon or both.
+shows the name, the icon (the provider's own monochrome logo by default) or both. When the ChatGPT read goes
+through the Codex CLI, **Codex CLI location** (under the plan-usage setting) names where it is if it is not on PATH.
 
 > Status: candidate `0.1.0-rc.2`, for review. Not published (`"private": true`).
 

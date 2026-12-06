@@ -145,6 +145,8 @@ export function parseSnapshot(value: unknown): Snapshot | undefined {
   const active = activeRaw
     ? {
         enabled: activeRaw.enabled === true,
+        codexPath: typeof activeRaw.codexPath === "string" ? activeRaw.codexPath.slice(0, 400) : "",
+        codexFound: activeRaw.codexFound === true,
         results: (Array.isArray(activeRaw.results) ? activeRaw.results : [])
           .filter(isObj)
           .filter(r => typeof r.id === "string" && typeof r.name === "string")

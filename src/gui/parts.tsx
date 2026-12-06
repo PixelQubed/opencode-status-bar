@@ -2,6 +2,12 @@
 import { Show, createEffect, on, type JSX } from "solid-js"
 import { flash } from "./motion"
 import type { Tone } from "./env"
+import { PROVIDER_LOGOS } from "./provider-logos"
+
+/** A provider's bundled monochrome logo; it paints with the current text colour. The markup is this package's own data. */
+export const Logo = (l: { id: string }) => (
+  <svg class="osb-logo" aria-hidden="true" viewBox={PROVIDER_LOGOS[l.id]?.viewBox ?? "0 0 40 40"} innerHTML={PROVIDER_LOGOS[l.id]?.body ?? ""} />
+)
 
 export const Meter = (m: { value: number; tone?: Tone }) => (
   <span class="osb-meter" data-tone={m.tone} aria-hidden="true">

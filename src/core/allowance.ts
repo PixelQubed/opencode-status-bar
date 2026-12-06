@@ -80,7 +80,7 @@ export interface Snapshot {
   readonly providers: readonly ProviderAllowance[]
   readonly seen?: readonly Seen[]
   /** Opt-in active usage reads: whether they are on, and the last attempt per source. */
-  readonly active?: { readonly enabled: boolean; readonly results: readonly ActiveResultView[] }
+  readonly active?: { readonly enabled: boolean; readonly results: readonly ActiveResultView[]; readonly codexPath: string; readonly codexFound: boolean }
 }
 
 export interface ActiveResultView {
