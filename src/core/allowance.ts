@@ -60,11 +60,24 @@ export interface ProviderAllowance {
   readonly updatedAt: number
 }
 
+/** What the server part has seen of one provider's responses since it started: counts and header names, never values. */
+export interface Seen {
+  readonly providerID: string
+  readonly responses: number
+  readonly frames: number
+  /** Responses and frames that carried an allowance figure. */
+  readonly matched: number
+  readonly lastAt: number
+  /** Names of rate-limit-looking headers on responses that carried no figure this plugin understands. */
+  readonly hints: readonly string[]
+}
+
 export interface Snapshot {
   readonly version: 1
   readonly revision: number
   readonly capture: boolean
   readonly providers: readonly ProviderAllowance[]
+  readonly seen?: readonly Seen[]
 }
 
 /**

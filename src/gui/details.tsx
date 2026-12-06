@@ -2,7 +2,7 @@
  * The detail views opened by clicking a widget. Each is a short list of facts, grouped, with the basis of every figure
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
-import { ErrorBoundary, For, Match, Show, Switch, type JSX } from "solid-js"
+import { ErrorBoundary, For, Match, Show, Switch, createSignal, type JSX } from "solid-js"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanDetail } from "../core/contrib"
 import { age, clock, countdown, middle, pct, usd, whole } from "../core/format"
@@ -10,6 +10,7 @@ import { basisOf } from "../core/provenance"
 import { total, type Tokens } from "../core/session-stats"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
 import type { Contributions } from "./contrib"
+import { ManagerRestart } from "./manager"
 import { toneOf, type Env } from "./env"
 import { Meter, Row } from "./parts"
 import type { ProviderView } from "./status"
@@ -100,6 +101,77 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
 
   const others = (current: string) => status.providers().filter(p => p.providerID !== current && p.windows.length > 0 && !prefs().providerHidden.includes(p.providerID))
 
+  // ---- Restarting the server so it loads this plugin's capture: only through the Extension Manager's idle-guarded
+  // restart, and only after a second click, because it also relaunches the app and ends open terminals.
+  const manager = env.ctx.use(ManagerRestart)
+  const [asking, setAsking] = createSignal(false)
+  const [restartNote, setRestartNote] = createSignal<string | undefined>()
+  const restartServer = async () => {
+    setAsking(false)
+    const live = manager()
+    if (live.status !== "active") return
+    try {
+      await live.value.restart({ reason: "Status bar: load the plugin's server part", whenIdle: true, server: true })
+      setRestartNote(t("allowance.restart.requested"))
+    } catch {
+      setRestartNote(t("allowance.restart.failed"))
+    }
+  }
+  const ServerRestart = () => (
+    <div class="osb-actions">
+      <Show
+        when={manager().status === "active"}
+        fallback={
+          <p class="osb-note">
+            {t("allowance.restart.command")} <code>opencode service restart</code>
+          </p>
+        }
+      >
+        <Show
+          when={asking()}
+          fallback={
+            <ctx.ui.Button size="small" variant="ghost" icon="refresh" disabled={restartNote() !== undefined} onClick={() => setAsking(true)}>
+              {t("allowance.restart.button")}
+            </ctx.ui.Button>
+          }
+        >
+          <p class="osb-note">{t("allowance.restart.confirm")}</p>
+          <ctx.ui.Button size="small" variant="ghost" onClick={() => void restartServer()}>
+            {t("allowance.restart.yes")}
+          </ctx.ui.Button>
+          <ctx.ui.Button size="small" variant="ghost" onClick={() => setAsking(false)}>
+            {t("allowance.restart.no")}
+          </ctx.ui.Button>
+        </Show>
+        <Show when={restartNote()}>
+          <p class="osb-note">{restartNote()}</p>
+        </Show>
+      </Show>
+    </div>
+  )
+
+  /** Why a provider has no figure: the server part is old, saw nothing, or saw responses it could not read. */
+  const WhyUnknown = (d: { provider: ProviderView }) => {
+    const seen = () => status.seenOf(d.provider.providerID)
+    return (
+      <Switch>
+        <Match when={!status.serverCurrent()}>
+          <p class="osb-note">{t("allowance.server.old")}</p>
+          <ServerRestart />
+        </Match>
+        <Match when={seen() && seen()!.responses + seen()!.frames > 0 && seen()!.matched === 0}>
+          <p class="osb-note">{t("allowance.seen.none", { count: seen()!.responses + seen()!.frames, provider: d.provider.name })}</p>
+          <Show when={seen()!.hints.length > 0}>
+            <p class="osb-meta">{t("allowance.seen.hints", { names: seen()!.hints.join(", ") })}</p>
+          </Show>
+        </Match>
+        <Match when={true}>
+          <p class="osb-note">{t("allowance.unknown.detail", { provider: d.provider.name })}</p>
+        </Match>
+      </Switch>
+    )
+  }
+
   const AllowanceDetail = (d: { provider: ProviderView }) => {
     const refreshed = () => {
       if (d.provider.providerID === OPENCODE_PROVIDER) {
@@ -113,7 +185,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         <h2>{d.provider.name}</h2>
         <Show
           when={d.provider.windows.length > 0}
-          fallback={<p class="osb-note">{d.provider.providerID === ANTIGRAVITY_PROVIDER ? t("allowance.acp.none") : t("allowance.unknown.detail", { provider: d.provider.name })}</p>}
+          fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
         >
           <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} />}</For>
           <p class="osb-meta">{refreshed()}</p>

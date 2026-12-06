@@ -318,7 +318,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       if (!providerShown(p, v.providerID)) return false
       const has = v.windows.length > 0
       if (p.hideUnavailable && !has) return false
-      return scopeOf(p) === "all" ? has || v.active : v.active
+      return scopeOf(p) === "all" ? has || v.active || v.installed : v.active
     })
 
   const allowance = (providerID: string): Widget => {

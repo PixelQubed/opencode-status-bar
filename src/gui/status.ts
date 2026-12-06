@@ -31,8 +31,10 @@ export interface ProviderView {
   readonly name: string
   readonly windows: readonly AllowanceWindow[]
   readonly throttle?: Throttle
-  /** The provider of the routed session's model. */
+  /** The provider of the routed session's model, or of one of its subagents. */
   readonly active: boolean
+  /** Connected or configured in OpenCode, whether or not it has reported anything. */
+  readonly installed: boolean
   /** When the newest window was observed. */
   readonly observedAt?: number
 }
@@ -393,6 +395,41 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     ])
   })
 
+  // ---- Providers in play: the routed session's model and every subagent's, so a subagent on another provider shows
+  // its allowance too. Read from the session records the host already holds.
+  /** What the server part has seen of a provider's responses; undefined when it predates this reporting. */
+  const seenOf = (providerID: string) => snapshot()?.seen?.find(s => family(s.providerID) === family(providerID))
+  /** The server part answers and reports what it observes, so it is the current one. */
+  const serverCurrent = () => link() === "ready" && snapshot()?.seen !== undefined
+
+  const providersInPlay = createMemo(() => {
+    const ids = new Set<string>()
+    const current = model()?.providerID
+    if (current) ids.add(current)
+    const d = data()
+    const s = session()
+    if (d && s?.id) {
+      for (const id of safe(() => d.session.family(s.id)) ?? []) {
+        const providerID = safe(() => d.session.get(id)?.model?.providerID)
+        if (providerID) ids.add(providerID)
+      }
+    }
+    return [...ids]
+  })
+
+  // ---- Installed providers: those with a connection (stored credential or environment variable) on their
+  // integration, and any the configuration enables explicitly (custom providers). Disabled ones are left out.
+  const installedProviders = createMemo(() => {
+    const s = server()
+    const r = ref()
+    if (!s) return [] as { id: string; name: string }[]
+    const providers = safe(() => s.data.location.provider.list(r as never)) ?? []
+    const connected = new Set((safe(() => s.data.location.integration.list(r as never)) ?? []).filter(i => i.connections.length > 0).map(i => i.id as string))
+    return providers
+      .filter(p => p.activation !== "disabled" && (p.activation === "enabled" || (p.integrationID !== undefined && connected.has(p.integrationID as string))))
+      .map(p => ({ id: p.id as string, name: p.name }))
+  })
+
   const providers = createMemo<ProviderView[]>(() => {
     const byID = new Map<string, { windows: AllowanceWindow[]; throttle?: Throttle }>()
     const put = (id: string, windows: readonly AllowanceWindow[], throttle?: Throttle) => {
@@ -410,18 +447,21 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     const cooldown = liveCooldown()
     const cooldownWindows = cooldown.length ? cooldown : kept(ANTIGRAVITY_PROVIDER)
     if (cooldownWindows.length) put(ANTIGRAVITY_PROVIDER, cooldownWindows)
-    const activeID = model()?.providerID
-    if (activeID && !byID.has(activeID)) {
-      // The routed provider is listed even without telemetry, so the bar can say it is unknown.
-      const match = [...byID.keys()].find(id => family(id) === family(activeID))
-      if (!match) byID.set(activeID, { windows: [] })
+    const inPlay = providersInPlay()
+    const installed = installedProviders()
+    // A provider is listed even without telemetry, so the bar can say it is unknown instead of leaving it out.
+    for (const id of [...inPlay, ...installed.map(p => p.id)]) {
+      if (byID.has(id)) continue
+      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [] })
     }
+    const isInstalled = (providerID: string) => installed.some(p => family(p.id) === family(providerID))
     return [...byID].map(([providerID, entry]) => ({
       providerID,
-      name: providerName(providerID),
+      name: installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
       windows: entry.windows,
       throttle: entry.throttle,
-      active: activeID !== undefined && family(providerID) === family(activeID),
+      active: inPlay.some(id => family(id) === family(providerID)),
+      installed: isInstalled(providerID),
       observedAt: lastObserved(entry.windows),
     }))
   })
@@ -445,6 +485,8 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     sessions,
     activity,
     providers,
+    seenOf,
+    serverCurrent,
     link,
     capture: () => snapshot()?.capture ?? true,
     snapshotAt,

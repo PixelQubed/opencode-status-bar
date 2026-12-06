@@ -2,7 +2,7 @@
  * Adapters from telemetry OpenCode or another plugin already exposes into allowance windows, and validation of the
  * server part's snapshot as the window receives it. All pure.
  */
-import { epochMs, percent, usedFrom, type AllowanceWindow, type ProviderAllowance, type Snapshot, type WindowKind } from "./allowance"
+import { epochMs, percent, usedFrom, type AllowanceWindow, type ProviderAllowance, type Seen, type Snapshot, type WindowKind } from "./allowance"
 
 /** The provider id under which OpenCode's own Go allowance and Console budgets are listed. */
 export const OPENCODE_PROVIDER = "opencode"
@@ -135,7 +135,13 @@ export function parseSnapshot(value: unknown): Snapshot | undefined {
       updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
     })
   }
-  return { version: 1, revision: typeof value.revision === "number" ? value.revision : 0, capture: value.capture !== false, providers }
+  const seen: Seen[] = []
+  for (const s of Array.isArray(value.seen) ? value.seen : []) {
+    if (!isObj(s) || typeof s.providerID !== "string") continue
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
+    seen.push({ providerID: s.providerID, responses: n(s.responses), frames: n(s.frames), matched: n(s.matched), lastAt: n(s.lastAt), hints: Array.isArray(s.hints) ? s.hints.filter((h): h is string => typeof h === "string").slice(0, 20) : [] })
+  }
+  return { version: 1, revision: typeof value.revision === "number" ? value.revision : 0, capture: value.capture !== false, providers, seen: Array.isArray(value.seen) ? seen : undefined }
 }
 
 /** The family of a provider id, for grouping OpenAI and Anthropic variants such as `openai-oauth`. */

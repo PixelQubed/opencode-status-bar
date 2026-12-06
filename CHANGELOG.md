@@ -17,6 +17,17 @@ Widget and UX refinement on top of the initial candidate.
   broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
   every 30 seconds.
 
+### Fixes after first live use
+- Every installed provider (a connection on its integration, or enabled by configuration, so custom providers too) is
+  listed by default, shown as unknown until it reports; the default scope is now all providers.
+- A subagent on another provider now shows that provider's allowance: providers in play include those of the routed
+  session's subagents.
+- The popover says why a provider has no figure: the server part is not the current one, no response seen yet, or
+  responses seen with none carrying a figure (with the names of rate-limit-like headers, never values). When the
+  server part is old it offers "Restart OpenCode when idle" through the Extension Manager's idle-guarded restart
+  (optional; otherwise it shows the command). A second click confirms.
+- The bar no longer overlaps the content above it by 4 px, which could trim the top of the hover highlight; value text
+  has a pixel of vertical room so clipping cannot touch glyph tops.
 ### Gauges and global monitoring
 - Usage gauges can be drawn as a small ring instead of the slim bar (Settings, Usage gauges). Rings follow the same
   tones, hide on very narrow windows and animate only when motion is allowed.

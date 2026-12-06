@@ -82,6 +82,7 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
     setOpen({ id, el })
     if (id === "branch") status.refreshGit()
     if (id === "allowance:opencode") status.refreshOpencodeOnOpen()
+    if (id.startsWith("allowance:")) void status.reload()
   }
   // A tier change can remove the cell a detail view hangs from.
   createEffect(() => {

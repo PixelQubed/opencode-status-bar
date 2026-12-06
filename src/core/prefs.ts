@@ -75,7 +75,7 @@ export const DEFAULT_PREFS: Prefs = {
   contextWarnAt: 80,
   staleMinutes: 30,
   allowanceDisplay: "used",
-  allowanceScope: "active",
+  allowanceScope: "all",
   providerHidden: [],
   density: "compact",
   hideUnavailable: false,
@@ -124,7 +124,7 @@ export function normalise(saved: Saved | undefined): Prefs {
     contextWarnAt: pick(s.contextWarnAt, CONTEXT_WARN_CHOICES, DEFAULT_PREFS.contextWarnAt),
     staleMinutes: pick(s.staleMinutes, STALE_CHOICES, DEFAULT_PREFS.staleMinutes),
     allowanceDisplay: pick(s.allowanceDisplay, ["used", "left"] as const, "used"),
-    allowanceScope: pick(s.allowanceScope, ["active", "all"] as const, "active"),
+    allowanceScope: pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
     providerHidden: Array.isArray(s.providerHidden) ? [...new Set(s.providerHidden.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))].slice(0, 64) : [],
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
     density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",

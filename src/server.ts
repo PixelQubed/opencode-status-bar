@@ -5,7 +5,8 @@
  */
 import { Plugin } from "@opencode/plugin"
 import { readFrame } from "./core/frames"
-import { readHeaders } from "./core/headers"
+import { headerMap, readHeaders } from "./core/headers"
+import { SeenCounter } from "./core/seen"
 import { Tracker } from "./core/tracker"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 
@@ -24,9 +25,10 @@ export default Plugin.define({
       saved = undefined
     }
     const tracker = new Tracker(saved)
+    const seen = new SeenCounter()
 
     const rpc = await ctx.rpc.register(StatusRpc, {
-      snapshot: async () => tracker.snapshot(capture, Date.now()) as unknown as Record<string, unknown>,
+      snapshot: async () => ({ ...tracker.snapshot(capture, Date.now()), seen: seen.list() }) as unknown as Record<string, unknown>,
     })
 
     // Announce at most once a second, with the newest revision, however many responses arrive: every open window
@@ -54,7 +56,8 @@ export default Plugin.define({
           try {
             const now = Date.now()
             const reading = readHeaders(input.response.headers, { now, status: input.response.status, model: input.model.id })
-            tracker.observe(input.model.providerID, reading, now)
+            const matched = tracker.observe(input.model.providerID, reading, now)
+            seen.response(input.model.providerID, headerMap(input.response.headers).keys(), matched, now)
           } catch {
             // An observer must never disturb the request it watches.
           }
@@ -63,7 +66,8 @@ export default Plugin.define({
           try {
             const now = Date.now()
             const reading = readFrame(input.frame, { now, model: input.model.id })
-            if (reading) tracker.observe(input.model.providerID, reading, now)
+            const matched = reading ? tracker.observe(input.model.providerID, reading, now) : false
+            seen.frame(input.model.providerID, matched, now)
           } catch {
             // As above.
           }
