@@ -1,0 +1,86 @@
+{
+  "name": "@pixelqubed/opencode-status-bar",
+  "version": "0.1.0-rc.2",
+  "description": "A compact, configurable status bar for OpenCode V2 Desktop: provider allowances with reset countdowns, context and token use, model and reasoning variant, Git branch, running sessions and server status, from telemetry OpenCode already has.",
+  "author": "PixelQubed",
+  "license": "MIT",
+  "homepage": "https://github.com/PixelQubed/opencode-status-bar#readme",
+  "bugs": {
+    "url": "https://github.com/PixelQubed/opencode-status-bar/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PixelQubed/opencode-status-bar.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-desktop",
+    "status-bar",
+    "quota",
+    "usage",
+    "context-window"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts",
+    "./rpc": "./src/rpc.ts",
+    "./contract": "./src/core/contrib.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "opencode": ">=2.4.5"
+  },
+  "scripts": {
+    "build": "vite build",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun test && bun run build"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "^2.4.5",
+    "effect": "^4.1.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.4.5",
+    "@types/bun": "1.3.14",
+    "@types/node": "^24.0.0",
+    "effect": "4.1.0",
+    "solid-js": "1.9.17",
+    "typescript": "^5.8.0",
+    "vite": "7.3.7",
+    "vite-plugin-solid": "2.11.10"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.1",
+    "glob": "^15.0.0",
+    "minimatch": "^11.0.10",
+    "tar": "^8.1.3"
+  },
+  "opencode": {
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "type": "boolean",
+          "title": "Read allowance headers",
+          "default": true,
+          "description": "Read the allowance headers and frames of model responses OpenCode already receives. Off stops all capture; the bar then shows OpenCode's own figures only."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,312 @@
+/**
+ * The bar follows the host's own inline debug bar (the only built-in `window.bottom` content in 2.4.5): 20 px cells,
+ * monospaced tabular values, 10 px uppercase labels at reduced opacity, a raised-surface hover and the focus border
+ * token for keyboard focus. Colours come from the host's `--v2-*` theme tokens only, so light, dark and custom
+ * themes apply. Which widgets fit is decided by the bar's own width (see bar.tsx), not by hiding cells in CSS; labels,
+ * secondary figures and meters thin out by container query as space shrinks.
+ *
+ * Motion: opacity, colour and transform only, 120–200 ms, on state changes. Nothing waits for it, and the bar's height
+ * never changes. All of it is off under `prefers-reduced-motion` and the host's `data-motion="reduce"`.
+ */
+export const styles = `
+.osb-bar {
+  /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
+  --osb-font: var(--v2-font-family-sans, system-ui, sans-serif);
+  --osb-fs: 11px;
+  --osb-size-h: 28px;
+  --osb-size-cell: 18px;
+  --osb-trim: 0px;
+  --osb-base-h: calc(var(--osb-size-h) - var(--osb-trim));
+  --osb-ring-n: 14;
+  --osb-ring: calc(var(--osb-ring-n) * 1px);
+  --osb-cell-h: calc(var(--osb-size-cell) - var(--osb-trim) / 1.5);
+  --osb-gap: 4px;
+  --osb-padx: 8px;
+  --osb-inner: 5px;
+  --osb-ring-px: 1.5;
+  --osb-ring-font: 6.5px;
+  --osb-ring-glyph: 8px;
+  --osb-h: max(var(--osb-base-h), calc(var(--osb-ring) + 11px));
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: var(--osb-gap);
+  width: 100%;
+  box-sizing: border-box;
+  height: var(--osb-h);
+  min-height: var(--osb-h);
+  padding: 0 10px 9px;
+  color: var(--v2-text-text-muted);
+  font-family: var(--osb-font);
+  font-size: var(--osb-fs);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+  user-select: none;
+  overflow: hidden;
+}
+.osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
+.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-size-h: 25px; --osb-ring-n: 12; --osb-size-cell: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
+.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-size-h: 33px; --osb-ring-n: 18; --osb-size-cell: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
+/* Compact: a shorter bar and tight spacing (an explicit spacing choice below still wins). */
+.osb-bar[data-compact] { --osb-trim: 4px; --osb-gap: 0px; --osb-padx: 3px; --osb-inner: 3px; }
+/* A ring that holds something is larger, and the bar grows with it. */
+.osb-bar[data-center="percent"], .osb-bar[data-center="icon"] { --osb-ring-n: 18; }
+.osb-bar[data-center="percent"][data-size="small"], .osb-bar[data-center="icon"][data-size="small"] { --osb-ring-n: 16; }
+.osb-bar[data-center="percent"][data-size="large"], .osb-bar[data-center="icon"][data-size="large"] { --osb-ring-n: 24; }
+.osb-bar[data-space="tight"] { --osb-gap: 0px; --osb-padx: 3px; --osb-inner: 3px; }
+.osb-bar[data-space="loose"] { --osb-gap: 10px; --osb-padx: 12px; --osb-inner: 8px; }
+.osb-bar[data-weight="thin"] { --osb-ring-px: 1; }
+.osb-bar[data-weight="bold"] { --osb-ring-px: 2.25; }
+.osb-group { display: flex; align-items: center; gap: var(--osb-gap); min-width: 0; overflow: hidden; }
+.osb-bar[data-sep] .osb-group > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before,
+.osb-bar[data-sep] .osb-group[data-side="end"] > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  margin-inline-end: var(--osb-gap);
+  background: var(--v2-border-border-muted);
+  flex-shrink: 0;
+}
+.osb-group[data-side="end"] { margin-inline-start: auto; justify-content: flex-end; }
+.osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
+
+.osb-cell {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--osb-inner);
+  min-height: var(--osb-cell-h);
+  max-width: 260px;
+  flex-shrink: 0;
+  padding: 1px var(--osb-padx);
+  border-radius: 4px;
+  color: var(--v2-text-text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  min-width: 0;
+}
+/* An allowance says everything it has to; the bar thins it step by step when space runs out, so it is never cut with an ellipsis. */
+.osb-cell[data-widget^="allowance"] { max-width: none; }
+.osb-cell[data-widget^="allowance"] .osb-value { overflow: visible; text-overflow: clip; }
+.osb-cell:hover, .osb-cell[aria-expanded="true"] {
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-base);
+}
+.osb-cell:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-cell [data-component="icon"], .osb-cell svg { flex-shrink: 0; opacity: 0.85; }
+.osb-cell[data-tone="success"] .osb-icon { color: var(--v2-state-fg-success); }
+/* A warning or danger state colours the marks (icon, gauge, dot), never the text beside them. */
+.osb-cell[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
+.osb-cell[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
+.osb-cell .osb-meter { color: var(--osb-tone, currentColor); }
+.osb-cell[data-tone="muted"] { color: var(--v2-text-text-faint); }
+.osb-icon { display: inline-flex; align-items: center; }
+.osb-overflow { padding-inline: 4px; }
+
+.osb-label {
+  font-size: 1em;
+  line-height: 1;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.osb-bar[data-case="upper"] .osb-label {
+  font-size: 0.91em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.osb-provider { opacity: 0.85; }
+/* A provider's mark: its monochrome logo (painted in the text colour); a provider with no logo shows its initial. */
+.osb-logo { width: 1.25em; height: 1.25em; flex-shrink: 0; color: var(--v2-text-text-base); opacity: 0.9; }
+/* A provider mark never takes a usage colour, whatever the cell reports. */
+.osb-cell .osb-mark, .osb-cell .osb-mark * { color: var(--v2-text-text-base); }
+.osb-ring-glyph .osb-logo { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); }
+.osb-initial {
+  display: inline-grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 4px;
+  background: var(--v2-background-bg-layer-03, var(--v2-border-border-muted));
+  color: var(--v2-text-text-base);
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.osb-ring-glyph .osb-initial { width: auto; height: auto; background: none; font-size: calc(var(--osb-ring-font) * 1.5); font-weight: 700; }
+.osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; padding-block: 1px; }
+.osb-sub { opacity: 0.7; }
+.osb-dirty { color: var(--v2-state-fg-warning); opacity: 0.9; }
+.osb-sep { width: 1px; height: 12px; background: var(--v2-border-border-muted); margin: 0 3px; flex-shrink: 0; }
+
+.osb-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: var(--v2-text-text-faint); }
+.osb-dot[data-tone="success"] { background: var(--v2-state-fg-success); }
+.osb-dot[data-tone="warning"] { background: var(--v2-state-fg-warning); }
+.osb-dot[data-tone="danger"] { background: var(--v2-state-fg-danger); }
+
+/* A slim meter: the bar shows proportion at a glance; the number beside it is the exact figure. */
+.osb-meter {
+  position: relative;
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--v2-background-bg-layer-03, var(--v2-border-border-muted));
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.osb-meter > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: currentColor; opacity: 0.9; }
+.osb-meter[data-tone="muted"] > span { opacity: 0.35; }
+.osb-ring[data-tone="warning"], .osb-meter[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
+.osb-ring[data-tone="danger"], .osb-meter[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
+.osb-ring { position: relative; display: inline-grid; place-items: center; width: var(--osb-ring); height: var(--osb-ring); flex-shrink: 0; color: var(--osb-tone, currentColor); }
+.osb-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.osb-ring circle { fill: none; stroke-width: calc(var(--osb-ring-px) * 14 / var(--osb-ring-n)); }
+.osb-ring-centre { position: relative; color: var(--v2-text-text-muted); font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.osb-ring-glyph { display: inline-flex; font-size: 0; }
+.osb-ring-glyph [data-component="icon"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
+.osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
+.osb-ring-arc { stroke: currentColor; stroke-linecap: round; opacity: 0.9; }
+.osb-ring[data-tone="muted"] .osb-ring-arc { opacity: 0.35; }
+.osb-stale { font-style: italic; }
+
+/* Detail view */
+.osb-pop {
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(380px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--v2-border-border-base);
+  background: var(--v2-background-bg-layer-01);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  color: var(--v2-text-text-base);
+  font-family: var(--v2-font-family-sans, system-ui, sans-serif);
+  font-size: 12px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.osb-pop:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-pop h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.osb-pop h3 {
+  margin: 10px 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--v2-text-text-muted);
+}
+.osb-pop h3:first-of-type { margin-top: 2px; }
+.osb-dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 0; }
+.osb-dl dt { color: var(--v2-text-text-muted); }
+.osb-dl dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.osb-note { margin: 6px 0 0; color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
+.osb-ok { margin: 2px 0 0; color: var(--v2-state-fg-success); }
+.osb-faint { color: var(--v2-text-text-faint); }
+.osb-add { color: var(--v2-state-fg-success); }
+.osb-del { color: var(--v2-state-fg-danger); }
+.osb-mono { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
+.osb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.osb-list li { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.osb-list li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osb-list li[data-child] { padding-inline-start: 14px; color: var(--v2-text-text-muted); }
+.osb-list li[data-tone="danger"] { color: var(--v2-state-fg-danger); }
+.osb-list li[data-tone="warning"] { color: var(--v2-state-fg-warning); }
+.osb-list li[data-tone="muted"] { color: var(--v2-text-text-faint); }
+.osb-others li, .osb-files li { justify-content: space-between; }
+.osb-others li > span:last-child, .osb-files li > span:last-child { flex-shrink: 0; }
+.osb-files [data-kind="added"] { color: var(--v2-state-fg-success); }
+.osb-files [data-kind="deleted"] { color: var(--v2-state-fg-danger); }
+
+.osb-win { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--v2-border-border-muted); }
+.osb-win:first-of-type { border-top: 0; padding-top: 2px; }
+.osb-win-head { display: flex; align-items: baseline; gap: 8px; }
+.osb-win-head > b { font-weight: 600; }
+.osb-win-head > span { margin-inline-start: auto; }
+.osb-win .osb-meter { width: 100%; height: 5px; }
+.osb-win[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
+.osb-win[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
+.osb-win[data-tone="success"] { --osb-tone: var(--v2-text-text-base); }
+.osb-win .osb-meter { color: var(--osb-tone, var(--v2-text-text-faint)); }
+.osb-badge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 600;
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+}
+.osb-badge[data-tone="warning"] { color: var(--v2-state-fg-warning); }
+.osb-badge[data-tone="danger"] { color: var(--v2-state-fg-danger); }
+.osb-meta { color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
+.osb-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
+
+/* Overflow menu */
+.osb-menu { list-style: none; margin: -4px -6px; padding: 0; display: grid; gap: 1px; }
+.osb-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.osb-item:hover { background: var(--v2-background-bg-layer-02); }
+.osb-item:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-item-name { color: var(--v2-text-text-muted); }
+.osb-item-value { text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
+.osb-item[data-tone="warning"] .osb-item-value { color: var(--v2-state-fg-warning); }
+.osb-item[data-tone="danger"] .osb-item-value { color: var(--v2-state-fg-danger); }
+.osb-item[data-tone="muted"] .osb-item-value { color: var(--v2-text-text-faint); }
+
+/* Settings */
+.osb-order { display: inline-flex; align-items: center; gap: 4px; }
+.osb-codex-controls { gap: 8px; max-width: 100%; min-width: 0; }
+.osb-codex-controls > :first-child { flex: 0 1 260px; width: 260px; min-width: 0; }
+.osb-codex-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
+.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
+.osb-provider-controls > :first-child { flex: 0 1 150px; width: 150px; min-width: 0; }
+.osb-provider-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
+.osb-provider-controls > :not(:first-child) { flex: 0 0 auto; }
+.osb-providers { display: grid; gap: 2px; }
+.osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
+
+/* Narrow windows: secondary text first, then meters. Whole widgets move to the overflow menu (bar.tsx). */
+@container (max-width: 680px) {
+  .osb-label, .osb-sub { display: none; }
+}
+@container (max-width: 420px) {
+  .osb-meter, .osb-ring { display: none; }
+  .osb-cell { max-width: 140px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
+  .osb-ring-arc { transition: stroke-dasharray 200ms ease-out, opacity 200ms ease-out; }
+  .osb-cell { transition: color 160ms ease-out, background-color 100ms ease-out; }
+  .osb-dot { transition: background-color 200ms ease-out; }
+  .osb-slot { animation: osb-in 160ms ease-out; transition: max-width 160ms ease-in, opacity 160ms ease-in; }
+  .osb-slot[data-leaving] { max-width: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+  .osb-dot[data-pulse] { animation: osb-pulse 1.6s ease-in-out infinite; }
+  .osb-pop { animation: osb-pop-in 120ms ease-out; }
+  .osb-pop[data-closing] { animation: osb-pop-out 120ms ease-in forwards; }
+}
+@keyframes osb-in { from { opacity: 0; max-width: 0; } to { opacity: 1; max-width: 520px; } }
+@keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
+:root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot { animation: none !important; transition: none !important; }
+`

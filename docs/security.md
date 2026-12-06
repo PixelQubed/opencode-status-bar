@@ -1,0 +1,38 @@
+# Security notes
+
+## Reporting
+
+Open an issue on the repository that names the problem without exploit detail and asks for a private channel; the
+maintainer will reply there.
+
+## What the plugin can reach
+
+| Capability | Used for | Limits |
+| --- | --- | --- |
+| `http.response` and `experimental.ws.receive` hooks | Reading rate-limit headers and frames | Headers only; frames up to 64 KiB that mention rate limits; bodies are never read or kept |
+| `ctx.integration.connection` (opt-in reads only) | The credential for OpenCode Go or the ChatGPT plan | Sent only to its own allowlisted HTTPS endpoint; never stored, logged, sent over RPC or shown; error text is scrubbed of it |
+| Child processes (opt-in reads only) | `claude -p /usage`, `agy usage --json`, `codex app-server` | No shell; fixed arguments; temporary working directory; 10 s timeout; 256 KB cap; absolute paths only for a typed Codex location |
+| `ctx.storage` | Preferences and the allowance windows seen | Local, the host's own store |
+
+The plugin makes no request in its default configuration, and no model request in any configuration.
+
+## Dependency audit, 2026-12-06 (`0.1.0-rc.2`, lockfile `package-lock.json`)
+
+| Command | Before | After |
+| --- | --- | --- |
+| `npm audit --omit=dev` | 0 vulnerabilities | 0 vulnerabilities |
+| `npm audit` (all dependencies) | 17 (3 critical, 1 high, 13 moderate), all inside `@opencode/plugin` → `@opencode/util` (a development dependency that is not shipped): `tar`, `minimatch`, `glob`, `cross-spawn` and the npm tooling that depends on them | 0 vulnerabilities |
+
+The fix is `overrides` in `package.json` (`tar` ^8.1.3, `minimatch` ^11.0.10, `glob` ^15.0.0, `cross-spawn` ^7.1.1),
+the versions that carry the fixes. They affect only the development tree: the published package declares no runtime
+dependencies, and `effect` and `@opencode/plugin` are peers that the host provides. Remove an override when the SDK
+ships a release that no longer needs it. CI runs `npm audit --omit=dev --audit-level=low` on every change, and the
+publish workflow also runs `npm audit --audit-level=high`.
+
+## Release integrity
+
+- Packages are built on a GitHub-hosted Linux runner from the lockfile (`npm ci --ignore-scripts`), after the check,
+  and the committed GUI bundle must be reproduced byte for byte.
+- The publish job never checks out repository code. It publishes the tarball the qualify job verified, after checking
+  its SHA-256, with npm provenance, in the `npm-publish` environment.
+- A release tag must equal `v<package.json version>` and point at a commit on `main`.

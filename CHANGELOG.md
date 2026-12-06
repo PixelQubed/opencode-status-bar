@@ -1,0 +1,127 @@
+# Changelog
+
+## 0.1.0-rc.2
+
+### Release
+- First public release candidate. Published to npm under the `next` dist-tag by a GitHub workflow (`publish.yml`) from a
+  version tag, after a Linux qualification; CI checks every pull request. See docs/release.md.
+- Dependency audit: no vulnerabilities in the shipped package or in the development tree (overrides for the SDK's
+  vulnerable transitive tooling). Performance and resource audit in docs/performance.md. Provider-mark notices in
+  THIRD_PARTY_NOTICES.md.
+- The README is rewritten with screenshots, installation, settings and the data sources.
+
+### Fixes
+- A box flashed behind a value each time it changed; the highlight is removed, and the bar refits only when something
+  that can change a width has changed, which also lowers work after every refresh.
+- A detailed allowance's text is no longer cut with an ellipsis.
+
+Widget and UX refinement on top of the initial candidate.
+
+### Look and extra information
+- The bar now matches OpenCode: the host's own sans-serif type and sentence-case labels by default. Settings, Look:
+  type (match OpenCode or monospace), size (small, medium, large: text, gauges and bar height together), spacing,
+  dividers and label style.
+- Ring gauges can hold their percentage or a small icon, and have a thickness setting. A ring that holds something is
+  larger and the bar grows with it.
+- Seven optional widgets, off by default: project folder, session title, MCP servers, pending requests, session time,
+  cost and clock. They use data the window already holds; nothing makes a request.
+- Compact mode (Settings, Bar): tighter spacing and a shorter bar, one gauge per provider and no reset countdowns.
+  Whatever the setting, the bar also measures itself and thins the allowances step by step (countdowns, then one
+  gauge per provider, then an icon or initial in place of the name) before anything is clipped. This fixes the
+  OpenAI allowance overlapping its neighbour at moderate window widths.
+- Providers: a custom display name per provider, a choice of icon per provider, and a "Provider mark" setting
+  (name, icon, or icon and name). The ring centre of an allowance shows the provider's icon (its initial by default)
+  instead of a clock.
+- Provider marks are the providers' own monochrome logos (the ones OpenCode uses; they follow the text colour and the
+  theme), with the initial only as a last resort. Each provider's icon can be set to automatic, any bundled logo, the
+  initial or a host icon. When the mark is shown beside the name, the ring centre stays empty instead of repeating it.
+- A usage warning colours the gauge only, never the text or the provider mark beside it. Ring thickness is now the same in pixels at every size
+  (it grew with the ring before, so large rings looked heavy). Tight, normal and loose spacing now differ clearly.
+- Settings, Codex CLI location: type the path of `codex.exe`, the folder it is in, or your npm global folder for the
+  ChatGPT plan read through the Codex CLI; the page says whether it was found. Empty keeps the automatic lookup. A
+  failed direct ChatGPT read now always lets the CLI fallback run.
+- Fixes: the gauge choice (bar or ring) now applies at once instead of after a reload; cells no longer overlap when
+  the window is too narrow for every allowance (content is clipped instead).
+- Server part: RPC answers are now valid JSON. A snapshot with an absent reset time or throttle made the host reject
+  every call (HTTP 500), so the window never received any figure.
+- ChatGPT plan usage can also be read through the Codex CLI's own `app-server` (`account/rateLimits/read`) when the
+  direct read fails, using the Codex sign-in; nothing is sent to any model.
+
+### Data and telemetry
+- Every allowance window states its basis: observed, reported by OpenCode, configured limit, stale or unavailable.
+  Nothing is estimated and subscription usage is never inferred from token counts.
+- Working-tree status beside the branch (changed files, added and removed lines), read locally through OpenCode and
+  refreshed after session activity, on a branch change, on focus and when the detail opens. Ahead/behind is shown as
+  not reported, because OpenCode does not provide it.
+- Activity widget: the routed session's state (idle, running, waiting for you), its agent and the subagent count.
+- Server widget reports MCP server health (connected, failed, needs sign-in) from what OpenCode already knows.
+- Context detail shows compaction information (count, last compaction, compacting now).
+- Windows of the same app share one fetch of the working tree and of Antigravity's cooldown (Web Locks leader and a
+  broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
+  every 30 seconds.
+
+### Active usage reads (opt-in)
+- Settings, Refresh, "Read plan usage directly" (off by default): the server part reads OpenCode Go and ChatGPT plan
+  usage from the providers' own usage endpoints using the credential OpenCode already holds, every five minutes at
+  most, shared by every window. Allowlisted endpoints only, no redirects, the credential never leaves the server part,
+  and each source's last result is listed in Settings. See docs/telemetry.md.
+- Claude and Antigravity are read through their own local commands (`claude -p /usage`, `agy usage --json`) when
+  those providers are in use, with no credential involved; a command whose answer is not provably free of model turns
+  is switched off until the server restarts. Claude's per-model weekly windows are included.
+### Fixes after first live use
+- Every installed provider (a connection on its integration, or enabled by configuration, so custom providers too) is
+  listed by default, shown as unknown until it reports; the default scope is now all providers.
+- A subagent on another provider now shows that provider's allowance: providers in play include those of the routed
+  session's subagents.
+- The popover says why a provider has no figure: the server part is not the current one, no response seen yet, or
+  responses seen with none carrying a figure (with the names of rate-limit-like headers, never values). When the
+  server part is old it offers "Restart OpenCode when idle" through the Extension Manager's idle-guarded restart
+  (optional; otherwise it shows the command). A second click confirms.
+- The bar no longer overlaps the content above it by 4 px, which could trim the top of the hover highlight; value text
+  has a pixel of vertical room so clipping cannot touch glyph tops. The hover highlight is 18 px tall with even gaps above and below, so it no longer touches the window's bottom edge. The bar is 2 px taller, which lifts the content above it, and its cells sit 1 px higher, so the top of the highlight is no longer trimmed.
+### Gauges and global monitoring
+- Usage gauges can be drawn as a small ring instead of the slim bar (Settings, Usage gauges). Rings follow the same
+  tones, hide on very narrow windows and animate only when motion is allowed.
+- Global usage monitoring (Settings, Providers and allowances): lists every provider with telemetry whatever session is
+  routed, or none. Allowances captured from responses already persist across restarts in the server part; OpenCode's
+  meters and Antigravity's cooldown exist only while a session is routed, so with this option on their last reading is
+  kept between sessions and restarts, shown with its own age and as stale once old.
+- Custom and built-in providers are handled alike: the capture is keyed by whatever provider id OpenCode reports and
+  reads standard rate-limit headers, so a custom provider appears once it sends them. Tests cover this.
+### Interoperability
+- Other plugins can contribute widgets through a small window-event protocol (contract 1), with no dependency in either
+  direction. Contributions are validated, clamped, limited to 16, guarded on every call and switched off after three
+  consecutive errors (Settings offers a retry, or forgetting a widget whose plugin is not loaded). Each is removable by
+  event or abort signal, and everything is released when the bar is disposed. The contract types are exported as
+  `@pixelqubed/opencode-status-bar/contract`
+
+### Interface
+- Compact or detailed presentation; low-priority widgets move into a "…" menu on narrow windows instead of vanishing.
+- Detail views state their basis, last observation and other providers' headline figures.
+- Subtle motion: widgets fade in and out, values highlight when they change, activity pulses while running, popovers
+  fade; all off under reduced motion. Nothing delays information and the bar's height never changes.
+
+### Settings
+- Presentation, hide unavailable allowances, per-widget on/off, side and reset, ordering by buttons and Alt+Arrow.
+- Provider switches, separate warning thresholds for allowances and context, stale limit.
+- Refresh choices for the working tree, Antigravity cooldown and OpenCode meters, each bounded.
+- Diagnostics: what the plugin holds (timers, listeners, observers, channels, subscriptions); hiding the bar or
+  disabling the plugin releases all of it.
+
+### Internal
+- Resources are acquired through a ledger and released on dispose; the message-key test fails on any missing string.
+- The saved preference format gained optional fields; the first candidate's `labels` setting migrates to the
+  detailed presentation.
+
+## 0.1.0-rc.1
+
+Initial candidate for review.
+
+- Status bar in the Desktop's `window.bottom` slot with server, branch, sessions, model, context, tokens and
+  allowance widgets, each with a detail view.
+- Passive allowance capture from response headers and WebSocket frames, OpenCode Go meters and budgets, and
+  Antigravity cooldowns; persisted across server restarts for 14 days.
+- Settings page: visibility, labels, per-widget on/off, side and order, allowance scope, display, warning threshold
+  and stale limit.
+- Commands to toggle the bar and open its settings.
+- Isolated Desktop profile script for manual qualification.
