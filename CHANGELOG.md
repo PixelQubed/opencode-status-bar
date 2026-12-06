@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.1.0-rc.2 (unreleased)
+## 0.1.0-rc.2
+
+### Release
+- First public release candidate. Published to npm under the `next` dist-tag by a GitHub workflow (`publish.yml`) from a
+  version tag, after a Linux qualification; CI checks every pull request. See docs/release.md.
+- Dependency audit: no vulnerabilities in the shipped package or in the development tree (overrides for the SDK's
+  vulnerable transitive tooling). Performance and resource audit in docs/performance.md. Provider-mark notices in
+  THIRD_PARTY_NOTICES.md.
+- The README is rewritten with screenshots, installation, settings and the data sources.
+
+### Fixes
+- A box flashed behind a value each time it changed; the highlight is removed, and the bar refits only when something
+  that can change a width has changed, which also lowers work after every refresh.
+- A detailed allowance's text is no longer cut with an ellipsis.
 
 Widget and UX refinement on top of the initial candidate.
 

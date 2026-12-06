@@ -6,7 +6,7 @@
 
 - `OPENCODE_DESKTOP_TEST_ROOT`, `USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA` and `XDG_*` all point inside it,
   and inherited `OPENCODE_*` variables are removed.
-- Its own `config\opencode\opencode.json` lists only this checkout (`file:///P:/Git/tools/opencode-status-bar`).
+- Its own `config\opencode\opencode.json` lists only this checkout (this checkout as a `file://` URL).
 - Its own `service.json` uses loopback port 28961 and a random password that is never printed.
 - `AGY_BIN` points at a missing file, so no Antigravity CLI can start from it.
 - `stop` ends only an `OpenCode.exe` whose every child carries the profile path, and services whose command line
