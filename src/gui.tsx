@@ -4,6 +4,7 @@
  */
 import { Command, Plugin, SettingsPage, Slot, Store, Style } from "@opencode/plugin/gui"
 import { Schema } from "effect"
+import { Diagnostics } from "./core/ledger"
 import { DEFAULT_PREFS, normalise, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
 import { Bar } from "./gui/bar"
@@ -11,7 +12,9 @@ import { PAGE, SettingsView, type PrefsStore } from "./gui/settings"
 import { createStatus } from "./gui/status"
 import { styles } from "./gui/styles"
 
-// Stored loosely and repaired by `normalise`, so a value saved by another version never fails to load.
+// Stored loosely and repaired by `normalise`, so a value saved by another version never fails to load. Fields added
+// after the first candidate are optional, so values saved before them still decode.
+const optional = <S extends Schema.Constraint>(schema: S) => Schema.optionalKey(schema)
 const prefsSchema = Schema.Struct({
   visible: Schema.Boolean,
   widgets: Schema.Array(Schema.Struct({ id: Schema.String, on: Schema.Boolean, side: Schema.Literals(["start", "end"]) })),
@@ -19,7 +22,15 @@ const prefsSchema = Schema.Struct({
   staleMinutes: Schema.Number,
   allowanceDisplay: Schema.Literals(["used", "left"]),
   allowanceScope: Schema.Literals(["active", "all"]),
-  labels: Schema.Boolean,
+  labels: optional(Schema.Boolean),
+  contextWarnAt: optional(Schema.Number),
+  providerHidden: optional(Schema.Array(Schema.String)),
+  density: optional(Schema.Literals(["compact", "detailed"])),
+  hideUnavailable: optional(Schema.Boolean),
+  gitStatus: optional(Schema.Boolean),
+  gitRefresh: optional(Schema.Literals(["activity", "1m", "5m"])),
+  acpRefresh: optional(Schema.Literals(["off", "30s", "1m", "5m"])),
+  usageRefresh: optional(Schema.Literals(["manual", "open"])),
 })
 
 export default Plugin.define({
@@ -34,7 +45,8 @@ export default Plugin.define({
       },
       set: next => store.set(next as typeof prefsSchema.Type),
     }
-    const status = createStatus(ctx)
+    const diagnostics = new Diagnostics()
+    const status = createStatus(ctx, prefs, diagnostics)
     const openSettings = () => ctx.layout.settings(PAGE)
 
     ctx.add(Style, styles)

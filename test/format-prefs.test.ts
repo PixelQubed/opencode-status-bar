@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { age, compact, countdown, middle, pct, usd } from "../src/core/format"
-import { DEFAULT_PREFS, WIDGETS, move, normalise, side } from "../src/core/prefs"
+import { DEFAULT_PREFS, WIDGETS, move, normalise, resetWidget, side } from "../src/core/prefs"
 import { i18n } from "../src/i18n"
 
 describe("format", () => {
@@ -39,7 +39,7 @@ describe("preferences", () => {
       warnAt: 33 as never,
       staleMinutes: 60,
       allowanceDisplay: "remaining" as never,
-      widgets: [{ id: "tokens", on: false, side: "start" }, { id: "nope", on: true, side: "end" }, { id: "tokens", on: true, side: "end" }],
+      widgets: [{ id: "tokens", on: false, side: "start" }, { id: "Not valid", on: true, side: "end" }, { id: "tokens", on: true, side: "end" }],
     })
     expect(p.visible).toBe(false)
     expect(p.warnAt).toBe(80)
@@ -47,6 +47,32 @@ describe("preferences", () => {
     expect(p.allowanceDisplay).toBe("used")
     expect(p.widgets[0]).toEqual({ id: "tokens", on: false, side: "start" })
     expect(p.widgets).toHaveLength(WIDGETS.length)
+  })
+  test("keeps contributed widget ids that are well formed and drops the rest", () => {
+    const p = normalise({ widgets: [{ id: "acme.build", on: true, side: "start" }, { id: "Bad Id!", on: true, side: "end" }, { id: "../x", on: true, side: "end" }] })
+    expect(p.widgets[0]).toEqual({ id: "acme.build", on: true, side: "start" })
+    expect(p.widgets.some(w => w.id === "Bad Id!" || w.id === "../x")).toBe(false)
+    expect(p.widgets).toHaveLength(WIDGETS.length + 1)
+  })
+  test("migrates the first candidate's labels flag", () => {
+    expect(normalise({ labels: true } as never).density).toBe("detailed")
+    expect(normalise({ labels: true, density: "compact" } as never).density).toBe("compact")
+    expect(normalise({} as never).density).toBe("compact")
+  })
+  test("provider list, intervals and thresholds fall back to defaults when invalid", () => {
+    const p = normalise({ providerHidden: ["openai", 3, "openai", ""] as never, gitRefresh: "1s" as never, acpRefresh: "1m", contextWarnAt: 55 as never, usageRefresh: "open" })
+    expect(p.providerHidden).toEqual(["openai"])
+    expect(p.gitRefresh).toBe("activity")
+    expect(p.acpRefresh).toBe("1m")
+    expect(p.contextWarnAt).toBe(80)
+    expect(p.usageRefresh).toBe("open")
+  })
+  test("resetting one widget restores its default place without touching the others", () => {
+    const moved = move(move(DEFAULT_PREFS.widgets, "tokens", -1), "tokens", -1).map(w => (w.id === "tokens" ? { ...w, on: false, side: "start" as const } : w))
+    const reset = resetWidget(moved, "tokens")
+    expect(reset.map(w => w.id)).toEqual(DEFAULT_PREFS.widgets.map(w => w.id))
+    expect(reset.find(w => w.id === "tokens")).toEqual({ id: "tokens", on: true, side: "end" })
+    expect(resetWidget(DEFAULT_PREFS.widgets, "acme.build").at(-1)).toEqual({ id: "acme.build", on: true, side: "end" })
   })
   test("sides and moves", () => {
     expect(side(DEFAULT_PREFS, "start")).toEqual(["server", "branch", "sessions"])

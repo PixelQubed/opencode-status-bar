@@ -1,17 +1,27 @@
 /**
  * The bar's reactive model. Everything is read from data the host has already synced (`ServerRef.data`), the
- * routed composer, this plugin's own server part, and the Antigravity plugin's state. The only requests it makes:
- * - `vcs.sync` once per workspace when the branch has not been read yet (a local Git read by the OpenCode server);
- * - the server part's `snapshot` when it announces a change (local; no network);
- * - the Antigravity plugin's `getState` while an Antigravity model is routed (local; no network);
- * - OpenCode's usage endpoint only when the user presses "Ask OpenCode again".
+ * routed composer, this plugin's own server part, and the Antigravity plugin's state. The only requests it makes, all
+ * local to the OpenCode server or the app (none reaches a provider, none is a model request):
+ * - `vcs.sync` and `mcp.server.sync` once per workspace when the host has not read them yet;
+ * - `vcs.status`, a local Git read, for the working tree: after session activity, on a branch change, when the user
+ *   opens the branch detail, and on the user's chosen timer (none by default);
+ * - this plugin's `snapshot` when its server part announces a change;
+ * - the Antigravity plugin's `getState` while an Antigravity model is routed, on the user's chosen interval;
+ * - OpenCode's usage endpoint only when the user asks, or on opening its detail when the user chose that.
+ * Values that every window needs (working tree, Antigravity state) are fetched by one window and shared, see
+ * `core/shared.ts`. Every timer, listener and subscription is acquired through the ledger so it is released on dispose.
  */
 import { createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { createKeyed, type Context, type MountedSession, type ServerRef } from "@opencode/plugin/gui"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
 import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
+import type { Diagnostics } from "../core/ledger"
+import { ACP_SECONDS, GIT_SECONDS, type Prefs } from "../core/prefs"
+import { lastObserved } from "../core/provenance"
 import { contextUsage, observedModel, running, treeTotals, type SessionLike, type Tokens } from "../core/session-stats"
+import { sharedValue, type Shared } from "../core/shared"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
+import { activityState, compactions, mcpHealth, summariseTree, type TreeSummary } from "../core/workspace"
 import { AntigravityRpc, StatusRpc } from "../rpc"
 
 export type Link = "ready" | "unavailable" | "loading"
@@ -23,6 +33,8 @@ export interface ProviderView {
   readonly throttle?: Throttle
   /** The provider of the routed session's model. */
   readonly active: boolean
+  /** When the newest window was observed. */
+  readonly observedAt?: number
 }
 
 type Ref = { directory: string; workspaceID?: string }
@@ -35,16 +47,21 @@ const safe = <T>(read: () => T): T | undefined => {
   }
 }
 
-export function createStatus(ctx: Context) {
+const USAGE_MIN_GAP_MS = 5 * 60_000
+const RELOAD_MIN_GAP_MS = 30_000
+
+export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics) {
+  const ledger = diag.ledger("status")
+  onCleanup(() => ledger.dispose())
+
   // A clock for countdowns and staleness; the bar redraws minutes, an open detail view seconds.
   const [now, setNow] = createSignal(Date.now())
   const [fast, setFast] = createSignal(false)
   createKeyed(
     () => (fast() ? "fast" : "slow"),
     mode => {
-      const timer = setInterval(() => setNow(Date.now()), mode === "fast" ? 1000 : 15_000)
+      onCleanup(ledger.interval(() => setNow(Date.now()), mode === "fast" ? 1000 : 15_000))
       setNow(Date.now())
-      onCleanup(() => clearInterval(timer))
     },
   )
 
@@ -68,12 +85,28 @@ export function createStatus(ctx: Context) {
     { equals: (a, b) => a?.directory === b?.directory && a?.workspaceID === b?.workspaceID },
   )
 
-  // ---- Server and branch
+  // ---- Server, runtime health and branch
   const connection = () => {
     const s = server()
     if (!s) return undefined
     return { name: s.name, url: s.url, connected: s.connected, compatible: s.compatible, local: s.local, builtin: s.builtin }
   }
+
+  const mcp = createMemo(() => {
+    const s = server()
+    const r = ref()
+    if (!s || !r) return undefined
+    return mcpHealth(safe(() => s.data.location.mcp.server.list(r as never)) as never)
+  })
+  createKeyed(
+    () => {
+      const s = server()
+      const r = ref()
+      return s && r && mcp() === undefined ? { s, r } : undefined
+    },
+    ({ s, r }) => void s.data.location.mcp.server.sync(r as never).catch(() => undefined),
+    { equals: (a, b) => a.s === b.s && a.r === b.r },
+  )
 
   const vcs = createMemo(() => {
     const s = server()
@@ -148,6 +181,8 @@ export function createStatus(ctx: Context) {
     return usage ? { ...usage, tokens: s.tokens as Tokens } : undefined
   })
 
+  const compaction = createMemo(() => (session()?.id ? compactions(messages() as never) : undefined))
+
   const tokens = createMemo(() => {
     const s = session()
     const d = data()
@@ -165,18 +200,87 @@ export function createStatus(ctx: Context) {
     return { ...summary, background: session()?.background ?? [] }
   })
 
+  /** The routed session's own state: what it is doing and whether it is waiting for the user. */
+  const activity = createMemo(() => {
+    const s = session()
+    const d = data()
+    if (!s?.id || !d) return undefined
+    const status = safe(() => d.session.status(s.id))
+    const permissions = safe(() => d.session.permission.list(s.id))?.length ?? 0
+    const forms = safe(() => d.session.form.list(s.id, ref() as never))?.length ?? 0
+    return {
+      state: activityState(status, permissions + forms),
+      waiting: permissions + forms,
+      queued: safe(() => d.session.pending.list(s.id))?.length ?? 0,
+      agent: info()?.agent as string | undefined,
+    }
+  })
+
+  // ---- Working tree: a local Git read, shared between windows
+  const [tree, setTree] = createSignal<TreeSummary | undefined>()
+  const [treeAt, setTreeAt] = createSignal<number | undefined>()
+  let gitShared: Shared | undefined
+  const gitWanted = () => {
+    const p = prefs()
+    const w = p.widgets.find(item => item.id === "branch")
+    return p.visible && p.gitStatus && w?.on === true
+  }
+  createKeyed(
+    () => {
+      const s = server()
+      const r = ref()
+      return s && r && gitWanted() && vcs() ? { s, directory: r.directory, refresh: prefs().gitRefresh } : undefined
+    },
+    key => {
+      setTree(undefined)
+      setTreeAt(undefined)
+      const shared = sharedValue<TreeSummary | undefined>({
+        key: `git:${key.s.id}:${key.directory}`,
+        freshMs: 5_000,
+        intervalMs: GIT_SECONDS[key.refresh] * 1000,
+        fetch: async signal => summariseTree((await key.s.client.vcs.status({ location: { directory: key.directory } }, { signal })).data),
+        onValue: (value, at) => {
+          setTree(value)
+          setTreeAt(at)
+        },
+      })
+      gitShared = shared
+      const release = ledger.add("channels", shared.dispose)
+      onCleanup(() => {
+        release()
+        if (gitShared === shared) gitShared = undefined
+      })
+    },
+    { equals: (a, b) => a.s === b.s && a.directory === b.directory && a.refresh === b.refresh },
+  )
+  const refreshGit = () => gitShared?.refresh()
+  // Files change while the agent works: read again when the routed session stops running, and on a branch change.
+  createKeyed(
+    () => (activity()?.state === "running" ? "running" : undefined),
+    () => onCleanup(refreshGit),
+  )
+  createKeyed(
+    () => vcs()?.branch.current ?? null,
+    () => refreshGit(),
+  )
+
   // ---- Allowances: this plugin's server part
   const [snapshot, setSnapshot] = createSignal<Snapshot | undefined>()
+  const [snapshotAt, setSnapshotAt] = createSignal<number | undefined>()
   const [link, setLink] = createSignal<Link>("loading")
   let pending: Promise<void> | undefined
-  const reload = () => {
+  let lastReload = 0
+  const reload = (force = true) => {
     if (pending) return pending
+    if (!force && Date.now() - lastReload < RELOAD_MIN_GAP_MS) return Promise.resolve()
+    lastReload = Date.now()
     pending = ctx.client
       .rpc(StatusRpc)
       .snapshot({})
       .then(value => {
         const parsed = parseSnapshot(value)
         setSnapshot(parsed)
+        setSnapshotAt(Date.now())
         setLink(parsed ? "ready" : "unavailable")
       })
       .catch(() => {
@@ -188,18 +292,19 @@ export function createStatus(ctx: Context) {
     return pending
   }
   void reload()
-  const stopEvents = safe(() =>
-    ctx.client.rpc(StatusRpc).events.on("changed", () => void reload(), { signal: ctx.signal }),
-  )
-  if (stopEvents) onCleanup(stopEvents)
-  // The server restarts or the window returns: read again once.
+  const stopEvents = safe(() => ctx.client.rpc(StatusRpc).events.on("changed", () => void reload(), { signal: ctx.signal }))
+  if (stopEvents) onCleanup(ledger.add("subscriptions", stopEvents))
+  // The server restarts or the window returns: read again once, at most every 30 seconds.
   createKeyed(
     () => server()?.connected,
-    () => void reload(),
+    () => void reload(false),
   )
-  const onFocus = () => void reload()
-  window.addEventListener("focus", onFocus)
-  onCleanup(() => window.removeEventListener("focus", onFocus))
+  onCleanup(
+    ledger.listen(window, "focus", () => {
+      void reload(false)
+      refreshGit()
+    }),
+  )
 
   // ---- Allowances: OpenCode's own Go meters and Console budgets, as the host synced them
   const opencodeUsage = createMemo(() => {
@@ -208,36 +313,56 @@ export function createStatus(ctx: Context) {
     return safe(() => s.data.location.usage.limits(ref() as never)) as UsageLimits | null | undefined
   })
   const [usageSeen, setUsageSeen] = createSignal(Date.now())
+  const [usageSynced, setUsageSynced] = createSignal<number | undefined>()
   createKeyed(opencodeUsage, () => setUsageSeen(Date.now()))
   const refreshOpencode = async () => {
     const s = server()
     if (!s) return
-    await s.data.location.usage.sync(ref() as never).catch(() => undefined)
+    const ok = await s.data.location.usage
+      .sync(ref() as never)
+      .then(() => true)
+      .catch(() => false)
+    if (!ok) return
     setUsageSeen(Date.now())
+    setUsageSynced(Date.now())
+  }
+  /** On opening OpenCode's allowance detail, when the user chose that and the figures are older than five minutes. */
+  const refreshOpencodeOnOpen = () => {
+    if (prefs().usageRefresh !== "open") return
+    const at = usageSynced()
+    if (at !== undefined && Date.now() - at < USAGE_MIN_GAP_MS) return
+    void refreshOpencode()
   }
 
-  // ---- Allowances: the Antigravity plugin's cooldown while one of its models is routed
+  // ---- Allowances: the Antigravity plugin's cooldown while one of its models is routed, shared between windows
   const [acp, setAcp] = createSignal<AcpState | undefined>()
+  const [acpAt, setAcpAt] = createSignal<number | undefined>()
   createKeyed(
     () => {
       const m = model()
       const s = session()
-      return m && s?.id && m.providerID === ANTIGRAVITY_PROVIDER ? s.id : undefined
+      const seconds = ACP_SECONDS[prefs().acpRefresh]
+      return m && s?.id && seconds > 0 && m.providerID === ANTIGRAVITY_PROVIDER ? { sessionID: s.id, seconds } : undefined
     },
-    sessionID => {
-      const read = () =>
-        ctx.client
-          .rpc(AntigravityRpc)
-          .getState({ sessionID }, { signal: ctx.signal })
-          .then(state => setAcp(state as AcpState))
-          .catch(() => setAcp(undefined))
-      void read()
-      const timer = setInterval(read, 20_000)
+    ({ sessionID, seconds }) => {
+      const shared = sharedValue<AcpState>({
+        key: `acp:${sessionID}`,
+        freshMs: 5_000,
+        intervalMs: seconds * 1000,
+        fetch: signal => ctx.client.rpc(AntigravityRpc).getState({ sessionID }, { signal }) as Promise<AcpState>,
+        onValue: (value, at) => {
+          setAcp(value)
+          setAcpAt(at)
+        },
+      })
+      const release = ledger.add("channels", shared.dispose)
       onCleanup(() => {
-        clearInterval(timer)
+        release()
         setAcp(undefined)
+        setAcpAt(undefined)
       })
     },
+    { equals: (a, b) => a.sessionID === b.sessionID && a.seconds === b.seconds },
   )
 
   const providers = createMemo<ProviderView[]>(() => {
@@ -251,7 +376,7 @@ export function createStatus(ctx: Context) {
     for (const p of snapshot()?.providers ?? []) put(p.providerID, p.windows, p.throttle)
     const go = fromUsageLimits(opencodeUsage(), usageSeen())
     if (go.length) put(OPENCODE_PROVIDER, go)
-    const cooldown = fromAcpState(acp(), now())
+    const cooldown = fromAcpState(acp(), acpAt() ?? now())
     if (cooldown.length) put(ANTIGRAVITY_PROVIDER, cooldown)
     const activeID = model()?.providerID
     if (activeID && !byID.has(activeID)) {
@@ -265,6 +390,7 @@ export function createStatus(ctx: Context) {
       windows: entry.windows,
       throttle: entry.throttle,
       active: activeID !== undefined && family(providerID) === family(activeID),
+      observedAt: lastObserved(entry.windows),
     }))
   })
 
@@ -273,18 +399,27 @@ export function createStatus(ctx: Context) {
     setFast,
     session,
     connection,
+    mcp,
     vcs,
+    tree,
+    treeAt,
+    refreshGit,
     directory: () => session()?.directory,
     worktree: () => session()?.local === false,
     model,
     context,
+    compaction,
     tokens,
     sessions,
+    activity,
     providers,
     link,
     capture: () => snapshot()?.capture ?? true,
+    snapshotAt,
+    usageSynced,
     reload,
     refreshOpencode,
+    refreshOpencodeOnOpen,
     hasOpencodeUsage: () => opencodeUsage() !== undefined && opencodeUsage() !== null,
   }
 }

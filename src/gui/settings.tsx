@@ -39,7 +39,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
           <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
         </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="labels" title={t("settings.labels")} description={t("settings.labels.description")}>
-          <ctx.ui.Switch checked={p().labels} label={t("settings.labels")} hideLabel onChange={labels => save({ labels })} />
+          <ctx.ui.Switch checked={p().density === "detailed"} label={t("settings.labels")} hideLabel onChange={detailed => save({ density: detailed ? "detailed" : "compact" })} />
         </ctx.ui.SettingsRow>
       </ctx.ui.SettingsSection>
 

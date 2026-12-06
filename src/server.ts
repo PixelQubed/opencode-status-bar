@@ -11,6 +11,7 @@ import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 
 const STORAGE_KEY = "allowances.v1"
 const SAVE_DELAY_MS = 2000
+const ANNOUNCE_DELAY_MS = 1000
 
 export default Plugin.define({
   id: STATUS_BAR_ID,
@@ -28,9 +29,16 @@ export default Plugin.define({
       snapshot: async () => tracker.snapshot(capture, Date.now()) as unknown as Record<string, unknown>,
     })
 
-    let timer: ReturnType<typeof setTimeout> | undefined
+    // Announce at most once a second, with the newest revision, however many responses arrive: every open window
+    // reads the snapshot on each announcement.
+    let announce: ReturnType<typeof setTimeout> | undefined
     const stop = tracker.onChange(() => {
-      void rpc.events.emit("changed", { revision: tracker.revision }).catch(() => undefined)
+      if (!announce) {
+        announce = setTimeout(() => {
+          announce = undefined
+          void rpc.events.emit("changed", { revision: tracker.revision }).catch(() => undefined)
+        }, ANNOUNCE_DELAY_MS)
+      }
       if (timer) return
       timer = setTimeout(() => {
         timer = undefined
@@ -64,6 +72,7 @@ export default Plugin.define({
 
     return async () => {
       stop()
+      if (announce) clearTimeout(announce)
       if (timer) clearTimeout(timer)
       await ctx.storage.set(STORAGE_KEY, tracker.serialize(Date.now()) as never).catch(() => undefined)
       for (const registration of registrations) await registration.dispose().catch(() => undefined)

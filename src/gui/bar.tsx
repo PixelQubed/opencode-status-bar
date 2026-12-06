@@ -91,7 +91,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
               </span>
             )}
           </Show>
-          <Show when={props.prefs().labels && c.label}>
+          <Show when={props.prefs().density === "detailed" && c.label}>
             <span class="osb-label">{c.label}</span>
           </Show>
           {c.children}
@@ -174,7 +174,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
   const ContextCell = () => (
     <Show when={status.session() && status.context()}>
       {c => {
-        const tone = (): Tone => (c().percent === undefined ? undefined : c().percent! >= 95 ? "danger" : c().percent! >= props.prefs().warnAt ? "warning" : undefined)
+        const tone = (): Tone => (c().percent === undefined ? undefined : c().percent! >= 95 ? "danger" : c().percent! >= props.prefs().contextWarnAt ? "warning" : undefined)
         const tip = () =>
           c().limit ? `${t("widget.context")}: ${whole(c().used, locale())} / ${whole(c().limit!, locale())} (${pct(c().percent!, locale())})` : `${t("widget.context")}: ${whole(c().used, locale())}`
         return (
@@ -261,7 +261,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
     )
   }
 
-  const widget = (id: WidgetId): JSX.Element => {
+  const widget = (id: string): JSX.Element => {
     switch (id) {
       case "server":
         return <ServerCell />
@@ -285,6 +285,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
           </For>
         )
     }
+    return null
   }
 
   // ---- Details
@@ -567,7 +568,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
                     {c().percent !== undefined ? ` · ${pct(c().percent!, locale())}` : ""}
                   </h2>
                   <Show when={c().percent !== undefined}>
-                    <div class="osb-win" data-tone={c().percent! >= 95 ? "danger" : c().percent! >= props.prefs().warnAt ? "warning" : "success"}>
+                    <div class="osb-win" data-tone={c().percent! >= 95 ? "danger" : c().percent! >= props.prefs().contextWarnAt ? "warning" : "success"}>
                       <Meter value={c().percent!} />
                     </div>
                   </Show>
