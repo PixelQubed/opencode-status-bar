@@ -141,7 +141,23 @@ export function parseSnapshot(value: unknown): Snapshot | undefined {
     const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
     seen.push({ providerID: s.providerID, responses: n(s.responses), frames: n(s.frames), matched: n(s.matched), lastAt: n(s.lastAt), hints: Array.isArray(s.hints) ? s.hints.filter((h): h is string => typeof h === "string").slice(0, 20) : [] })
   }
-  return { version: 1, revision: typeof value.revision === "number" ? value.revision : 0, capture: value.capture !== false, providers, seen: Array.isArray(value.seen) ? seen : undefined }
+  const activeRaw = isObj(value.active) ? value.active : undefined
+  const active = activeRaw
+    ? {
+        enabled: activeRaw.enabled === true,
+        results: (Array.isArray(activeRaw.results) ? activeRaw.results : [])
+          .filter(isObj)
+          .filter(r => typeof r.id === "string" && typeof r.name === "string")
+          .map(r => ({
+            id: r.id as string,
+            name: r.name as string,
+            at: typeof r.at === "number" ? r.at : 0,
+            state: r.state === "ok" || r.state === "none" ? (r.state as "ok" | "none") : ("error" as const),
+            message: typeof r.message === "string" ? r.message.slice(0, 140) : "",
+          })),
+      }
+    : undefined
+  return { version: 1, revision: typeof value.revision === "number" ? value.revision : 0, capture: value.capture !== false, providers, seen: Array.isArray(value.seen) ? seen : undefined, active }
 }
 
 /** The family of a provider id, for grouping OpenAI and Anthropic variants such as `openai-oauth`. */

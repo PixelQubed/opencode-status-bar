@@ -399,6 +399,16 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   // its allowance too. Read from the session records the host already holds.
   /** What the server part has seen of a provider's responses; undefined when it predates this reporting. */
   const seenOf = (providerID: string) => snapshot()?.seen?.find(s => family(s.providerID) === family(providerID))
+  const activeReads = () => snapshot()?.active?.enabled === true
+  const activeResults = () => snapshot()?.active?.results ?? []
+  const setActiveReads = async (enabled: boolean) => {
+    await ctx.client.rpc(StatusRpc).setActive({ enabled }).catch(() => undefined)
+    await reload()
+  }
+  const refreshActive = async () => {
+    await ctx.client.rpc(StatusRpc).refreshActive({}).catch(() => undefined)
+    await reload()
+  }
   /** The server part answers and reports what it observes, so it is the current one. */
   const serverCurrent = () => link() === "ready" && snapshot()?.seen !== undefined
 
@@ -434,7 +444,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     const byID = new Map<string, { windows: AllowanceWindow[]; throttle?: Throttle }>()
     const put = (id: string, windows: readonly AllowanceWindow[], throttle?: Throttle) => {
       const entry = byID.get(id) ?? { windows: [] }
-      entry.windows.push(...windows)
+      // A window read two ways (a response and a direct read, or OpenCode's own data) keeps its newest observation.
+      for (const w of windows) {
+        const at = entry.windows.findIndex(known => known.id === w.id)
+        if (at < 0) entry.windows.push(w)
+        else if (w.observedAt >= entry.windows[at]!.observedAt) entry.windows[at] = w
+      }
       if (throttle && (!entry.throttle || throttle.at > entry.throttle.at)) entry.throttle = throttle
       byID.set(id, entry)
     }
@@ -487,6 +502,10 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     providers,
     seenOf,
     serverCurrent,
+    activeReads,
+    activeResults,
+    setActiveReads,
+    refreshActive,
     link,
     capture: () => snapshot()?.capture ?? true,
     snapshotAt,

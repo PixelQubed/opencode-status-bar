@@ -1,7 +1,8 @@
 /**
  * The one contract between the server part (which sees model responses) and the window (which draws the bar).
  * `snapshot` returns every provider's latest allowance windows; `changed` announces a new revision so the window
- * re-reads only when something was observed. No method reaches the network.
+ * re-reads only when something was observed. `setActive` and `refreshActive` control the opt-in active usage reads
+ * (see core/active.ts); they never carry a credential, and the server part makes the requests, never the window.
  */
 import { Rpc } from "@opencode/plugin/rpc"
 
@@ -13,6 +14,14 @@ export const StatusRpc = Rpc.define({
     snapshot: {
       input: { type: "object", properties: {}, additionalProperties: false },
       // Validated structurally in the window (src/gui/allowances.ts); kept open here so a newer server can add fields.
+      output: { type: "object" },
+    },
+    setActive: {
+      input: { type: "object", properties: { enabled: { type: "boolean" } }, required: ["enabled"], additionalProperties: false },
+      output: { type: "object" },
+    },
+    refreshActive: {
+      input: { type: "object", properties: {}, additionalProperties: false },
       output: { type: "object" },
     },
   },

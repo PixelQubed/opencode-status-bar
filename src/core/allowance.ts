@@ -15,6 +15,7 @@ export type SourceKind =
   | "socket-frame" // a frame of a model WebSocket OpenCode received
   | "opencode-usage" // OpenCode's own usage endpoint (Go allowance and Console budgets)
   | "acp-cooldown" // the Antigravity ACP plugin's quota cooldown
+  | "provider-usage" // the provider's own usage endpoint, read directly when the user turned active reads on
 
 export interface AllowanceWindow {
   /** Stable within a provider, e.g. `anthropic-unified:5h`. */
@@ -78,6 +79,16 @@ export interface Snapshot {
   readonly capture: boolean
   readonly providers: readonly ProviderAllowance[]
   readonly seen?: readonly Seen[]
+  /** Opt-in active usage reads: whether they are on, and the last attempt per source. */
+  readonly active?: { readonly enabled: boolean; readonly results: readonly ActiveResultView[] }
+}
+
+export interface ActiveResultView {
+  readonly id: string
+  readonly name: string
+  readonly at: number
+  readonly state: "ok" | "none" | "error"
+  readonly message: string
 }
 
 /**

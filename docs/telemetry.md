@@ -36,3 +36,23 @@ Antigravity is shown as unknown. No private endpoint is called and no token is r
 - Whether `http.response` fires for every provider path (OAuth subscriptions, the Claude agent provider).
 - The live shape of Responses API WebSocket rate-limit frames.
 - The unit of OpenCode Go `resetsAt`.
+
+## Active usage reads (opt-in, off by default)
+
+Passive capture cannot see a plan's usage until a response carries it, and some providers never send it. Turning on
+Settings, Refresh, "Read plan usage directly" lets the server part ask the provider itself, the way other usage plugins
+do (the credential comes from `ctx.integration.connection`, OpenCode's own store).
+
+| Source | Credential | Endpoint | Windows |
+| --- | --- | --- | --- |
+| OpenCode Go | API key of the `opencode-go` integration | `https://opencode.ai/zen/go/v1/usage` | rolling, weekly, monthly, as `percent` and `resetsAt` |
+| ChatGPT plan | sign-in (OAuth) of the `openai` integration, plus its account id when stored | `https://chatgpt.com/backend-api/wham/usage` | primary and secondary windows, reusing the header window ids |
+
+Rules: a fixed allowlist, HTTPS only, redirects refused, 12 s timeout, 256 KB cap; one GET per source about every five
+minutes (manual "Read now" at most once a minute), shared by every window because only the server part makes them; the
+credential is sent only to its own endpoint and is never stored, logged, sent over RPC or shown, and error text is
+scrubbed of it; a credential of the wrong type (an API key for ChatGPT) is skipped, not tried. Results are labelled
+"read from the provider's usage endpoint" and each source's last attempt (read, skipped, failed, with the HTTP status)
+is listed in Settings. Claude's subscription is not read this way: the only route found needs the `claude` CLI run as a
+subprocess, which this plugin does not do. The ChatGPT endpoint's shape comes from public knowledge of the Codex client,
+not from a document OpenCode publishes, so it is unverified against a live account until the first read is seen working.

@@ -17,6 +17,11 @@ Widget and UX refinement on top of the initial candidate.
   broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
   every 30 seconds.
 
+### Active usage reads (opt-in)
+- Settings, Refresh, "Read plan usage directly" (off by default): the server part reads OpenCode Go and ChatGPT plan
+  usage from the providers' own usage endpoints using the credential OpenCode already holds, every five minutes at
+  most, shared by every window. Allowlisted endpoints only, no redirects, the credential never leaves the server part,
+  and each source's last result is listed in Settings. See docs/telemetry.md.
 ### Fixes after first live use
 - Every installed provider (a connection on its integration, or enabled by configuration, so custom providers too) is
   listed by default, shown as unknown until it reports; the default scope is now all providers.

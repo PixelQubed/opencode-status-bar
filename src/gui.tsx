@@ -80,6 +80,7 @@ export default Plugin.define({
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
         { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
         { id: "global", title: ctx.t("settings.global"), keywords: "status bar global persistent usage allowance providers monitoring" },
+        { id: "active-reads", title: ctx.t("settings.active"), keywords: "status bar usage plan direct read endpoint chatgpt openai go credential" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },

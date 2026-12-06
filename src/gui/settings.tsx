@@ -272,6 +272,25 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={acpRefresh => save({ acpRefresh })}
           />
         </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="active-reads" title={t("settings.active")} description={t("settings.active.description")}>
+          <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
+            <Show when={props.status.activeReads()}>
+              <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void props.status.refreshActive()}>
+                {t("settings.active.now")}
+              </ctx.ui.Button>
+            </Show>
+            <ctx.ui.Switch checked={props.status.activeReads()} label={t("settings.active")} hideLabel onChange={on => void props.status.setActiveReads(on)} />
+          </div>
+        </ctx.ui.SettingsRow>
+        <Show when={props.status.activeReads()}>
+          <For each={props.status.activeResults()}>
+            {r => (
+              <ctx.ui.SettingsRow id={`active-${r.id}`} title={r.name} description={`${t(`settings.active.state.${r.state}`)}${r.message ? ` · ${r.message}` : ""} · ${age(Date.now() - r.at)}`}>
+                <span />
+              </ctx.ui.SettingsRow>
+            )}
+          </For>
+        </Show>
         <ctx.ui.SettingsRow id="usage-refresh" title={t("settings.usageRefresh")} description={t("settings.usageRefresh.description")}>
           <ctx.ui.Select<UsageRefresh>
             label={t("settings.usageRefresh")}
