@@ -27,7 +27,7 @@ Widget and UX refinement on top of the initial candidate.
   server part is old it offers "Restart OpenCode when idle" through the Extension Manager's idle-guarded restart
   (optional; otherwise it shows the command). A second click confirms.
 - The bar no longer overlaps the content above it by 4 px, which could trim the top of the hover highlight; value text
-  has a pixel of vertical room so clipping cannot touch glyph tops. The hover highlight is 18 px tall with even gaps above and below, so it no longer touches the window's bottom edge.
+  has a pixel of vertical room so clipping cannot touch glyph tops. The hover highlight is 18 px tall with even gaps above and below, so it no longer touches the window's bottom edge. The bar is 2 px taller, which lifts the content above it, and its cells sit 1 px higher, so the top of the highlight is no longer trimmed.
 ### Gauges and global monitoring
 - Usage gauges can be drawn as a small ring instead of the slim bar (Settings, Usage gauges). Rings follow the same
   tones, hide on very narrow windows and animate only when motion is allowed.

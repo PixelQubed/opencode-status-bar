@@ -16,9 +16,9 @@ export const styles = `
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 10px 8px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px 9px;
   color: var(--v2-text-text-muted);
   font-family: var(--v2-font-family-code, ui-monospace, monospace);
   font-size: 11px;
