@@ -25,3 +25,15 @@ updates are never started from the isolated window.
 | Load | PASS: `GET /api/plugin` on the isolated service listed `status-bar`, source `local` (`P:\Git\tools\opencode-status-bar`), features `server`, `rpc`, `gui`, status `active`. |
 | Rendered bar, detail views, settings, commands, themes, narrow window, keyboard | PENDING: needs screen access to the isolated window. |
 | Live provider headers and frames | NOT RUN: the isolated profile has no model credentials, and the bar must not cause model requests (milestone M2). |
+
+## Idle measurement, 2026-12-06, commit `9705ab8`
+
+`scripts/measure-idle.ps1 -Seconds 60` against the isolated profile. Only the service was running (no Desktop, so no
+GUI part of the bar was loaded).
+
+| Process | Window | CPU (% of one core) | Working set |
+| --- | --- | --- | --- |
+| `opencode-cli` 20500 (service, server part active) | 60 s | 0.08 | 187.7 MB |
+
+Not measured: the Desktop renderer with the bar, behaviour during an active session, and a plugin-disabled baseline.
+Screen access was not granted, so these remain open.
