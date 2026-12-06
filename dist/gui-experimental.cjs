@@ -7,9 +7,9 @@
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  height: 28px;
-  min-height: 28px;
-  padding: 3px 10px 5px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px 8px;
   color: var(--v2-text-text-muted);
   font-family: var(--v2-font-family-code, ui-monospace, monospace);
   font-size: 11px;
@@ -29,9 +29,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 20px;
+  min-height: 18px;
   max-width: 260px;
-  padding: 2px 6px;
+  padding: 1px 6px;
   border-radius: 4px;
   color: var(--v2-text-text-muted);
   white-space: nowrap;
