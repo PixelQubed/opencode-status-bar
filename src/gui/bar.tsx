@@ -72,11 +72,17 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
     fitTimer?.()
     fitTimer = ledger.timeout(fit, 30)
   }
+  // Refit only when something that changes the cells' widths changed (window, preferences, the providers and the number
+  // of digits in their figures), not on every refresh: each fit re-renders the allowance cells.
+  const fitKey = createMemo(() => {
+    const widths = status
+      .providers()
+      .map(p => `${p.providerID}:${p.name}:${p.windows.map(w => `${w.kind}${String(Math.round(w.usedPercent ?? -1)).length}`).join(",")}`)
+      .join(";")
+    return `${width()}|${tier()}|${JSON.stringify(props.prefs())}|${widths}`
+  })
   createEffect(() => {
-    width()
-    tier()
-    props.prefs()
-    status.providers()
+    fitKey()
     scheduleFit()
   })
 

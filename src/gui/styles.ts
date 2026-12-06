@@ -297,13 +297,11 @@ export const styles = `
   .osb-dot { transition: background-color 200ms ease-out; }
   .osb-slot { animation: osb-in 160ms ease-out; transition: max-width 160ms ease-in, opacity 160ms ease-in; }
   .osb-slot[data-leaving] { max-width: 0; opacity: 0; overflow: hidden; pointer-events: none; }
-  .osb-value[data-tick] { animation: osb-tick 600ms ease-out; }
   .osb-dot[data-pulse] { animation: osb-pulse 1.6s ease-in-out infinite; }
   .osb-pop { animation: osb-pop-in 120ms ease-out; }
   .osb-pop[data-closing] { animation: osb-pop-out 120ms ease-in forwards; }
 }
 @keyframes osb-in { from { opacity: 0; max-width: 0; } to { opacity: 1; max-width: 520px; } }
-@keyframes osb-tick { from { background-color: var(--v2-background-bg-layer-03, rgb(128 128 128 / 0.25)); } to { background-color: transparent; } }
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }

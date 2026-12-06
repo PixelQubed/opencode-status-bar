@@ -13,11 +13,3 @@ export function reducedMotion(): boolean {
     return true
   }
 }
-
-/** Restarts a CSS animation tied to an attribute, without waiting for anything. */
-export function flash(el: HTMLElement | undefined, attribute: string) {
-  if (!el || reducedMotion()) return
-  el.removeAttribute(attribute)
-  void el.offsetWidth
-  el.setAttribute(attribute, "")
-}

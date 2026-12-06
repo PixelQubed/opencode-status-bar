@@ -1,6 +1,5 @@
 /** Small pieces shared by the cells and the detail views. */
-import { Show, createEffect, on, type JSX } from "solid-js"
-import { flash } from "./motion"
+import { Show, type JSX } from "solid-js"
 import type { Tone } from "./env"
 import { PROVIDER_LOGOS } from "./provider-logos"
 
@@ -51,24 +50,10 @@ export const Row = (r: { k: string; children: JSX.Element }) => (
   </>
 )
 
-/** A value that briefly highlights when its text changes. The new text is in place at once; only the highlight fades. */
+/** A cell value. It changes in place with no highlight: a box flashing on every refresh read as noise. */
 export function Tick(props: { value: string; class?: string; stale?: boolean }) {
-  let el: HTMLSpanElement | undefined
-  let first = true
-  createEffect(
-    on(
-      () => props.value,
-      () => {
-        if (first) {
-          first = false
-          return
-        }
-        flash(el, "data-tick")
-      },
-    ),
-  )
   return (
-    <span ref={el} class={props.class ?? "osb-value"} classList={{ "osb-stale": props.stale === true }}>
+    <span class={props.class ?? "osb-value"} classList={{ "osb-stale": props.stale === true }}>
       {props.value}
     </span>
   )
