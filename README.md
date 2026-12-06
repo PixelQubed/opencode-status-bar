@@ -3,7 +3,7 @@
 A compact, configurable status bar for OpenCode V2 Desktop (2.4.5 or later). It sits in the host's `window.bottom`
 slot, under the window content, and uses the same layout, type scale and theme tokens as the host's own debug bar.
 
-> Status: initial candidate `0.1.0-rc.1`, for review. Not published (`"private": true`).
+> Status: candidate `0.1.0-rc.2`, for review. Not published (`"private": true`).
 
 ## Widgets
 

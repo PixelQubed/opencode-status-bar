@@ -1,6 +1,6 @@
 {
   "name": "@pixelqubed/opencode-status-bar",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "description": "A compact, configurable status bar for OpenCode V2 Desktop: provider allowances with reset countdowns, context and token use, model and reasoning variant, Git branch, running sessions and server status, from telemetry OpenCode already has.",
   "author": "PixelQubed",
   "license": "MIT",
