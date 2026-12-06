@@ -13,6 +13,7 @@ import { execFile } from "node:child_process"
 import { accessSync, constants } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
+import { json } from "./core/json"
 import { Tracker } from "./core/tracker"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 
@@ -90,15 +91,15 @@ export default Plugin.define({
     const activeState = () => ({ enabled: active.enabled, results: active.status() })
 
     const rpc = await ctx.rpc.register(StatusRpc, {
-      snapshot: async () => ({ ...tracker.snapshot(capture, Date.now()), seen: seen.list(), active: activeState() }) as unknown as Record<string, unknown>,
+      snapshot: async () => json({ ...tracker.snapshot(capture, Date.now()), seen: seen.list(), active: activeState() }),
       setActive: async input => {
         active.setEnabled((input as { enabled?: unknown } | null)?.enabled === true)
         await ctx.storage.set(ACTIVE_KEY, { enabled: active.enabled } as never).catch(() => undefined)
-        return activeState() as unknown as Record<string, unknown>
+        return json(activeState())
       },
       refreshActive: async () => {
         await active.refresh()
-        return activeState() as unknown as Record<string, unknown>
+        return json(activeState())
       },
     })
     rpcRef = rpc
