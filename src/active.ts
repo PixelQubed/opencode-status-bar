@@ -20,7 +20,7 @@ export interface ActiveDeps {
   /** The binary a command source runs: its environment override, else a name found on PATH; undefined when none. */
   binary(source: CommandSource): string | undefined
   /** Runs a binary with fixed arguments and returns stdout; rejects on failure or timeout. Never uses a shell. */
-  run(file: string, args: readonly string[], env: Record<string, string | undefined>): Promise<string>
+  run(file: string, args: readonly string[], env: Record<string, string | undefined>, io?: { input?: readonly string[]; done?: (stdout: string) => boolean }): Promise<string>
   now(): number
   observe(providerID: string, windows: AllowanceWindow[], now: number): void
   changed(): void
@@ -100,6 +100,10 @@ export class ActiveReader {
     this.running = (async () => {
       for (const source of SOURCES) {
         if (!this.on) break
+        if (source.kind === "command" && source.fallbackFor && this.results.get(source.fallbackFor)?.state === "ok") {
+          this.results.set(source.id, { id: source.id, name: source.name, at: this.deps.now(), state: "none", message: "Not needed: the direct read worked" })
+          continue
+        }
         this.results.set(source.id, await this.read(source))
       }
       this.deps.changed()
@@ -126,7 +130,7 @@ export class ActiveReader {
       if (!provider) return result("none", "Provider not in use")
       // A provider configured with its own key or endpoint is not the subscription, so there is no plan to read.
       const settings = provider.settings
-      if (settings && (settings.apiKey || settings.authToken || settings.baseURL)) return result("none", "Configured with its own key or endpoint, not the subscription")
+      if (source.subscriptionOnly !== false && settings && (settings.apiKey || settings.authToken || settings.baseURL)) return result("none", "Configured with its own key or endpoint, not the subscription")
       const file = this.deps.binary(source)
       if (!file) return result("none", "Command-line tool not found")
       const env: Record<string, string | undefined> = {}
@@ -141,7 +145,7 @@ export class ActiveReader {
         if (old) return result("error", `Version ${found[0]} is too old (${need.join(".")} or newer is needed)`)
         this.versionOk.add(source.id)
       }
-      const stdout = await this.deps.run(file, source.args, env)
+      const stdout = await this.deps.run(file, source.args, env, source.input ? { input: source.input, done: source.done } : undefined)
       if (stdout.length > ACTIVE_MAX_BYTES) return result("error", "Output too large")
       const parsed = source.parse(stdout, at)
       if (parsed.latch) {

@@ -9,8 +9,8 @@ import { readFrame } from "./core/frames"
 import { headerMap, readHeaders } from "./core/headers"
 import { SeenCounter } from "./core/seen"
 import { ActiveReader } from "./active"
-import { execFile } from "node:child_process"
-import { accessSync, constants } from "node:fs"
+import { spawn } from "node:child_process"
+import { accessSync, constants, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 import { json } from "./core/json"
@@ -26,6 +26,23 @@ const accessible = (path: string) => {
   } catch {
     return false
   }
+}
+/** The native Codex executable inside an npm global install in `dir`, if there is one. */
+const codexNative = (dir: string): string | undefined => {
+  try {
+    const scope = join(dir, "node_modules", "@openai", "codex", "node_modules", "@openai")
+    for (const platform of readdirSync(scope)) {
+      if (!platform.startsWith("codex-")) continue
+      const vendor = join(scope, platform, "vendor")
+      for (const triple of readdirSync(vendor)) {
+        const exe = join(vendor, triple, "bin", process.platform === "win32" ? "codex.exe" : "codex")
+        if (accessible(exe)) return exe
+      }
+    }
+  } catch {
+    // Not an npm install here.
+  }
+  return undefined
 }
 const SAVE_DELAY_MS = 2000
 const ANNOUNCE_DELAY_MS = 1000
@@ -72,14 +89,42 @@ export default Plugin.define({
         for (const dir of (process.env.PATH ?? "").split(delimiter)) {
           if (!dir) continue
           for (const name of source.binaries) if (accessible(join(dir, name))) return join(dir, name)
+          // An npm-installed Codex is a `.cmd` shim, which cannot be run without a shell; its real executable sits in
+          // the package next to it.
+          if (source.id === "codex") {
+            const found = codexNative(dir)
+            if (found) return found
+          }
         }
         return undefined
       },
-      run: (file, args, env) =>
+      run: (file, args, env, io) =>
         new Promise<string>((resolve, reject) => {
-          const child = execFile(file, [...args], { cwd: tmpdir(), windowsHide: true, timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout) => (error ? reject(error) : resolve(stdout)))
-          // A command-line tool that waits on stdin would hang; close it.
-          child.stdin?.end()
+          // No shell, a temporary working directory, a hard timeout. A tool that speaks over standard input (Codex's
+          // app-server) is sent its messages and stopped as soon as it has answered; any other has its input closed.
+          const child = spawn(file, [...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] })
+          let out = ""
+          let settled = false
+          const finish = (error?: unknown) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            child.kill()
+            if (error) reject(error)
+            else resolve(out)
+          }
+          const timer = setTimeout(() => finish(Object.assign(new Error("Timed out"), { killed: true })), 10_000)
+          child.on("error", finish)
+          child.stdout.on("data", (chunk: Buffer) => {
+            out += chunk.toString("utf8")
+            if (out.length > 1024 * 1024) return finish(new Error("Output too large"))
+            if (io?.done?.(out)) finish()
+          })
+          child.on("close", code => (code === 0 || io?.done ? finish() : finish(Object.assign(new Error(`Exit ${code}`), { code }))))
+          child.stdin.on("error", () => undefined)
+          if (io?.input) for (const line of io.input) child.stdin.write(`${line}
+`)
+          else child.stdin.end()
         }),
       now: () => Date.now(),
       observe: (providerID, windows, now) => void tracker.observe(providerID, { windows }, now),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { ActiveReader, type ActiveDeps } from "../src/active"
-import { SOURCES, parseAgyUsage, parseChatgptUsage, parseClaudeUsage, parseGoUsage, resetFromText, scrub, type HttpSource } from "../src/core/active"
+import { SOURCES, parseAgyUsage, parseChatgptUsage, parseClaudeUsage, parseCodexLimits, codexAnswered, parseGoUsage, resetFromText, scrub, type HttpSource } from "../src/core/active"
 
 const now = Date.UTC(2026, 11, 6, 12)
 
@@ -30,7 +30,7 @@ describe("parsing", () => {
     const http = SOURCES.filter((s): s is HttpSource => s.kind === "http")
     for (const s of http) expect(new URL(s.url).protocol).toBe("https:")
     expect(http.map(s => new URL(s.url).host).sort()).toEqual(["chatgpt.com", "opencode.ai"])
-    expect(SOURCES.filter(s => s.kind === "command").map(s => s.id).sort()).toEqual(["antigravity", "claude"])
+    expect(SOURCES.filter(s => s.kind === "command").map(s => s.id).sort()).toEqual(["antigravity", "claude", "codex"])
     expect(scrub("bad token sk-secret-123456 here\n", ["sk-secret-123456"])).toBe("bad token [redacted] here")
   })
 })
@@ -97,6 +97,55 @@ describe("command parsers", () => {
     expect(resetFromText("Dec 6 at 1:30pm (Europe/Rome)", now)).toBe(Date.UTC(2026, 11, 6, 12, 30))
     expect(resetFromText("Feb 1, 9am (UTC)", now)).toBeUndefined()
     expect(resetFromText("soon", now)).toBeUndefined()
+  })
+})
+
+const CODEX = [
+  '{"id":1,"result":{"userAgent":"codex/1.0"}}',
+  "a log line that is not json",
+  '{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":27,"windowDurationMins":300,"resetsAt":1796590000},"secondary":{"usedPercent":61,"windowDurationMins":10080,"resetsAt":1796860800000}}}}',
+].join("\n")
+
+describe("codex app-server", () => {
+  test("rate limits become the same window ids as the headers, with resets in seconds or milliseconds", () => {
+    const { windows } = parseCodexLimits(CODEX, now)
+    expect(windows.map(w => [w.id, w.usedPercent, w.kind, w.windowSeconds])).toEqual([
+      ["openai-codex:primary", 27, "five-hour", 18000],
+      ["openai-codex:secondary", 61, "weekly", 604800],
+    ])
+    expect(windows[0]!.resetsAt).toBe(1796590000 * 1000)
+    expect(windows[1]!.resetsAt).toBe(1796860800000)
+  })
+  test("the answer is recognised by its id only, and an error or silence yields nothing", () => {
+    expect(codexAnswered(CODEX.split("\n")[0]!)).toBe(false)
+    expect(codexAnswered(CODEX)).toBe(true)
+    expect(parseCodexLimits('{"id":2,"error":{"message":"not signed in"}}', now).windows).toEqual([])
+    expect(parseCodexLimits("", now).windows).toEqual([])
+  })
+  test("it runs only as a fallback, speaks the documented handshake, and ignores the provider's own key setting", async () => {
+    const seen: { args: string[]; input?: readonly string[] }[] = []
+    const make = (chatgpt: () => Response) =>
+      harness({
+        fetch: async () => chatgpt(),
+        present: async () => ({ settings: { apiKey: "x" } }),
+        run: async (_f, args, _e, io) => (seen.push({ args: [...args], input: io?.input }), io?.input ? CODEX : args[0] === "--version" ? "2.1.334" : args[0] === "usage" ? AGY : CLAUDE),
+      })
+    const failing = make(() => new Response("no", { status: 401 }))
+    failing.reader.setEnabled(true)
+    failing.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 5))
+    const call = seen.find(c => c.input)!
+    expect(call.args).toEqual(["app-server", "--listen", "stdio://"])
+    expect(call.input!.map(l => JSON.parse(l).method)).toEqual(["initialize", "initialized", "account/rateLimits/read"])
+    expect(failing.reader.status().find(r => r.id === "codex")).toMatchObject({ state: "ok" })
+    expect(failing.observed.some(o => o.providerID === "openai")).toBe(true)
+    seen.length = 0
+    const working = make(() => new Response(JSON.stringify({ rate_limit: { primary_window: { used_percent: 5, limit_window_seconds: 18000, reset_at: 1796590000 } } })))
+    working.reader.setEnabled(true)
+    working.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 5))
+    expect(seen.some(c => c.input)).toBe(false)
+    expect(working.reader.status().find(r => r.id === "codex")).toMatchObject({ state: "none" })
   })
 })
 

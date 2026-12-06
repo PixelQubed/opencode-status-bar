@@ -51,6 +51,13 @@ export interface CommandSource extends SourceBase {
   readonly args: readonly string[]
   /** Run `--version` first and require at least this version. */
   readonly minVersion?: readonly [number, number, number]
+  /** Lines written to the command's standard input, one JSON message each; the answer is read until `done`. */
+  readonly input?: readonly string[]
+  readonly done?: (stdout: string) => boolean
+  /** Only run when this other source did not produce figures (a fallback for it). */
+  readonly fallbackFor?: string
+  /** False when the provider's own key or endpoint setting does not make the plan unreadable. Default true. */
+  readonly subscriptionOnly?: boolean
   /** Reads the command's stdout; `latch` is set when the answer proves the command was not a local one. */
   parse(stdout: string, now: number): { windows: AllowanceWindow[]; latch?: string }
 }
@@ -262,11 +269,87 @@ export function parseClaudeUsage(stdout: string, now: number): { windows: Allowa
   return { windows }
 }
 
+/**
+ * `codex app-server` answering `account/rateLimits/read` (the Codex CLI's own, supported JSON-RPC call, made with the
+ * Codex CLI's own sign-in): `{ id: 2, result: { rateLimits: { primary, secondary } } }`, each window `{ usedPercent,
+ * windowDurationMins, resetsAt }` with the reset in seconds or milliseconds. Output lines that are not the answer are
+ * ignored.
+ */
+export const CODEX_ANSWER_ID = 2
+export function codexAnswered(stdout: string): boolean {
+  return stdout.split(/\r?\n/).some(line => {
+    if (!line.includes(`"id":${CODEX_ANSWER_ID}`) && !line.includes(`"id": ${CODEX_ANSWER_ID}`)) return false
+    try {
+      const value = JSON.parse(line)
+      return isObj(value) && value.id === CODEX_ANSWER_ID
+    } catch {
+      return false
+    }
+  })
+}
+export function parseCodexLimits(stdout: string, now: number): { windows: AllowanceWindow[]; latch?: string } {
+  let result: Record<string, unknown> | undefined
+  for (const line of stdout.split(/\r?\n/)) {
+    try {
+      const value = JSON.parse(line)
+      if (isObj(value) && value.id === CODEX_ANSWER_ID && isObj(value.result)) result = value.result
+    } catch {
+      // Not JSON (a log line): not the answer.
+    }
+  }
+  if (!result) return { windows: [] }
+  const byId = isObj(result.rateLimitsByLimitId) ? result.rateLimitsByLimitId : undefined
+  const snapshot = byId && isObj(byId.codex) ? byId.codex : isObj(result.rateLimits) ? result.rateLimits : undefined
+  if (!snapshot) return { windows: [] }
+  const windows: AllowanceWindow[] = []
+  for (const slot of ["primary", "secondary"] as const) {
+    const w = snapshot[slot]
+    if (!isObj(w)) continue
+    const used = percent(num(w.usedPercent ?? w.used_percent))
+    if (used === undefined) continue
+    const minutes = num(w.windowDurationMins ?? w.window_duration_mins)
+    const resets = num(w.resetsAt ?? w.resets_at)
+    windows.push({
+      // The same ids the response headers and the ChatGPT endpoint use, so every route replaces the others.
+      id: `openai-codex:${slot}`,
+      kind: kindFromSeconds(minutes === undefined ? undefined : minutes * 60),
+      scope: slot,
+      windowSeconds: minutes === undefined ? undefined : minutes * 60,
+      usedPercent: used,
+      limited: used >= 100 ? true : undefined,
+      resetsAt: epochMs(resets),
+      observedAt: now,
+      source: "provider-usage",
+      fields: [`rateLimits.${slot}.usedPercent`, `rateLimits.${slot}.resetsAt`],
+    })
+  }
+  return { windows }
+}
+
 export const SOURCES: readonly ActiveSource[] = [
   { kind: "command", id: "claude", name: "Claude subscription", providerID: "claude-agent", requires: "claude-agent", binaryEnv: "OPENCODE_CLAUDE_PATH", binaries: ["claude.exe", "claude"], args: ["-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", ""], minVersion: [2, 1, 325], parse: parseClaudeUsage },
   { kind: "command", id: "antigravity", name: "Antigravity", providerID: "antigravity-acp", requires: "antigravity-acp", binaryEnv: "AGY_BIN", binaries: ["agy.exe", "agy"], args: ["usage", "--json"], parse: parseAgyUsage },
   { kind: "http", id: "opencode-go", name: "OpenCode Go", integrationID: "opencode-go", credential: "key", url: "https://opencode.ai/zen/go/v1/usage", providerID: "opencode", parse: parseGoUsage },
   { kind: "http", id: "chatgpt", name: "ChatGPT plan", integrationID: "openai", credential: "oauth", url: "https://chatgpt.com/backend-api/wham/usage", providerID: "openai", parse: parseChatgptUsage },
+  {
+    kind: "command",
+    id: "codex",
+    name: "ChatGPT plan (Codex CLI)",
+    providerID: "openai",
+    requires: "openai",
+    binaryEnv: "OPENCODE_CODEX_PATH",
+    binaries: ["codex.exe", "codex"],
+    args: ["app-server", "--listen", "stdio://"],
+    input: [
+      '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"opencode-status-bar","title":"Status Bar","version":"0.1.0"},"capabilities":{"experimentalApi":true}}}',
+      '{"method":"initialized"}',
+      `{"id":${CODEX_ANSWER_ID},"method":"account/rateLimits/read"}`,
+    ],
+    done: codexAnswered,
+    fallbackFor: "chatgpt",
+    subscriptionOnly: false,
+    parse: parseCodexLimits,
+  },
 ]
 
 /** One source's last attempt, as shown in the diagnostics. Never contains a credential. */
