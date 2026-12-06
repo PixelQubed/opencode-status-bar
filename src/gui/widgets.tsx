@@ -438,12 +438,12 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           <Logo id={(mark() as { id: string }).id} />
         </Match>
         <Match when={mark().kind === "icon"}>
-          <span class="osb-icon">
+          <span class="osb-icon osb-mark">
             <ctx.ui.Icon name={(mark() as { name: string }).name as IconName} size="small" />
           </span>
         </Match>
         <Match when={true}>
-          <span class="osb-initial">{initialOf(g.name)}</span>
+          <span class="osb-initial osb-mark">{initialOf(g.name)}</span>
         </Match>
       </Switch>
     )

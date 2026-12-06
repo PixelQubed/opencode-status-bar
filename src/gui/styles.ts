@@ -97,7 +97,7 @@ export const styles = `
 /* A warning or danger state colours the marks (icon, gauge, dot), never the text beside them. */
 .osb-cell[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
 .osb-cell[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
-.osb-cell[data-tone="warning"] .osb-icon, .osb-cell[data-tone="danger"] .osb-icon, .osb-cell .osb-meter { color: var(--osb-tone, currentColor); }
+.osb-cell .osb-meter { color: var(--osb-tone, currentColor); }
 .osb-cell[data-tone="muted"] { color: var(--v2-text-text-faint); }
 .osb-icon { display: inline-flex; align-items: center; }
 .osb-overflow { padding-inline: 4px; }
@@ -117,6 +117,8 @@ export const styles = `
 .osb-provider { opacity: 0.85; }
 /* A provider's mark: its monochrome logo (painted in the text colour); a provider with no logo shows its initial. */
 .osb-logo { width: 1.25em; height: 1.25em; flex-shrink: 0; color: var(--v2-text-text-base); opacity: 0.9; }
+/* A provider mark never takes a usage colour, whatever the cell reports. */
+.osb-cell .osb-mark, .osb-cell .osb-mark * { color: var(--v2-text-text-base); }
 .osb-ring-glyph .osb-logo { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); }
 .osb-initial {
   display: inline-grid;
@@ -159,7 +161,7 @@ export const styles = `
 .osb-ring { position: relative; display: inline-grid; place-items: center; width: var(--osb-ring); height: var(--osb-ring); flex-shrink: 0; color: var(--osb-tone, currentColor); }
 .osb-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .osb-ring circle { fill: none; stroke-width: calc(var(--osb-ring-px) * 14 / var(--osb-ring-n)); }
-.osb-ring-centre { position: relative; font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.osb-ring-centre { position: relative; color: var(--v2-text-text-muted); font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .osb-ring-glyph { display: inline-flex; font-size: 0; }
 .osb-ring-glyph [data-component="icon"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
 .osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
