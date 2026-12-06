@@ -2,7 +2,11 @@
  * The bar follows the host's own inline debug bar (the only built-in `window.bottom` content in 2.4.5): 20 px cells,
  * monospaced tabular values, 10 px uppercase labels at reduced opacity, a raised-surface hover and the focus border
  * token for keyboard focus. Colours come from the host's `--v2-*` theme tokens only, so light, dark and custom
- * themes apply. Narrow windows drop widgets by priority through a container query.
+ * themes apply. Which widgets fit is decided by the bar's own width (see bar.tsx), not by hiding cells in CSS; labels,
+ * secondary figures and meters thin out by container query as space shrinks.
+ *
+ * Motion: opacity, colour and transform only, 120–200 ms, on state changes. Nothing waits for it, and the bar's height
+ * never changes. All of it is off under `prefers-reduced-motion` and the host's `data-motion="reduce"`.
  */
 export const styles = `
 .osb-bar {
@@ -12,6 +16,7 @@ export const styles = `
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
+  height: 24px;
   min-height: 24px;
   padding: 2px 10px;
   margin-top: -4px;
@@ -26,6 +31,7 @@ export const styles = `
 }
 .osb-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .osb-group[data-side="end"] { margin-inline-start: auto; justify-content: flex-end; }
+.osb-slot { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 520px; }
 
 .osb-cell {
   all: unset;
@@ -53,6 +59,7 @@ export const styles = `
 .osb-cell[data-tone="danger"] { color: var(--v2-state-fg-danger); }
 .osb-cell[data-tone="muted"] { color: var(--v2-text-text-faint); }
 .osb-icon { display: inline-flex; align-items: center; }
+.osb-overflow { padding-inline: 4px; }
 
 .osb-label {
   font-size: 10px;
@@ -62,8 +69,10 @@ export const styles = `
   text-transform: uppercase;
   opacity: 0.7;
 }
-.osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.osb-provider { opacity: 0.85; }
+.osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; }
 .osb-sub { opacity: 0.7; }
+.osb-dirty { color: var(--v2-state-fg-warning); opacity: 0.9; }
 .osb-sep { width: 1px; height: 12px; background: var(--v2-border-border-muted); margin: 0 3px; flex-shrink: 0; }
 
 .osb-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: var(--v2-text-text-faint); }
@@ -122,11 +131,22 @@ export const styles = `
 .osb-dl dt { color: var(--v2-text-text-muted); }
 .osb-dl dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 .osb-note { margin: 6px 0 0; color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
+.osb-ok { margin: 2px 0 0; color: var(--v2-state-fg-success); }
+.osb-faint { color: var(--v2-text-text-faint); }
+.osb-add { color: var(--v2-state-fg-success); }
+.osb-del { color: var(--v2-state-fg-danger); }
 .osb-mono { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
 .osb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .osb-list li { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .osb-list li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .osb-list li[data-child] { padding-inline-start: 14px; color: var(--v2-text-text-muted); }
+.osb-list li[data-tone="danger"] { color: var(--v2-state-fg-danger); }
+.osb-list li[data-tone="warning"] { color: var(--v2-state-fg-warning); }
+.osb-list li[data-tone="muted"] { color: var(--v2-text-text-faint); }
+.osb-others li, .osb-files li { justify-content: space-between; }
+.osb-others li > span:last-child, .osb-files li > span:last-child { flex-shrink: 0; }
+.osb-files [data-kind="added"] { color: var(--v2-state-fg-success); }
+.osb-files [data-kind="deleted"] { color: var(--v2-state-fg-danger); }
 
 .osb-win { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--v2-border-border-muted); }
 .osb-win:first-of-type { border-top: 0; padding-top: 2px; }
@@ -153,23 +173,56 @@ export const styles = `
 .osb-meta { color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
 .osb-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
 
+/* Overflow menu */
+.osb-menu { list-style: none; margin: -4px -6px; padding: 0; display: grid; gap: 1px; }
+.osb-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.osb-item:hover { background: var(--v2-background-bg-layer-02); }
+.osb-item:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-item-name { color: var(--v2-text-text-muted); }
+.osb-item-value { text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
+.osb-item[data-tone="warning"] .osb-item-value { color: var(--v2-state-fg-warning); }
+.osb-item[data-tone="danger"] .osb-item-value { color: var(--v2-state-fg-danger); }
+.osb-item[data-tone="muted"] .osb-item-value { color: var(--v2-text-text-faint); }
+
 /* Settings */
 .osb-order { display: inline-flex; align-items: center; gap: 4px; }
+.osb-providers { display: grid; gap: 2px; }
+.osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
 
-/* Narrow windows: drop low, then medium priority widgets, then labels. */
-@container (max-width: 900px) {
-  .osb-cell[data-priority="low"] { display: none; }
-}
+/* Narrow windows: secondary text first, then meters. Whole widgets move to the overflow menu (bar.tsx). */
 @container (max-width: 680px) {
-  .osb-cell[data-priority="medium"] { display: none; }
   .osb-label, .osb-sub { display: none; }
 }
 @container (max-width: 420px) {
   .osb-meter { display: none; }
   .osb-cell { max-width: 140px; }
 }
+
 @media (prefers-reduced-motion: no-preference) {
-  .osb-meter > span { transition: width 200ms ease-out; }
+  .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
+  .osb-cell { transition: color 160ms ease-out, background-color 100ms ease-out; }
+  .osb-dot { transition: background-color 200ms ease-out; }
+  .osb-slot { animation: osb-in 160ms ease-out; transition: max-width 160ms ease-in, opacity 160ms ease-in; }
+  .osb-slot[data-leaving] { max-width: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+  .osb-value[data-tick] { animation: osb-tick 600ms ease-out; }
+  .osb-dot[data-pulse] { animation: osb-pulse 1.6s ease-in-out infinite; }
+  .osb-pop { animation: osb-pop-in 120ms ease-out; }
+  .osb-pop[data-closing] { animation: osb-pop-out 120ms ease-in forwards; }
 }
-:root[data-motion="reduce"] .osb-meter > span { transition: none; }
+@keyframes osb-in { from { opacity: 0; max-width: 0; } to { opacity: 1; max-width: 520px; } }
+@keyframes osb-tick { from { background-color: var(--v2-background-bg-layer-03, rgb(128 128 128 / 0.25)); } to { background-color: transparent; } }
+@keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
+:root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot { animation: none !important; transition: none !important; }
 `

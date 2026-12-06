@@ -1,12 +1,14 @@
 /**
  * A detail view anchored above a bar cell. The host offers popovers only to composer pills, so this one follows
  * their behaviour: it opens on click, takes focus, closes on Escape, on a click elsewhere or when its cell is pressed
- * again, and returns focus to the cell. It stays inside the window and follows its content's size.
+ * again, and returns focus to the cell. It stays inside the window and follows its content's size. Its listeners and
+ * observer are held in the bar's ledger and released when it closes.
  */
 import { createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
+import type { Ledger } from "../core/ledger"
 
-export function Popover(props: { anchor: HTMLElement; label: string; onClose: (refocus: boolean) => void; children: JSX.Element }) {
+export function Popover(props: { anchor: HTMLElement; label: string; closing: boolean; ledger: Ledger; onClose: (refocus: boolean) => void; children: JSX.Element }) {
   let el: HTMLDivElement | undefined
   const [pos, setPos] = createSignal({ left: 8, bottom: 32 })
 
@@ -25,20 +27,16 @@ export function Popover(props: { anchor: HTMLElement; label: string; onClose: (r
   onMount(() => {
     place()
     el?.focus({ preventScroll: true })
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node | null
+    const outside = (event: Event) => {
+      const target = (event as PointerEvent).target as Node | null
       if (!target || el?.contains(target) || props.anchor.contains(target)) return
       props.onClose(false)
     }
     const resize = new ResizeObserver(place)
     if (el) resize.observe(el)
-    document.addEventListener("pointerdown", outside, true)
-    window.addEventListener("resize", place)
-    onCleanup(() => {
-      resize.disconnect()
-      document.removeEventListener("pointerdown", outside, true)
-      window.removeEventListener("resize", place)
-    })
+    onCleanup(props.ledger.add("observers", () => resize.disconnect()))
+    onCleanup(props.ledger.listen(document, "pointerdown", outside, true))
+    onCleanup(props.ledger.listen(window, "resize", place))
   })
 
   return (
@@ -48,6 +46,7 @@ export function Popover(props: { anchor: HTMLElement; label: string; onClose: (r
         class="osb-pop"
         role="dialog"
         aria-label={props.label}
+        data-closing={props.closing ? "" : undefined}
         tabIndex={-1}
         style={{ left: `${pos().left}px`, bottom: `${pos().bottom}px` }}
         onKeyDown={event => {

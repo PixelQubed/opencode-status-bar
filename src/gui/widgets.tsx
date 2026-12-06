@@ -1,0 +1,410 @@
+/**
+ * The built-in widgets. Each is one cell: a dot or icon, a short value, a tooltip, and a detail view on click. A widget
+ * with nothing to say for the routed view (no session, no repository) is left out rather than shown empty; an
+ * allowance is the exception, because "unknown" is itself the information (unless the user hides unavailable ones).
+ * Each widget also gives a one-line `summary`, which the overflow menu uses when the window is too narrow for the cell.
+ */
+import { For, Show, type JSX } from "solid-js"
+import type { IconName } from "@opencode/plugin/gui"
+import { headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { compact, countdown, middle, pct, usd, whole } from "../core/format"
+import { providerShown } from "../core/prefs"
+import { total } from "../core/session-stats"
+import { toneOf, type Env, type Priority, type Tone } from "./env"
+import { Meter, Tick } from "./parts"
+import type { ProviderView } from "./status"
+
+export interface CellHooks {
+  isOpen(id: string): boolean
+  toggle(id: string, el: HTMLElement): void
+  overflowed(priority: Priority): boolean
+}
+
+export interface Widget {
+  readonly id: string
+  readonly priority: Priority
+  readonly name: string
+  /** One line for the overflow menu; undefined when the widget has nothing to show now. */
+  summary(): string | undefined
+  tone(): Tone
+  cell(): JSX.Element
+}
+
+const BUILTIN_PRIORITY: Record<string, Priority> = { server: "high", branch: "medium", sessions: "medium", model: "high", context: "high", tokens: "low" }
+const ALLOWANCE_PRIORITY: Priority = "high"
+
+/** "Antigravity (ACP)" → "Antigravity", trimmed to a chip-sized name. */
+const shortName = (name: string) => middle(name.replace(/\s*\(.*\)\s*$/, ""), 14)
+
+export function createWidgets(env: Env, hooks: CellHooks) {
+  const { ctx, status, t, tn, locale, prefs } = env
+
+  function Cell(c: {
+    id: string
+    priority: Priority
+    tone?: Tone
+    icon?: IconName
+    dot?: Tone
+    pulse?: boolean
+    label?: string
+    tip: string
+    children: JSX.Element
+  }) {
+    let el: HTMLButtonElement | undefined
+    return (
+      <Show when={!hooks.overflowed(c.priority)}>
+        <ctx.ui.Tooltip value={c.tip} placement="top">
+          <button
+            ref={el}
+            type="button"
+            class="osb-cell"
+            data-widget={c.id}
+            data-priority={c.priority}
+            data-tone={c.tone}
+            aria-haspopup="dialog"
+            aria-expanded={hooks.isOpen(c.id)}
+            aria-label={c.tip}
+            onClick={() => el && hooks.toggle(c.id, el)}
+          >
+            <Show when={c.dot}>
+              <span class="osb-dot" data-tone={c.dot} data-pulse={c.pulse ? "" : undefined} />
+            </Show>
+            <Show when={c.icon}>
+              {icon => (
+                <span class="osb-icon">
+                  <ctx.ui.Icon name={icon()} size="small" />
+                </span>
+              )}
+            </Show>
+            <Show when={env.detailed() && c.label}>
+              <span class="osb-label">{c.label}</span>
+            </Show>
+            {c.children}
+          </button>
+        </ctx.ui.Tooltip>
+      </Show>
+    )
+  }
+
+  // ---- Server and runtime health
+  const serverTone = (): Tone => {
+    const c = status.connection()
+    if (!c) return undefined
+    if (!c.connected) return "danger"
+    if (!c.compatible) return "warning"
+    const m = status.mcp()
+    return m && (m.failed.length > 0 || m.needsAuth.length > 0) ? "warning" : "success"
+  }
+  const serverWord = () => {
+    const c = status.connection()
+    return c ? t(!c.connected ? "server.disconnected" : !c.compatible ? "server.incompatible" : "server.connected") : ""
+  }
+  const server: Widget = {
+    id: "server",
+    priority: BUILTIN_PRIORITY.server!,
+    name: t("widget.server"),
+    summary: () => {
+      const c = status.connection()
+      return c ? `${c.builtin ? t("server.local") : c.name} · ${serverWord()}` : undefined
+    },
+    tone: () => (serverTone() === "success" ? undefined : serverTone()),
+    cell: () => (
+      <Show when={status.connection()}>
+        {c => {
+          const m = () => status.mcp()
+          const issues = () => (m() ? m()!.failed.length + m()!.needsAuth.length : 0)
+          const tip = () => `${c().name} · ${serverWord()}${issues() > 0 ? ` · ${t("server.mcp.issues", { count: issues() })}` : ""}`
+          return (
+            <Cell id="server" priority={server.priority} dot={serverTone()} tone={server.tone()} label={t("label.server")} tip={tip()}>
+              <span class="osb-value">{middle(c().builtin ? t("server.local") : c().name, 18)}</span>
+              <Show when={env.detailed() && m() && m()!.total > 0}>
+                <span class="osb-sub">{t("server.mcp.short", { connected: m()!.connected, total: m()!.total })}</span>
+              </Show>
+            </Cell>
+          )
+        }}
+      </Show>
+    ),
+  }
+
+  // ---- Git branch and working tree
+  const dirty = () => {
+    const tree = prefs().gitStatus ? status.tree() : undefined
+    return tree && tree.files > 0 ? tree : undefined
+  }
+  const branch: Widget = {
+    id: "branch",
+    priority: BUILTIN_PRIORITY.branch!,
+    name: t("widget.branch"),
+    summary: () => {
+      const v = status.session() && status.vcs()
+      if (!v) return undefined
+      const name = v.branch.current ?? t("branch.detached")
+      return dirty() ? `${name} · ${tn("branch.tree.files", dirty()!.files)}` : name
+    },
+    tone: () => (status.vcs()?.branch.current ? undefined : "warning"),
+    cell: () => (
+      <Show when={status.session() && status.vcs()}>
+        {v => {
+          const name = () => v().branch.current ?? t("branch.detached")
+          const tip = () => `${t("branch.current")}: ${name()}${dirty() ? ` · ${tn("branch.tree.files", dirty()!.files)} · +${dirty()!.additions} −${dirty()!.deletions}` : ""}`
+          return (
+            <Cell id="branch" priority={branch.priority} icon="branch" label={t("label.branch")} tip={tip()} tone={branch.tone()}>
+              <span class="osb-value">{middle(name(), 28)}</span>
+              <Show when={dirty()}>
+                {d => (
+                  <span class="osb-sub osb-dirty" aria-hidden="true">
+                    {env.detailed() ? `${d().files} +${compact(d().additions, locale())} −${compact(d().deletions, locale())}` : "*"}
+                  </span>
+                )}
+              </Show>
+            </Cell>
+          )
+        }}
+      </Show>
+    ),
+  }
+
+  // ---- Activity: the routed session's state, its agent, and how many subagents run
+  const activityWord = () => t(`activity.state.${status.activity()?.state ?? "idle"}`)
+  const sessions: Widget = {
+    id: "sessions",
+    priority: BUILTIN_PRIORITY.sessions!,
+    name: t("widget.sessions"),
+    summary: () => {
+      const s = status.sessions()
+      if (!s) return undefined
+      const a = status.activity()
+      return [a ? `${activityWord()}${a.agent ? ` · ${a.agent}` : ""}` : undefined, t("sessions.tip", { sessions: s.sessions, subagents: s.subagents })].filter(Boolean).join(" · ")
+    },
+    tone: () => (status.activity()?.state === "waiting" ? "warning" : undefined),
+    cell: () => (
+      <Show when={status.sessions()}>
+        {s => {
+          const a = () => status.activity()
+          const state = () => a()?.state ?? "idle"
+          const dot = (): Tone => (state() === "running" ? "success" : state() === "waiting" ? "warning" : "muted")
+          const value = () => (a()?.agent ? middle(a()!.agent!, 14) : activityWord())
+          const tip = () => `${activityWord()}${a()?.agent ? ` · ${a()!.agent}` : ""} · ${t("sessions.tip", { sessions: s().sessions, subagents: s().subagents })}`
+          return (
+            <Cell id="sessions" priority={sessions.priority} dot={dot()} pulse={state() !== "idle"} tone={sessions.tone()} label={t("label.sessions")} tip={tip()}>
+              <Tick value={value()} />
+              <Show when={s().subagents > 0}>
+                <span class="osb-sub">+{s().subagents}</span>
+              </Show>
+              <Show when={env.detailed() && s().sessions > (state() === "running" ? 1 : 0)}>
+                <span class="osb-sub">{t("sessions.others", { count: s().sessions - (state() === "running" ? 1 : 0) })}</span>
+              </Show>
+            </Cell>
+          )
+        }}
+      </Show>
+    ),
+  }
+
+  // ---- Model and reasoning variant
+  const model: Widget = {
+    id: "model",
+    priority: BUILTIN_PRIORITY.model!,
+    name: t("widget.model"),
+    summary: () => {
+      const m = status.session() && status.model()
+      if (!m) return undefined
+      const variant = m.observed ? m.observedVariant : m.selected?.variant
+      return [m.name, variant].filter(Boolean).join(" · ")
+    },
+    tone: () => undefined,
+    cell: () => (
+      <Show when={status.session() && status.model()}>
+        {m => {
+          const variant = () => (m().observed ? m().observedVariant : m().selected?.variant)
+          const tip = () => [m().provider, m().name, variant()].filter(Boolean).join(" · ")
+          return (
+            <Cell id="model" priority={model.priority} icon="models" label={t("label.model")} tip={tip()}>
+              <Show when={env.detailed()}>
+                <span class="osb-sub">{middle(m().provider, 14)}</span>
+              </Show>
+              <Tick value={middle(m().name, 26)} />
+              <Show when={variant()}>
+                <span class="osb-sub">{variant()}</span>
+              </Show>
+            </Cell>
+          )
+        }}
+      </Show>
+    ),
+  }
+
+  // ---- Context window
+  const contextTone = (): Tone => {
+    const c = status.context()
+    if (!c || c.percent === undefined) return undefined
+    return c.percent >= 95 ? "danger" : c.percent >= prefs().contextWarnAt ? "warning" : undefined
+  }
+  const context: Widget = {
+    id: "context",
+    priority: BUILTIN_PRIORITY.context!,
+    name: t("widget.context"),
+    summary: () => {
+      const c = status.session() && status.context()
+      if (!c) return undefined
+      return c.percent !== undefined ? pct(c.percent, locale()) : compact(c.used, locale())
+    },
+    tone: contextTone,
+    cell: () => (
+      <Show when={status.session() && status.context()}>
+        {c => {
+          const tip = () =>
+            c().limit ? `${t("widget.context")}: ${whole(c().used, locale())} / ${whole(c().limit!, locale())} (${pct(c().percent!, locale())})` : `${t("widget.context")}: ${whole(c().used, locale())}`
+          return (
+            <Cell id="context" priority={context.priority} label={t("label.context")} tone={contextTone()} tip={tip()}>
+              <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
+                <Meter value={c().percent!} tone={contextTone()} />
+                <Tick value={pct(c().percent!, locale())} />
+              </Show>
+              <Show when={env.detailed() && c().limit}>
+                <span class="osb-sub">
+                  {compact(c().used, locale())}/{compact(c().limit!, locale())}
+                </span>
+              </Show>
+            </Cell>
+          )
+        }}
+      </Show>
+    ),
+  }
+
+  // ---- Tokens
+  const tokens: Widget = {
+    id: "tokens",
+    priority: BUILTIN_PRIORITY.tokens!,
+    name: t("widget.tokens"),
+    summary: () => {
+      const k = status.session() && status.tokens()
+      return k ? `${compact(total(k.tokens), locale())}${k.cost > 0 ? ` · ${usd(k.cost, locale())}` : ""}` : undefined
+    },
+    tone: () => undefined,
+    cell: () => (
+      <Show when={status.session() && status.tokens()}>
+        {k => (
+          <Cell
+            id="tokens"
+            priority={tokens.priority}
+            label={t("label.tokens")}
+            icon="window-analytics"
+            tip={`${t("tokens.total")}: ${whole(total(k().tokens), locale())}${k().cost > 0 ? ` · ${usd(k().cost, locale())}` : ""}`}
+          >
+            <Tick value={compact(total(k().tokens), locale())} />
+            <Show when={env.detailed()}>
+              <span class="osb-sub">
+                {t("tokens.inout", { input: compact(k().tokens.input + k().tokens.cache.read, locale()), output: compact(k().tokens.output, locale()) })}
+              </span>
+              <Show when={k().cost > 0}>
+                <span class="osb-sub">{usd(k().cost, locale())}</span>
+              </Show>
+            </Show>
+          </Cell>
+        )}
+      </Show>
+    ),
+  }
+
+  // ---- Allowances: one cell per provider
+  const providerList = () =>
+    status.providers().filter(v => {
+      const p = prefs()
+      if (!providerShown(p, v.providerID)) return false
+      const has = v.windows.length > 0
+      if (p.hideUnavailable && !has) return false
+      return p.allowanceScope === "all" ? has || v.active : v.active
+    })
+
+  const allowance = (providerID: string): Widget => {
+    const provider = (): ProviderView | undefined => providerList().find(p => p.providerID === providerID)
+    const head = () => headline(provider()?.windows ?? [], env.opts())
+    const state = () => env.stateOf(head())
+    const reset = () => {
+      const r = head()?.resetsAt
+      return r !== undefined && r > status.now() ? countdown(r - status.now()) : undefined
+    }
+    const name = () => provider()?.name ?? providerID
+    const value = () => {
+      const h = head()
+      if (!h) return t("na")
+      if (h.usedPercent !== undefined) return pct(env.shown(h.usedPercent), locale())
+      if (h.limited) return t("allowance.state.exhausted")
+      return t("na")
+    }
+    const tip = () => {
+      const h = head()
+      if (!h) return `${name()}: ${t("allowance.unknown")}`
+      const parts = [`${name()} · ${env.windowName(h)}`]
+      if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent))
+      if (reset()) parts.push(t("allowance.resets", { time: reset()! }))
+      parts.push(t(`allowance.basis.${state() === "stale" ? "stale" : env.basisOf(h)}`))
+      return parts.join(" · ")
+    }
+    const meters = () => {
+      const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined)
+      return withShare.length <= 2 ? withShare : [withShare[0]!, withShare[withShare.length - 1]!]
+    }
+    const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
+    return {
+      id: `allowance:${providerID}`,
+      priority: ALLOWANCE_PRIORITY,
+      name: t("widget.allowance"),
+      summary: () => {
+        if (!provider()) return undefined
+        const h = head()
+        return [shortName(name()), h ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
+      },
+      tone: () => toneOf(state()),
+      cell: () => (
+        <Show when={provider()}>
+          <Cell id={`allowance:${providerID}`} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
+            <span class="osb-label osb-provider">{shortName(name())}</span>
+            <For each={meters()}>{w => <Meter value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} />}</For>
+            <Show
+              when={env.detailed() && meters().length > 1}
+              fallback={<Tick value={value()} stale={state() === "stale"} />}
+            >
+              <Tick
+                value={meters()
+                  .map(w => `${short(w)} ${pct(env.shown(w.usedPercent!), locale())}`)
+                  .join(" · ")}
+                stale={state() === "stale"}
+              />
+            </Show>
+            <Show when={reset() && state() !== "stale"}>
+              <span class="osb-sub">{reset()}</span>
+            </Show>
+          </Cell>
+        </Show>
+      ),
+    }
+  }
+
+  const widgetFor = (id: string): Widget | undefined => {
+    if (id.startsWith("allowance:")) return allowance(id.slice("allowance:".length))
+    switch (id) {
+      case "server":
+        return server
+      case "branch":
+        return branch
+      case "sessions":
+        return sessions
+      case "model":
+        return model
+      case "context":
+        return context
+      case "tokens":
+        return tokens
+    }
+    return undefined
+  }
+
+  /** The cell ids a preference id stands for: the allowance widget is one cell per provider shown. */
+  const cellIds = (prefID: string): string[] => (prefID === "allowance" ? providerList().map(p => `allowance:${p.providerID}`) : [prefID])
+
+  return { widgetFor, cellIds, providerList }
+}

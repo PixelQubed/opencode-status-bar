@@ -52,7 +52,7 @@ export default Plugin.define({
     ctx.add(Style, styles)
     ctx.add(Slot, {
       at: "window.bottom",
-      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} />,
+      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} />,
     })
     ctx.add(SettingsPage, (): SettingsPage => ({
       id: PAGE,
