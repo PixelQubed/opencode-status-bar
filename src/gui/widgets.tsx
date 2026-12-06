@@ -8,7 +8,7 @@ import { ErrorBoundary, For, Show, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
-import { compact, countdown, middle, pct, usd, whole } from "../core/format"
+import { age, compact, countdown, middle, pct, usd, whole } from "../core/format"
 import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
@@ -32,7 +32,21 @@ export interface Widget {
   cell(): JSX.Element
 }
 
-const BUILTIN_PRIORITY: Record<string, Priority> = { server: "high", branch: "medium", sessions: "medium", model: "high", context: "high", tokens: "low" }
+const BUILTIN_PRIORITY: Record<string, Priority> = {
+  server: "high",
+  branch: "medium",
+  sessions: "medium",
+  model: "high",
+  context: "high",
+  tokens: "low",
+  requests: "high",
+  mcp: "medium",
+  directory: "medium",
+  title: "low",
+  duration: "low",
+  cost: "low",
+  clock: "low",
+}
 const ALLOWANCE_PRIORITY: Priority = "high"
 
 /** "Antigravity (ACP)" → "Antigravity", trimmed to a chip-sized name. */
@@ -261,7 +275,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           return (
             <Cell id="context" priority={context.priority} label={t("label.context")} tone={contextTone()} tip={tip()}>
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
-                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} />
+                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} center={prefs().ringCenter} icon={<ctx.ui.Icon name="brain" size="small" />} />
                 <Tick value={pct(c().percent!, locale())} />
               </Show>
               <Show when={env.detailed() && c().limit}>
@@ -310,6 +324,98 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       </Show>
     ),
   }
+
+  // ---- Extra OpenCode information: one cell each, from data the window already holds. Nothing here makes a request.
+  const fact = (id: string, o: { icon?: IconName; value(): string | undefined; tip(): string; tone?(): Tone }): Widget => ({
+    id,
+    priority: BUILTIN_PRIORITY[id]!,
+    name: t(`widget.${id}`),
+    summary: () => o.value(),
+    tone: () => o.tone?.(),
+    cell: () => (
+      <Show when={o.value()}>
+        {value => (
+          <Cell id={id} priority={BUILTIN_PRIORITY[id]!} icon={o.icon} label={t(`label.${id}`)} tone={o.tone?.()} tip={o.tip()}>
+            <Tick value={value()} />
+          </Cell>
+        )}
+      </Show>
+    ),
+  })
+
+  const leaf = (path: string | undefined) => (path ? (path.replace(/[\/]+$/, "").split(/[\/]/).pop() ?? path) : undefined)
+  const asks = () => {
+    const a = status.activity()
+    return { waiting: a?.waiting ?? 0, queued: a?.queued ?? 0 }
+  }
+  const sinceBusy = () => {
+    const f = status.facts()
+    return f?.busy !== undefined && status.activity()?.state === "running" ? status.now() - f.busy : undefined
+  }
+  const cost = fact("cost", {
+    icon: "credit-card",
+    value: () => {
+      const k = status.session() && status.tokens()
+      return k ? usd(k.cost, locale()) : undefined
+    },
+    tip: () => `${t("tokens.cost")}: ${usd(status.tokens()?.cost ?? 0, locale())}`,
+  })
+  const directory = fact("directory", {
+    icon: "folder",
+    value: () => {
+      const name = leaf(status.session() ? status.directory() : undefined)
+      return name ? middle(name, 22) : undefined
+    },
+    tip: () => status.directory() ?? "",
+  })
+  const title = fact("title", {
+    icon: "comment",
+    value: () => {
+      const text = status.session() ? status.facts()?.title?.trim() : undefined
+      return text ? middle(text, 32) : undefined
+    },
+    tip: () => status.facts()?.title ?? "",
+  })
+  const duration = fact("duration", {
+    icon: "clock",
+    value: () => {
+      const f = status.session() && status.facts()
+      if (!f) return undefined
+      const turn = sinceBusy()
+      return turn !== undefined ? t("duration.turn", { time: age(turn) }) : t("duration.session", { time: age(status.now() - f.created) })
+    },
+    tip: () => (sinceBusy() !== undefined ? t("duration.turn.tip") : t("duration.session.tip")),
+  })
+  const clockCell = fact("clock", {
+    icon: "calendar",
+    value: () => new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" }).format(status.now()),
+    tip: () => new Intl.DateTimeFormat(locale(), { dateStyle: "full", timeStyle: "short" }).format(status.now()),
+  })
+  const mcp = fact("mcp", {
+    icon: "mcp",
+    value: () => {
+      const m = status.mcp()
+      return m && m.total > 0 ? t("server.mcp.short", { connected: m.connected, total: m.total }) : undefined
+    },
+    tone: () => {
+      const m = status.mcp()
+      return m && (m.failed.length > 0 || m.needsAuth.length > 0) ? "warning" : undefined
+    },
+    tip: () => {
+      const m = status.mcp()
+      return m ? t("server.mcp.count", { connected: m.connected, total: m.total }) : ""
+    },
+  })
+  const requests = fact("requests", {
+    icon: "bubble-5",
+    value: () => {
+      const { waiting, queued } = asks()
+      const parts = [waiting > 0 ? tn("requests.waiting", waiting) : undefined, queued > 0 ? tn("requests.queued", queued) : undefined].filter(Boolean)
+      return parts.length > 0 ? parts.join(" · ") : undefined
+    },
+    tone: () => (asks().waiting > 0 ? "warning" : undefined),
+    tip: () => t("requests.tip"),
+  })
 
   // ---- Allowances: one cell per provider
   const providerList = () =>
@@ -365,7 +471,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         <Show when={provider()}>
           <Cell id={`allowance:${providerID}`} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
             <span class="osb-label osb-provider">{shortName(name())}</span>
-            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} />}</For>
+            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={prefs().ringCenter} icon={<ctx.ui.Icon name="clock" size="small" />} />}</For>
             <Show
               when={env.detailed() && meters().length > 1}
               fallback={<Tick value={value()} stale={state() === "stale"} />}
@@ -448,6 +554,20 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         return context
       case "tokens":
         return tokens
+      case "cost":
+        return cost
+      case "directory":
+        return directory
+      case "title":
+        return title
+      case "duration":
+        return duration
+      case "clock":
+        return clockCell
+      case "mcp":
+        return mcp
+      case "requests":
+        return requests
     }
     return contrib.isContributed(id) && contrib.registry.get(id) ? contributed(id) : undefined
   }

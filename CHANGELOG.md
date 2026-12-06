@@ -4,6 +4,21 @@
 
 Widget and UX refinement on top of the initial candidate.
 
+### Look and extra information
+- The bar now matches OpenCode: the host's own sans-serif type and sentence-case labels by default. Settings, Look:
+  type (match OpenCode or monospace), size (small, medium, large: text, gauges and bar height together), spacing,
+  dividers and label style.
+- Ring gauges can hold their percentage or a small icon, and have a thickness setting. A ring that holds something is
+  larger and the bar grows with it.
+- Seven optional widgets, off by default: project folder, session title, MCP servers, pending requests, session time,
+  cost and clock. They use data the window already holds; nothing makes a request.
+- Fixes: the gauge choice (bar or ring) now applies at once instead of after a reload; cells no longer overlap when
+  the window is too narrow for every allowance (content is clipped instead).
+- Server part: RPC answers are now valid JSON. A snapshot with an absent reset time or throttle made the host reject
+  every call (HTTP 500), so the window never received any figure.
+- ChatGPT plan usage can also be read through the Codex CLI's own `app-server` (`account/rateLimits/read`) when the
+  direct read fails, using the Codex sign-in; nothing is sent to any model.
+
 ### Data and telemetry
 - Every allowance window states its basis: observed, reported by OpenCode, configured limit, stale or unavailable.
   Nothing is estimated and subscription usage is never inferred from token counts.

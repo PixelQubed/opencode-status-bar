@@ -104,3 +104,18 @@ describe("gauge and global monitoring", () => {
     expect(scopeOf({ ...DEFAULT_PREFS, allowanceScope: "active", globalUsage: true })).toBe("all")
   })
 })
+
+describe("look and extra widgets", () => {
+  test("defaults match the host, and unknown choices fall back", () => {
+    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: "medium", spacing: "normal", separators: false, labelCase: "sentence", ringCenter: "none", ringWeight: "normal" })
+    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono", separators: true })).toMatchObject({ size: "large", ringCenter: "icon", typeface: "mono", separators: true })
+    expect(normalise({ size: "huge" as never, ringCenter: "emoji" as never, spacing: 3 as never })).toMatchObject({ size: "medium", ringCenter: "none", spacing: "normal" })
+  })
+  test("the extra widgets are added to an older saved bar switched off, after what was saved", () => {
+    const saved = [{ id: "server", on: true, side: "start" as const }]
+    const widgets = normalise({ widgets: saved }).widgets
+    expect(widgets[0]).toEqual(saved[0])
+    for (const id of ["cost", "directory", "title", "duration", "clock", "mcp", "requests"]) expect(widgets.find(w => w.id === id)).toMatchObject({ on: false })
+    expect(widgets.find(w => w.id === "allowance")).toMatchObject({ on: true })
+  })
+})

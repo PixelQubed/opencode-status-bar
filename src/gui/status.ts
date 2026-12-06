@@ -145,6 +145,11 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     if (!s?.id) return undefined
     return safe(() => s.server.data.session.get(s.id))
   })
+  /** What the routed session says about itself: its title and when it started, last changed and became busy. */
+  const facts = createMemo(() => {
+    const i = info()
+    return i ? { title: i.title, created: i.time.created, updated: i.time.updated, busy: i.time.busy } : undefined
+  })
   const step = createMemo(() => safe(() => lastAssistantWithUsage(messages(), info()?.revert?.messageID)))
   const selected = () => safe(() => ctx.screen.current()?.composer.model())
   const observed = createMemo(() => observedModel(messages() as never))
@@ -499,6 +504,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     tokens,
     sessions,
     activity,
+    facts,
     providers,
     seenOf,
     serverCurrent,

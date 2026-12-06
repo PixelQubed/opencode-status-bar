@@ -5,7 +5,7 @@
  * restart in which the contributor loads late).
  */
 
-export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance"] as const
+export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
 export type Side = "start" | "end"
 export type Density = "compact" | "detailed"
@@ -21,6 +21,19 @@ export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
 export const USAGE_REFRESH = ["manual", "open"] as const
 export const GAUGES = ["bar", "ring"] as const
 export type Gauge = (typeof GAUGES)[number]
+/** How the bar looks. `host` matches the surrounding app (its sans-serif type and sentence-case labels). */
+export const TYPEFACES = ["host", "mono"] as const
+export const SIZES = ["small", "medium", "large"] as const
+export const SPACINGS = ["tight", "normal", "loose"] as const
+export const LABEL_CASES = ["sentence", "upper"] as const
+export const RING_CENTERS = ["none", "percent", "icon"] as const
+export const RING_WEIGHTS = ["thin", "normal", "bold"] as const
+export type Typeface = (typeof TYPEFACES)[number]
+export type Size = (typeof SIZES)[number]
+export type Spacing = (typeof SPACINGS)[number]
+export type LabelCase = (typeof LABEL_CASES)[number]
+export type RingCenter = (typeof RING_CENTERS)[number]
+export type RingWeight = (typeof RING_WEIGHTS)[number]
 export type GitRefresh = (typeof GIT_REFRESH)[number]
 export type AcpRefresh = (typeof ACP_REFRESH)[number]
 export type UsageRefresh = (typeof USAGE_REFRESH)[number]
@@ -56,6 +69,17 @@ export interface Prefs {
   readonly globalUsage: boolean
   /** Whether opening OpenCode's allowance detail asks OpenCode to read its meters again (at most every 5 minutes). */
   readonly usageRefresh: UsageRefresh
+  readonly typeface: Typeface
+  /** Type size, ring size and bar height together. */
+  readonly size: Size
+  /** Space between and inside the cells. */
+  readonly spacing: Spacing
+  /** A thin divider between widgets. */
+  readonly separators: boolean
+  readonly labelCase: LabelCase
+  /** What a ring holds: nothing, its percentage, or a small icon for what it measures. */
+  readonly ringCenter: RingCenter
+  readonly ringWeight: RingWeight
 }
 
 export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
@@ -66,6 +90,14 @@ export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
   { id: "context", on: true, side: "end" },
   { id: "tokens", on: true, side: "end" },
   { id: "allowance", on: true, side: "end" },
+  // Extra OpenCode information, off until the user asks for it.
+  { id: "directory", on: false, side: "start" },
+  { id: "title", on: false, side: "start" },
+  { id: "mcp", on: false, side: "start" },
+  { id: "requests", on: false, side: "start" },
+  { id: "duration", on: false, side: "end" },
+  { id: "cost", on: false, side: "end" },
+  { id: "clock", on: false, side: "end" },
 ]
 
 export const DEFAULT_PREFS: Prefs = {
@@ -85,6 +117,13 @@ export const DEFAULT_PREFS: Prefs = {
   usageRefresh: "manual",
   gauge: "bar",
   globalUsage: false,
+  typeface: "host",
+  size: "medium",
+  spacing: "normal",
+  separators: false,
+  labelCase: "sentence",
+  ringCenter: "none",
+  ringWeight: "normal",
 }
 
 export const WARN_CHOICES = [50, 70, 80, 90, 95] as const
@@ -135,6 +174,13 @@ export function normalise(saved: Saved | undefined): Prefs {
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
     gauge: pick(s.gauge, GAUGES, DEFAULT_PREFS.gauge),
     globalUsage: s.globalUsage === true,
+    typeface: pick(s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
+    size: pick(s.size, SIZES, DEFAULT_PREFS.size),
+    spacing: pick(s.spacing, SPACINGS, DEFAULT_PREFS.spacing),
+    separators: s.separators === true,
+    labelCase: pick(s.labelCase, LABEL_CASES, DEFAULT_PREFS.labelCase),
+    ringCenter: pick(s.ringCenter, RING_CENTERS, DEFAULT_PREFS.ringCenter),
+    ringWeight: pick(s.ringWeight, RING_WEIGHTS, DEFAULT_PREFS.ringWeight),
   }
 }
 

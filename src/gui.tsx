@@ -34,6 +34,13 @@ const prefsSchema = Schema.Struct({
   usageRefresh: optional(Schema.Literals(["manual", "open"])),
   gauge: optional(Schema.Literals(["bar", "ring"])),
   globalUsage: optional(Schema.Boolean),
+  typeface: optional(Schema.Literals(["host", "mono"])),
+  size: optional(Schema.Literals(["small", "medium", "large"])),
+  spacing: optional(Schema.Literals(["tight", "normal", "loose"])),
+  separators: optional(Schema.Boolean),
+  labelCase: optional(Schema.Literals(["sentence", "upper"])),
+  ringCenter: optional(Schema.Literals(["none", "percent", "icon"])),
+  ringWeight: optional(Schema.Literals(["thin", "normal", "bold"])),
 })
 
 export default Plugin.define({
@@ -79,6 +86,13 @@ export default Plugin.define({
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
         { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
+        { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native" },
+        { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
+        { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose" },
+        { id: "separators", title: ctx.t("settings.separators"), keywords: "status bar divider separator line" },
+        { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
+        { id: "ring-center", title: ctx.t("settings.ringCenter"), keywords: "status bar ring wheel centre center icon percent" },
+        { id: "ring-weight", title: ctx.t("settings.ringWeight"), keywords: "status bar ring thickness stroke" },
         { id: "global", title: ctx.t("settings.global"), keywords: "status bar global persistent usage allowance providers monitoring" },
         { id: "active-reads", title: ctx.t("settings.active"), keywords: "status bar usage plan direct read endpoint chatgpt openai go credential" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },

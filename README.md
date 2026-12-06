@@ -1,7 +1,9 @@
 # OpenCode Status Bar
 
 A compact, configurable status bar for OpenCode V2 Desktop (2.4.5 or later). It sits in the host's `window.bottom`
-slot, under the window content, and uses the same layout, type scale and theme tokens as the host's own debug bar.
+slot, under the window content, and uses the host's own type and theme tokens, so it reads like the rest of OpenCode. The **Look** settings change the
+type (match OpenCode or monospace), size, spacing, dividers, label style and, for ring gauges, what the ring holds
+(nothing, its percentage or an icon) and how thick it is.
 
 > Status: candidate `0.1.0-rc.2`, for review. Not published (`"private": true`).
 
@@ -16,6 +18,18 @@ slot, under the window content, and uses the same layout, type scale and theme t
 | Context | Context use of the last step against the model's limit | Token classes of that step |
 | Tokens | Tokens and cost across the session and its subagents | Input, output, reasoning, cache read and write, cost |
 | Allowances | Five-hour, weekly and other allowance windows per provider, with reset countdowns | Each window: state, use, remaining and limit, reset time, source, age, raw fields |
+
+Extra OpenCode information, all off by default and all taken from data the window already holds (no requests):
+
+| Widget | Shows |
+| --- | --- |
+| Project folder | The folder of the routed session's project (full path in the tooltip and detail) |
+| Session title | The routed session's title |
+| MCP servers | Connected of enabled MCP servers; warning tone when one failed or needs sign-in |
+| Pending requests | Permission requests waiting for you and prompts queued; shown only when there are any |
+| Session time | How long ago the session started, or how long the current turn has run |
+| Cost | The session's cost with its subagents |
+| Clock | Time of day in your locale |
 
 Every widget can be turned on or off, placed at the start or end of the bar and reordered on the **Status bar**
 Settings page. The bar hides low-priority widgets as the window narrows.

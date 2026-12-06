@@ -12,6 +12,18 @@ import {
   CONTEXT_WARN_CHOICES,
   DEFAULT_PREFS,
   GAUGES,
+  LABEL_CASES,
+  RING_CENTERS,
+  RING_WEIGHTS,
+  SIZES,
+  SPACINGS,
+  TYPEFACES,
+  type LabelCase,
+  type RingCenter,
+  type RingWeight,
+  type Size,
+  type Spacing,
+  type Typeface,
   GIT_REFRESH,
   STALE_CHOICES,
   USAGE_REFRESH,
@@ -124,8 +136,44 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={gauge => save({ gauge })}
           />
         </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="ring-center" title={t("settings.ringCenter")} description={t("settings.ringCenter.description")}>
+          <ctx.ui.Select<RingCenter>
+            label={t("settings.ringCenter")}
+            value={p().ringCenter}
+            options={choice(RING_CENTERS, v => `settings.ringCenter.${v}`)}
+            disabled={p().gauge !== "ring"}
+            onChange={ringCenter => save({ ringCenter })}
+          />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="ring-weight" title={t("settings.ringWeight")} description={t("settings.ringWeight.description")}>
+          <ctx.ui.Select<RingWeight>
+            label={t("settings.ringWeight")}
+            value={p().ringWeight}
+            options={choice(RING_WEIGHTS, v => `settings.ringWeight.${v}`)}
+            disabled={p().gauge !== "ring"}
+            onChange={ringWeight => save({ ringWeight })}
+          />
+        </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="hide-unavailable" title={t("settings.hideUnavailable")} description={t("settings.hideUnavailable.description")}>
           <ctx.ui.Switch checked={p().hideUnavailable} label={t("settings.hideUnavailable")} hideLabel onChange={hideUnavailable => save({ hideUnavailable })} />
+        </ctx.ui.SettingsRow>
+      </ctx.ui.SettingsSection>
+
+      <ctx.ui.SettingsSection title={t("settings.section.look")}>
+        <ctx.ui.SettingsRow id="typeface" title={t("settings.typeface")} description={t("settings.typeface.description")}>
+          <ctx.ui.Select<Typeface> label={t("settings.typeface")} value={p().typeface} options={choice(TYPEFACES, v => `settings.typeface.${v}`)} onChange={typeface => save({ typeface })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="size" title={t("settings.size")} description={t("settings.size.description")}>
+          <ctx.ui.Select<Size> label={t("settings.size")} value={p().size} options={choice(SIZES, v => `settings.size.${v}`)} onChange={size => save({ size })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="spacing" title={t("settings.spacing")} description={t("settings.spacing.description")}>
+          <ctx.ui.Select<Spacing> label={t("settings.spacing")} value={p().spacing} options={choice(SPACINGS, v => `settings.spacing.${v}`)} onChange={spacing => save({ spacing })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="separators" title={t("settings.separators")} description={t("settings.separators.description")}>
+          <ctx.ui.Switch checked={p().separators} label={t("settings.separators")} hideLabel onChange={separators => save({ separators })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="label-case" title={t("settings.labelCase")} description={t("settings.labelCase.description")}>
+          <ctx.ui.Select<LabelCase> label={t("settings.labelCase")} value={p().labelCase} options={choice(LABEL_CASES, v => `settings.labelCase.${v}`)} onChange={labelCase => save({ labelCase })} />
         </ctx.ui.SettingsRow>
       </ctx.ui.SettingsSection>
 

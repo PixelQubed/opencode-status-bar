@@ -73,6 +73,17 @@ possible model turn: that source is switched off until the server restarts and S
 are text ("Dec 6, 8:29pm (Europe/London)") and are converted with the stated time zone, within the next eight days,
 otherwise left unknown, never guessed.
 
+### ChatGPT plan through the Codex CLI
+
+When the direct ChatGPT read fails (for example HTTP 401), the Codex CLI's own supported call is used instead:
+`codex app-server --listen stdio://`, sent `initialize`, `initialized` and `account/rateLimits/read` on standard input
+(no shell, temporary working directory, stopped as soon as it answers). It uses the Codex CLI's own sign-in, so no
+credential is read by this plugin, and it cannot start a model turn. Primary and secondary windows are recorded under
+the same ids as the response headers (`openai-codex:primary`, `:secondary`), with the window length the CLI reports
+(a plan may report only a weekly window). The binary is `OPENCODE_CODEX_PATH`, else `codex` on `PATH`, else the native
+executable inside an npm global install beside the `codex.cmd` shim. It runs only if the direct read did not work. It
+assumes OpenCode's `openai` provider and the Codex CLI use the same account.
+
 Hazard recorded: when testing, run `claude -p /usage` from PowerShell or a process API. Git Bash rewrites a leading
 `/usage` argument into a Windows path, which makes the command a prompt and costs a real model turn (one such turn
 happened while developing this feature, about 0.04 USD of subscription usage). The plugin passes the argument through

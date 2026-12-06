@@ -176,7 +176,21 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
 
   return (
     <>
-      <div ref={bar} class="osb-bar" role="toolbar" aria-label={t("bar")} data-tier={tier()} onKeyDown={onKeyDown}>
+      <div
+        ref={bar}
+        class="osb-bar"
+        role="toolbar"
+        aria-label={t("bar")}
+        data-tier={tier()}
+        data-type={props.prefs().typeface}
+        data-size={props.prefs().size}
+        data-space={props.prefs().spacing}
+        data-sep={props.prefs().separators ? "" : undefined}
+        data-case={props.prefs().labelCase}
+        data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
+        data-weight={props.prefs().ringWeight}
+        onKeyDown={onKeyDown}
+      >
         <div class="osb-group" data-side="start">
           <For each={start()}>{id => <Slot id={id} />}</For>
         </div>

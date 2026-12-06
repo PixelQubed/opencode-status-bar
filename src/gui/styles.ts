@@ -10,27 +10,59 @@
  */
 export const styles = `
 .osb-bar {
+  /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
+  --osb-font: var(--v2-font-family-sans, system-ui, sans-serif);
+  --osb-fs: 11px;
+  --osb-base-h: 28px;
+  --osb-ring: 14px;
+  --osb-cell-h: 18px;
+  --osb-gap: 2px;
+  --osb-padx: 6px;
+  --osb-ring-w: 2;
+  --osb-ring-font: 6.5px;
+  --osb-ring-glyph: 8px;
+  --osb-h: max(var(--osb-base-h), calc(var(--osb-ring) + 11px));
   container-type: inline-size;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--osb-gap);
   width: 100%;
   box-sizing: border-box;
-  height: 28px;
-  min-height: 28px;
+  height: var(--osb-h);
+  min-height: var(--osb-h);
   padding: 0 10px 9px;
   color: var(--v2-text-text-muted);
-  font-family: var(--v2-font-family-code, ui-monospace, monospace);
-  font-size: 11px;
+  font-family: var(--osb-font);
+  font-size: var(--osb-fs);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
   user-select: none;
   overflow: hidden;
 }
-.osb-group { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
+.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-base-h: 25px; --osb-ring: 12px; --osb-cell-h: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
+.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-base-h: 33px; --osb-ring: 18px; --osb-cell-h: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
+/* A ring that holds something is larger, and the bar grows with it. */
+.osb-bar[data-center="percent"], .osb-bar[data-center="icon"] { --osb-ring: 18px; }
+.osb-bar[data-center="percent"][data-size="small"], .osb-bar[data-center="icon"][data-size="small"] { --osb-ring: 16px; }
+.osb-bar[data-center="percent"][data-size="large"], .osb-bar[data-center="icon"][data-size="large"] { --osb-ring: 24px; }
+.osb-bar[data-space="tight"] { --osb-gap: 0px; --osb-padx: 4px; }
+.osb-bar[data-space="loose"] { --osb-gap: 6px; --osb-padx: 9px; }
+.osb-bar[data-weight="thin"] { --osb-ring-w: 1.4; }
+.osb-bar[data-weight="bold"] { --osb-ring-w: 3; }
+.osb-group { display: flex; align-items: center; gap: var(--osb-gap); min-width: 0; overflow: hidden; }
+.osb-bar[data-sep] .osb-group > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before,
+.osb-bar[data-sep] .osb-group[data-side="end"] > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  margin-inline-end: var(--osb-gap);
+  background: var(--v2-border-border-muted);
+  flex-shrink: 0;
+}
 .osb-group[data-side="end"] { margin-inline-start: auto; justify-content: flex-end; }
-.osb-slot { display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 520px; }
+.osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
 
 .osb-cell {
   all: unset;
@@ -38,9 +70,10 @@ export const styles = `
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 18px;
+  min-height: var(--osb-cell-h);
   max-width: 260px;
-  padding: 1px 6px;
+  flex-shrink: 0;
+  padding: 1px var(--osb-padx);
   border-radius: 4px;
   color: var(--v2-text-text-muted);
   white-space: nowrap;
@@ -61,12 +94,16 @@ export const styles = `
 .osb-overflow { padding-inline: 4px; }
 
 .osb-label {
-  font-size: 10px;
+  font-size: 1em;
   line-height: 1;
+  font-weight: 500;
+  opacity: 0.7;
+}
+.osb-bar[data-case="upper"] .osb-label {
+  font-size: 0.91em;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  opacity: 0.7;
 }
 .osb-provider { opacity: 0.85; }
 .osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; padding-block: 1px; }
@@ -91,8 +128,12 @@ export const styles = `
 }
 .osb-meter > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: currentColor; opacity: 0.9; }
 .osb-meter[data-tone="muted"] > span { opacity: 0.35; }
-.osb-ring { width: 14px; height: 14px; flex-shrink: 0; color: var(--osb-tone, currentColor); }
-.osb-ring circle { fill: none; stroke-width: 2; }
+.osb-ring { position: relative; display: inline-grid; place-items: center; width: var(--osb-ring); height: var(--osb-ring); flex-shrink: 0; color: var(--osb-tone, currentColor); }
+.osb-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.osb-ring circle { fill: none; stroke-width: var(--osb-ring-w); }
+.osb-ring-centre { position: relative; font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.osb-ring-glyph { display: inline-flex; font-size: 0; }
+.osb-ring-glyph [data-component="icon"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
 .osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
 .osb-ring-arc { stroke: currentColor; stroke-linecap: round; opacity: 0.9; }
 .osb-ring[data-tone="muted"] .osb-ring-arc { opacity: 0.35; }
