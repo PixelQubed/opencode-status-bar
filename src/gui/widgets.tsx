@@ -49,6 +49,9 @@ const BUILTIN_PRIORITY: Record<string, Priority> = {
 }
 const ALLOWANCE_PRIORITY: Priority = "high"
 
+/** The first letter or digit of a name, upper case: the default mark for a provider without a chosen icon. */
+const initialOf = (name: string) => (Array.from(name.trim()).find(c => /[\p{L}\p{N}]/u.test(c)) ?? "?").toUpperCase()
+
 /** "Antigravity (ACP)" → "Antigravity", trimmed to a chip-sized name. */
 const shortName = (name: string) => middle(name.replace(/\s*\(.*\)\s*$/, ""), 14)
 
@@ -417,6 +420,17 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     tip: () => t("requests.tip"),
   })
 
+  /** A provider's mark: the icon the user chose, else its initial in a small badge. */
+  const Glyph = (g: { providerID: string; name: string }) => (
+    <Show when={prefs().providerIcons[g.providerID]} fallback={<span class="osb-initial">{initialOf(g.name)}</span>}>
+      {icon => (
+        <span class="osb-icon">
+          <ctx.ui.Icon name={icon() as IconName} size="small" />
+        </span>
+      )}
+    </Show>
+  )
+
   // ---- Allowances: one cell per provider
   const providerList = () =>
     status.providers().filter(v => {
@@ -454,8 +468,15 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     }
     const meters = () => {
       const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined)
+      if (env.squeeze() >= 2) {
+        const h = head()
+        return h && h.usedPercent !== undefined ? [h] : withShare.slice(0, 1)
+      }
       return withShare.length <= 2 ? withShare : [withShare[0]!, withShare[withShare.length - 1]!]
     }
+    /** How the provider is named in the cell: the user's own name as typed, else OpenCode's, shortened. */
+    const label = () => prefs().providerNames[providerID] ?? shortName(name())
+    const style = () => (env.squeeze() >= 3 ? "icon" : prefs().providerStyle)
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {
       id: `allowance:${providerID}`,
@@ -464,16 +485,21 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       summary: () => {
         if (!provider()) return undefined
         const h = head()
-        return [shortName(name()), h ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
+        return [label(), h ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
       },
       tone: () => toneOf(state()),
       cell: () => (
         <Show when={provider()}>
           <Cell id={`allowance:${providerID}`} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
-            <span class="osb-label osb-provider">{shortName(name())}</span>
-            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={prefs().ringCenter} icon={<ctx.ui.Icon name="clock" size="small" />} />}</For>
+            <Show when={style() !== "name"}>
+              <Glyph providerID={providerID} name={name()} />
+            </Show>
+            <Show when={style() !== "icon"}>
+              <span class="osb-label osb-provider">{label()}</span>
+            </Show>
+            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
             <Show
-              when={env.detailed() && meters().length > 1}
+              when={env.detailed() && env.squeeze() < 2 && meters().length > 1}
               fallback={<Tick value={value()} stale={state() === "stale"} />}
             >
               <Tick
@@ -483,7 +509,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
                 stale={state() === "stale"}
               />
             </Show>
-            <Show when={reset() && state() !== "stale"}>
+            <Show when={reset() && state() !== "stale" && env.squeeze() < 1}>
               <span class="osb-sub">{reset()}</span>
             </Show>
           </Cell>

@@ -41,6 +41,10 @@ const prefsSchema = Schema.Struct({
   labelCase: optional(Schema.Literals(["sentence", "upper"])),
   ringCenter: optional(Schema.Literals(["none", "percent", "icon"])),
   ringWeight: optional(Schema.Literals(["thin", "normal", "bold"])),
+  compact: optional(Schema.Boolean),
+  providerStyle: optional(Schema.Literals(["name", "icon", "both"])),
+  providerNames: optional(Schema.Record(Schema.String, Schema.String)),
+  providerIcons: optional(Schema.Record(Schema.String, Schema.String)),
 })
 
 export default Plugin.define({
@@ -86,6 +90,8 @@ export default Plugin.define({
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
         { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
+        { id: "compact", title: ctx.t("settings.compact"), keywords: "status bar compact dense small short minimal" },
+        { id: "provider-style", title: ctx.t("settings.providerStyle"), keywords: "status bar provider name icon logo label" },
         { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native" },
         { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
         { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose" },

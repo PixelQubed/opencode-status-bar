@@ -28,6 +28,12 @@ export const SPACINGS = ["tight", "normal", "loose"] as const
 export const LABEL_CASES = ["sentence", "upper"] as const
 export const RING_CENTERS = ["none", "percent", "icon"] as const
 export const RING_WEIGHTS = ["thin", "normal", "bold"] as const
+export const PROVIDER_STYLES = ["name", "icon", "both"] as const
+export type ProviderStyle = (typeof PROVIDER_STYLES)[number]
+/** Host icons a provider can be given; any other value is ignored. An unset provider shows its initial. */
+export const PROVIDER_ICONS = ["providers", "models", "brain", "cube", "key", "globe", "cloud-upload", "server", "monitor", "code", "flask", "puzzle", "speed-test", "waveform", "shield", "graduation-cap", "glasses", "fork", "terminal", "status"] as const
+export type ProviderIcon = (typeof PROVIDER_ICONS)[number]
+export const MAX_PROVIDER_NAME = 24
 export type Typeface = (typeof TYPEFACES)[number]
 export type Size = (typeof SIZES)[number]
 export type Spacing = (typeof SPACINGS)[number]
@@ -80,6 +86,14 @@ export interface Prefs {
   /** What a ring holds: nothing, its percentage, or a small icon for what it measures. */
   readonly ringCenter: RingCenter
   readonly ringWeight: RingWeight
+  /** One gauge per provider, no countdowns, tighter spacing and a shorter bar. */
+  readonly compact: boolean
+  /** How a provider is identified in the bar: its name, an icon, or both. */
+  readonly providerStyle: ProviderStyle
+  /** Names the user gave providers, by provider id. */
+  readonly providerNames: Readonly<Record<string, string>>
+  /** Icons the user gave providers, by provider id. */
+  readonly providerIcons: Readonly<Record<string, ProviderIcon>>
 }
 
 export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
@@ -124,6 +138,10 @@ export const DEFAULT_PREFS: Prefs = {
   labelCase: "sentence",
   ringCenter: "none",
   ringWeight: "normal",
+  compact: false,
+  providerStyle: "name",
+  providerNames: {},
+  providerIcons: {},
 }
 
 export const WARN_CHOICES = [50, 70, 80, 90, 95] as const
@@ -153,6 +171,26 @@ export function normaliseWidgets(saved: readonly WidgetPref[] | undefined): Widg
 
 type Saved = Partial<Prefs> & { labels?: boolean }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+const validID = (id: string) => id.length > 0 && id.length <= 80
+/** Custom provider names: trimmed, control characters flattened, bounded in length and count; empty ones dropped. */
+function cleanNames(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!isRecord(value)) return out
+  for (const [id, raw] of Object.entries(value).slice(0, 64)) {
+    if (!validID(id) || typeof raw !== "string") continue
+    const name = raw.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_PROVIDER_NAME)
+    if (name) out[id] = name
+  }
+  return out
+}
+function cleanIcons(value: unknown): Record<string, ProviderIcon> {
+  const out: Record<string, ProviderIcon> = {}
+  if (!isRecord(value)) return out
+  for (const [id, raw] of Object.entries(value).slice(0, 64)) if (validID(id) && (PROVIDER_ICONS as readonly unknown[]).includes(raw)) out[id] = raw as ProviderIcon
+  return out
+}
+
 export function normalise(saved: Saved | undefined): Prefs {
   const s = saved ?? {}
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
@@ -181,6 +219,10 @@ export function normalise(saved: Saved | undefined): Prefs {
     labelCase: pick(s.labelCase, LABEL_CASES, DEFAULT_PREFS.labelCase),
     ringCenter: pick(s.ringCenter, RING_CENTERS, DEFAULT_PREFS.ringCenter),
     ringWeight: pick(s.ringWeight, RING_WEIGHTS, DEFAULT_PREFS.ringWeight),
+    compact: s.compact === true,
+    providerStyle: pick(s.providerStyle, PROVIDER_STYLES, DEFAULT_PREFS.providerStyle),
+    providerNames: cleanNames(s.providerNames),
+    providerIcons: cleanIcons(s.providerIcons),
   }
 }
 

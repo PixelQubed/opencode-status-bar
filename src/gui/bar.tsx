@@ -58,6 +58,28 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
     onCleanup(ledger.add("observers", () => observer.disconnect()))
   })
 
+  // ---- Fit: when the cells do not fit, thin the allowances step by step (no countdowns, one gauge each, icon for name)
+  // before anything is clipped. Measured, not guessed: the groups report whether their content overflows.
+  const fit = () => {
+    if (!bar) return
+    const overflows = () => [...bar!.querySelectorAll<HTMLElement>(".osb-group")].some(g => g.scrollWidth > g.clientWidth + 1)
+    let level = 0
+    env.setFit(level)
+    while (overflows() && level < 3) env.setFit(++level)
+  }
+  let fitTimer: ReturnType<typeof ledger.timeout> | undefined
+  const scheduleFit = () => {
+    fitTimer?.()
+    fitTimer = ledger.timeout(fit, 30)
+  }
+  createEffect(() => {
+    width()
+    tier()
+    props.prefs()
+    status.providers()
+    scheduleFit()
+  })
+
   // ---- The open detail view
   const [open, setOpen] = createSignal<Open | undefined>()
   const [closing, setClosing] = createSignal(false)
@@ -189,6 +211,7 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
         data-case={props.prefs().labelCase}
         data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
         data-weight={props.prefs().ringWeight}
+        data-compact={props.prefs().compact ? "" : undefined}
         onKeyDown={onKeyDown}
       >
         <div class="osb-group" data-side="start">

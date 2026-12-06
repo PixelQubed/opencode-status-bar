@@ -13,6 +13,10 @@ import {
   DEFAULT_PREFS,
   GAUGES,
   LABEL_CASES,
+  MAX_PROVIDER_NAME,
+  PROVIDER_ICONS,
+  PROVIDER_STYLES,
+  type ProviderStyle,
   RING_CENTERS,
   RING_WEIGHTS,
   SIZES,
@@ -86,10 +90,25 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
   // Providers the user can switch: every one seen, plus any already switched off whose telemetry has not returned.
   const providerRows = createMemo(() => {
     const seen = props.status.providers()
-    const rows = seen.map(v => ({ id: v.providerID, name: v.name, windows: v.windows.length }))
+    const rows = seen.map(v => ({ id: v.providerID, name: v.defaultName, windows: v.windows.length }))
     for (const id of p().providerHidden) if (!rows.some(r => r.id === id)) rows.push({ id, name: id, windows: 0 })
     return rows
   })
+  // Rows are keyed by provider id, so saving a name does not rebuild the row (and the field) being typed in.
+  const providerIds = createMemo(() => providerRows().map(r => r.id), [], { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) })
+  const rowOf = (id: string) => providerRows().find(r => r.id === id) ?? { id, name: id, windows: 0 }
+  // What the user is typing in a name field, kept as typed (a trailing space is lost once the name is cleaned).
+  const [draft, setDraft] = createSignal<Record<string, string>>({})
+  const setName = (id: string, value: string) => {
+    setDraft(d => ({ ...d, [id]: value }))
+    save({ providerNames: { ...p().providerNames, [id]: value } })
+  }
+  const setIcon = (id: string, value: string) => {
+    const icons = { ...p().providerIcons } as Record<string, string>
+    if (value === "auto") delete icons[id]
+    else icons[id] = value
+    save({ providerIcons: icons as Prefs["providerIcons"] })
+  }
   const setProvider = (id: string, shown: boolean) => save({ providerHidden: shown ? p().providerHidden.filter(h => h !== id) : [...p().providerHidden, id] })
 
   // Diagnostics: what the plugin holds right now.
@@ -119,6 +138,12 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
       <ctx.ui.SettingsSection title={t("settings.section.bar")}>
         <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
           <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="compact" title={t("settings.compact")} description={t("settings.compact.description")}>
+          <ctx.ui.Switch checked={p().compact} label={t("settings.compact")} hideLabel onChange={compact => save({ compact })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="provider-style" title={t("settings.providerStyle")} description={t("settings.providerStyle.description")}>
+          <ctx.ui.Select<ProviderStyle> label={t("settings.providerStyle")} value={p().providerStyle} options={choice(PROVIDER_STYLES, v => `settings.providerStyle.${v}`)} onChange={providerStyle => save({ providerStyle })} />
         </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="density" title={t("settings.density")} description={t("settings.density.description")}>
           <ctx.ui.Select<Density>
@@ -259,12 +284,38 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={allowanceDisplay => save({ allowanceDisplay })}
           />
         </ctx.ui.SettingsRow>
-        <For each={providerRows()}>
-          {row => (
+        <For each={providerIds()}>
+          {id => {
+            const row = {
+              id,
+              get name() {
+                return rowOf(id).name
+              },
+              get windows() {
+                return rowOf(id).windows
+              },
+            }
+            return (
             <ctx.ui.SettingsRow id={`provider-${row.id}`} title={row.name} description={row.windows > 0 ? t("settings.provider.reported", { count: row.windows }) : t("settings.provider.none")}>
-              <ctx.ui.Switch checked={!p().providerHidden.includes(row.id)} label={row.name} hideLabel onChange={shown => setProvider(row.id, shown)} />
+              <div class="osb-order osb-provider-controls">
+                <ctx.ui.TextInput
+                  class="osb-name-input"
+                  label={t("settings.provider.name", { provider: row.name })}
+                  placeholder={row.name}
+                  value={draft()[row.id] ?? p().providerNames[row.id] ?? ""}
+                  onInput={value => setName(row.id, value.slice(0, MAX_PROVIDER_NAME))}
+                />
+                <ctx.ui.Select<string>
+                  label={t("settings.provider.icon", { provider: row.name })}
+                  value={p().providerIcons[row.id] ?? "auto"}
+                  options={[{ value: "auto", label: t("settings.provider.icon.auto") }, ...PROVIDER_ICONS.map(icon => ({ value: icon as string, label: t(`icon.${icon}`) }))]}
+                  onChange={value => setIcon(row.id, value)}
+                />
+                <ctx.ui.Switch checked={!p().providerHidden.includes(row.id)} label={row.name} hideLabel onChange={shown => setProvider(row.id, shown)} />
+              </div>
             </ctx.ui.SettingsRow>
-          )}
+            )
+          }}
         </For>
         <Show when={providerRows().length === 0}>
           <ctx.ui.SettingsRow id="providers-none" title={t("settings.provider.empty")} description={t("settings.provider.empty.description")}>

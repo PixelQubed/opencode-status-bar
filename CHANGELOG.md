@@ -12,6 +12,13 @@ Widget and UX refinement on top of the initial candidate.
   larger and the bar grows with it.
 - Seven optional widgets, off by default: project folder, session title, MCP servers, pending requests, session time,
   cost and clock. They use data the window already holds; nothing makes a request.
+- Compact mode (Settings, Bar): tighter spacing and a shorter bar, one gauge per provider and no reset countdowns.
+  Whatever the setting, the bar also measures itself and thins the allowances step by step (countdowns, then one
+  gauge per provider, then an icon or initial in place of the name) before anything is clipped. This fixes the
+  OpenAI allowance overlapping its neighbour at moderate window widths.
+- Providers: a custom display name per provider, a choice of icon per provider, and a "Provider mark" setting
+  (name, icon, or icon and name). The ring centre of an allowance shows the provider's icon (its initial by default)
+  instead of a clock.
 - Fixes: the gauge choice (bar or ring) now applies at once instead of after a reload; cells no longer overlap when
   the window is too narrow for every allowance (content is clipped instead).
 - Server part: RPC answers are now valid JSON. A snapshot with an absent reset time or throttle made the host reject

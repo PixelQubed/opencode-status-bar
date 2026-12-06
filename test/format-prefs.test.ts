@@ -119,3 +119,23 @@ describe("look and extra widgets", () => {
     expect(widgets.find(w => w.id === "allowance")).toMatchObject({ on: true })
   })
 })
+
+describe("compact mode and provider marks", () => {
+  test("defaults, and unknown values fall back", () => {
+    expect(normalise(undefined)).toMatchObject({ compact: false, providerStyle: "name", providerNames: {}, providerIcons: {} })
+    expect(normalise({ compact: true, providerStyle: "both" })).toMatchObject({ compact: true, providerStyle: "both" })
+    expect(normalise({ compact: "yes" as never, providerStyle: "logo" as never })).toMatchObject({ compact: false, providerStyle: "name" })
+  })
+  test("custom names are cleaned and bounded; icons must be from the host list", () => {
+    const prefs = normalise({
+      providerNames: { openai: "  My   GPT\n", empty: "   ", number: 4 as never, long: "x".repeat(80) },
+      providerIcons: { openai: "brain", other: "not-an-icon" as never, claude: "key" },
+    })
+    expect(prefs.providerNames.openai).toBe("My GPT")
+    expect(prefs.providerNames.empty).toBeUndefined()
+    expect(prefs.providerNames.number).toBeUndefined()
+    expect(prefs.providerNames.long).toHaveLength(24)
+    expect(prefs.providerIcons).toEqual({ openai: "brain", claude: "key" })
+    expect(normalise({ providerNames: "x" as never, providerIcons: [] as never })).toMatchObject({ providerNames: {}, providerIcons: {} })
+  })
+})

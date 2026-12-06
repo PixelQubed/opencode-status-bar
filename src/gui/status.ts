@@ -28,7 +28,10 @@ export type Link = "ready" | "unavailable" | "loading"
 
 export interface ProviderView {
   readonly providerID: string
+  /** The name shown: the user's own name for it, else OpenCode's. */
   readonly name: string
+  /** OpenCode's own name for it. */
+  readonly defaultName: string
   readonly windows: readonly AllowanceWindow[]
   readonly throttle?: Throttle
   /** The provider of the routed session's model, or of one of its subagents. */
@@ -475,9 +478,11 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [] })
     }
     const isInstalled = (providerID: string) => installed.some(p => family(p.id) === family(providerID))
+    const custom = prefs().providerNames
     return [...byID].map(([providerID, entry]) => ({
       providerID,
-      name: installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
+      name: custom[providerID] ?? installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
+      defaultName: installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
       windows: entry.windows,
       throttle: entry.throttle,
       active: inPlay.some(id => family(id) === family(providerID)),

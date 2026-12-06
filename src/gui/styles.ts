@@ -13,9 +13,12 @@ export const styles = `
   /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
   --osb-font: var(--v2-font-family-sans, system-ui, sans-serif);
   --osb-fs: 11px;
-  --osb-base-h: 28px;
+  --osb-size-h: 28px;
+  --osb-size-cell: 18px;
+  --osb-trim: 0px;
+  --osb-base-h: calc(var(--osb-size-h) - var(--osb-trim));
   --osb-ring: 14px;
-  --osb-cell-h: 18px;
+  --osb-cell-h: calc(var(--osb-size-cell) - var(--osb-trim) / 1.5);
   --osb-gap: 2px;
   --osb-padx: 6px;
   --osb-ring-w: 2;
@@ -41,8 +44,10 @@ export const styles = `
   overflow: hidden;
 }
 .osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
-.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-base-h: 25px; --osb-ring: 12px; --osb-cell-h: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
-.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-base-h: 33px; --osb-ring: 18px; --osb-cell-h: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
+.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-size-h: 25px; --osb-ring: 12px; --osb-size-cell: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
+.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-size-h: 33px; --osb-ring: 18px; --osb-size-cell: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
+/* Compact: a shorter bar and tight spacing (an explicit spacing choice below still wins). */
+.osb-bar[data-compact] { --osb-trim: 4px; --osb-gap: 0px; --osb-padx: 4px; }
 /* A ring that holds something is larger, and the bar grows with it. */
 .osb-bar[data-center="percent"], .osb-bar[data-center="icon"] { --osb-ring: 18px; }
 .osb-bar[data-center="percent"][data-size="small"], .osb-bar[data-center="icon"][data-size="small"] { --osb-ring: 16px; }
@@ -106,6 +111,21 @@ export const styles = `
   text-transform: uppercase;
 }
 .osb-provider { opacity: 0.85; }
+/* A provider without a chosen icon is marked by its initial. */
+.osb-initial {
+  display: inline-grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 4px;
+  background: var(--v2-background-bg-layer-03, var(--v2-border-border-muted));
+  color: var(--v2-text-text-base);
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.osb-ring-glyph .osb-initial { width: auto; height: auto; background: none; font-size: calc(var(--osb-ring-font) * 1.5); font-weight: 700; }
 .osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; padding-block: 1px; }
 .osb-sub { opacity: 0.7; }
 .osb-dirty { color: var(--v2-state-fg-warning); opacity: 0.9; }
@@ -241,6 +261,8 @@ export const styles = `
 
 /* Settings */
 .osb-order { display: inline-flex; align-items: center; gap: 4px; }
+.osb-provider-controls { gap: 8px; }
+.osb-name-input { width: 130px; }
 .osb-providers { display: grid; gap: 2px; }
 .osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
 
