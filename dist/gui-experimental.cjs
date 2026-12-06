@@ -78,6 +78,9 @@
   cursor: pointer;
   min-width: 0;
 }
+/* An allowance says everything it has to; the bar thins it step by step when space runs out, so it is never cut with an ellipsis. */
+.osb-cell[data-widget^="allowance"] { max-width: none; }
+.osb-cell[data-widget^="allowance"] .osb-value { overflow: visible; text-overflow: clip; }
 .osb-cell:hover, .osb-cell[aria-expanded="true"] {
   background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-base);
