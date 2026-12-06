@@ -61,11 +61,20 @@ export default Plugin.define({
       entries: [
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
+        { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
+        { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
-        { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold" },
+        { id: "display", title: ctx.t("settings.display"), keywords: "quota allowance used left" },
+        { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold warning" },
+        { id: "context-warn", title: ctx.t("settings.contextWarn"), keywords: "context threshold warning" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
+        { id: "git-status", title: ctx.t("settings.gitStatus"), keywords: "git working tree changes branch" },
+        { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },
+        { id: "acp-refresh", title: ctx.t("settings.acpRefresh"), keywords: "antigravity refresh interval cooldown" },
+        { id: "usage-refresh", title: ctx.t("settings.usageRefresh"), keywords: "opencode go usage refresh" },
+        { id: "diag-status", title: ctx.t("diag.status"), keywords: "diagnostics resources timers listeners" },
       ],
-      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} />,
+      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} />,
     }))
     ctx.add(Command, (): Command => ({
       id: "toggle",

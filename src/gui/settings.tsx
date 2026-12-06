@@ -1,10 +1,32 @@
 /**
  * The bar's settings, on its own Settings page built from the host's settings components, so it looks and searches
- * like the app's own pages. Every change applies at once; nothing needs a restart.
+ * like the app's own pages. Every change applies at once; nothing needs a restart. Reordering uses buttons and
+ * Alt+Arrow keys, not drag and drop, so it works from the keyboard and with a screen reader.
  */
-import { For } from "solid-js"
+import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import { DEFAULT_PREFS, STALE_CHOICES, WARN_CHOICES, move, normalise, type Prefs, type Side, type WidgetPref } from "../core/prefs"
+import type { Diagnostics } from "../core/ledger"
+import { age } from "../core/format"
+import {
+  ACP_REFRESH,
+  CONTEXT_WARN_CHOICES,
+  DEFAULT_PREFS,
+  GIT_REFRESH,
+  STALE_CHOICES,
+  USAGE_REFRESH,
+  WARN_CHOICES,
+  WIDGETS,
+  move,
+  normalise,
+  resetWidget,
+  type AcpRefresh,
+  type Density,
+  type GitRefresh,
+  type Prefs,
+  type Side,
+  type UsageRefresh,
+  type WidgetPref,
+} from "../core/prefs"
 import type { Status } from "./status"
 
 export const PAGE = "status-bar"
@@ -14,15 +36,55 @@ export interface PrefsStore {
   set(next: Prefs): void
 }
 
-export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: Status }) {
+/** What the page needs to know about widgets other plugins contribute. */
+export interface ExtraWidgets {
+  label(id: string): string | undefined
+  description(id: string): string | undefined
+  /** Set when the widget was switched off after repeated errors, or its plugin is not loaded. */
+  note(id: string): string | undefined
+}
+
+const same = (a: WidgetPref | undefined, b: WidgetPref | undefined) => a !== undefined && b !== undefined && a.on === b.on && a.side === b.side
+
+export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: Status; diag: Diagnostics; extra?: ExtraWidgets }) {
   const { ctx } = props
   const t = (key: string, params?: Record<string, string | number>) => ctx.t(key, params)
   const p = () => normalise(props.prefs.value)
   const save = (patch: Partial<Prefs>) => props.prefs.set(normalise({ ...p(), ...patch }))
   const setWidget = (id: string, patch: Partial<WidgetPref>) => save({ widgets: p().widgets.map(w => (w.id === id ? { ...w, ...patch } : w)) })
+  const nameOf = (id: string) => ((WIDGETS as readonly string[]).includes(id) ? t(`widget.${id}`) : (props.extra?.label(id) ?? id))
+  const describe = (id: string) => ((WIDGETS as readonly string[]).includes(id) ? t(`widget.${id}.description`) : (props.extra?.description(id) ?? ""))
+  const isDefault = (id: string) => {
+    const list = p().widgets
+    const reset = resetWidget(list, id)
+    return list.findIndex(w => w.id === id) === reset.findIndex(w => w.id === id) && same(list.find(w => w.id === id), reset.find(w => w.id === id))
+  }
 
   const captureNote = () =>
     props.status.link() === "unavailable" ? t("settings.capture.unavailable") : props.status.capture() ? t("settings.capture.on") : t("settings.capture.off")
+
+  // Providers the user can switch: every one seen, plus any already switched off whose telemetry has not returned.
+  const providerRows = createMemo(() => {
+    const seen = props.status.providers()
+    const rows = seen.map(v => ({ id: v.providerID, name: v.name, windows: v.windows.length }))
+    for (const id of p().providerHidden) if (!rows.some(r => r.id === id)) rows.push({ id, name: id, windows: 0 })
+    return rows
+  })
+  const setProvider = (id: string, shown: boolean) => save({ providerHidden: shown ? p().providerHidden.filter(h => h !== id) : [...p().providerHidden, id] })
+
+  // Diagnostics: what the plugin holds right now.
+  const [tick, setTick] = createSignal(0)
+  onCleanup(props.diag.subscribe(() => setTick(n => n + 1)))
+  const held = createMemo(() => {
+    tick()
+    return props.diag.snapshot()
+  })
+  const heldText = (name: string) => {
+    const c = held()[name]
+    return c ? t("diag.counts", { timers: c.timers, listeners: c.listeners, observers: c.observers, channels: c.channels, subscriptions: c.subscriptions }) : t("diag.released")
+  }
+
+  const choice = <T extends string>(values: readonly T[], key: (v: T) => string) => values.map(value => ({ value, label: t(key(value)) }))
 
   return (
     <ctx.ui.SettingsLayout
@@ -38,33 +100,42 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
         <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
           <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
         </ctx.ui.SettingsRow>
-        <ctx.ui.SettingsRow id="labels" title={t("settings.labels")} description={t("settings.labels.description")}>
-          <ctx.ui.Switch checked={p().density === "detailed"} label={t("settings.labels")} hideLabel onChange={detailed => save({ density: detailed ? "detailed" : "compact" })} />
+        <ctx.ui.SettingsRow id="density" title={t("settings.density")} description={t("settings.density.description")}>
+          <ctx.ui.Select<Density>
+            label={t("settings.density")}
+            value={p().density}
+            options={choice(["compact", "detailed"] as const, v => `settings.density.${v}`)}
+            onChange={density => save({ density })}
+          />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="hide-unavailable" title={t("settings.hideUnavailable")} description={t("settings.hideUnavailable.description")}>
+          <ctx.ui.Switch checked={p().hideUnavailable} label={t("settings.hideUnavailable")} hideLabel onChange={hideUnavailable => save({ hideUnavailable })} />
         </ctx.ui.SettingsRow>
       </ctx.ui.SettingsSection>
 
       <ctx.ui.SettingsSection title={t("settings.section.widgets")} footer={<span>{t("settings.widgets.footer")}</span>}>
         <For each={p().widgets}>
           {(w, index) => {
-            const name = () => t(`widget.${w.id}`)
+            const name = () => nameOf(w.id)
+            const moveBy = (by: -1 | 1) => save({ widgets: move(p().widgets, w.id, by) })
             return (
-              <ctx.ui.SettingsRow id={`widget-${w.id}`} title={name()} description={t(`widget.${w.id}.description`)}>
-                <div class="osb-order">
-                  <ctx.ui.IconButton
-                    icon="arrow-up"
-                    size="small"
-                    variant="ghost"
-                    label={t("settings.up", { widget: name() })}
-                    disabled={index() === 0}
-                    onClick={() => save({ widgets: move(p().widgets, w.id, -1) })}
-                  />
+              <ctx.ui.SettingsRow id={`widget-${w.id}`} title={name()} description={props.extra?.note(w.id) ?? describe(w.id)}>
+                <div
+                  class="osb-order"
+                  onKeyDown={event => {
+                    if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return
+                    event.preventDefault()
+                    moveBy(event.key === "ArrowUp" ? -1 : 1)
+                  }}
+                >
+                  <ctx.ui.IconButton icon="arrow-up" size="small" variant="ghost" label={t("settings.up", { widget: name() })} disabled={index() === 0} onClick={() => moveBy(-1)} />
                   <ctx.ui.IconButton
                     icon="chevron-down"
                     size="small"
                     variant="ghost"
                     label={t("settings.down", { widget: name() })}
                     disabled={index() === p().widgets.length - 1}
-                    onClick={() => save({ widgets: move(p().widgets, w.id, 1) })}
+                    onClick={() => moveBy(1)}
                   />
                   <ctx.ui.Select<Side>
                     label={t("settings.side", { widget: name() })}
@@ -75,6 +146,14 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                     ]}
                     onChange={side => setWidget(w.id, { side })}
                   />
+                  <ctx.ui.IconButton
+                    icon="reset"
+                    size="small"
+                    variant="ghost"
+                    label={t("settings.resetWidget", { widget: name() })}
+                    disabled={isDefault(w.id)}
+                    onClick={() => save({ widgets: resetWidget(p().widgets, w.id) })}
+                  />
                   <ctx.ui.Switch checked={w.on} label={name()} hideLabel onChange={on => setWidget(w.id, { on })} />
                 </div>
               </ctx.ui.SettingsRow>
@@ -83,7 +162,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
         </For>
       </ctx.ui.SettingsSection>
 
-      <ctx.ui.SettingsSection title={t("settings.section.allowances")} footer={<span>{captureNote()}</span>}>
+      <ctx.ui.SettingsSection title={t("settings.section.providers")} footer={<span>{captureNote()}</span>}>
         <ctx.ui.SettingsRow id="scope" title={t("settings.scope")} description={t("settings.scope.description")}>
           <ctx.ui.Select<Prefs["allowanceScope"]>
             label={t("settings.scope")}
@@ -106,12 +185,35 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={allowanceDisplay => save({ allowanceDisplay })}
           />
         </ctx.ui.SettingsRow>
+        <For each={providerRows()}>
+          {row => (
+            <ctx.ui.SettingsRow id={`provider-${row.id}`} title={row.name} description={row.windows > 0 ? t("settings.provider.reported", { count: row.windows }) : t("settings.provider.none")}>
+              <ctx.ui.Switch checked={!p().providerHidden.includes(row.id)} label={row.name} hideLabel onChange={shown => setProvider(row.id, shown)} />
+            </ctx.ui.SettingsRow>
+          )}
+        </For>
+        <Show when={providerRows().length === 0}>
+          <ctx.ui.SettingsRow id="providers-none" title={t("settings.provider.empty")} description={t("settings.provider.empty.description")}>
+            <span />
+          </ctx.ui.SettingsRow>
+        </Show>
+      </ctx.ui.SettingsSection>
+
+      <ctx.ui.SettingsSection title={t("settings.section.thresholds")}>
         <ctx.ui.SettingsRow id="warn" title={t("settings.warn")} description={t("settings.warn.description")}>
           <ctx.ui.Select
             label={t("settings.warn")}
             value={String(p().warnAt)}
             options={WARN_CHOICES.map(v => ({ value: String(v), label: `${v} %` }))}
             onChange={value => save({ warnAt: Number(value) })}
+          />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="context-warn" title={t("settings.contextWarn")} description={t("settings.contextWarn.description")}>
+          <ctx.ui.Select
+            label={t("settings.contextWarn")}
+            value={String(p().contextWarnAt)}
+            options={CONTEXT_WARN_CHOICES.map(v => ({ value: String(v), label: `${v} %` }))}
+            onChange={value => save({ contextWarnAt: Number(value) })}
           />
         </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="stale" title={t("settings.stale")} description={t("settings.stale.description")}>
@@ -121,6 +223,48 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             options={STALE_CHOICES.map(v => ({ value: String(v), label: v < 60 ? t("settings.minutes", { count: v }) : t("settings.hours", { count: v / 60 }) }))}
             onChange={value => save({ staleMinutes: Number(value) })}
           />
+        </ctx.ui.SettingsRow>
+      </ctx.ui.SettingsSection>
+
+      <ctx.ui.SettingsSection title={t("settings.section.refresh")} footer={<span>{t("settings.refresh.footer")}</span>}>
+        <ctx.ui.SettingsRow id="git-status" title={t("settings.gitStatus")} description={t("settings.gitStatus.description")}>
+          <ctx.ui.Switch checked={p().gitStatus} label={t("settings.gitStatus")} hideLabel onChange={gitStatus => save({ gitStatus })} />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="git-refresh" title={t("settings.gitRefresh")} description={t("settings.gitRefresh.description")}>
+          <ctx.ui.Select<GitRefresh>
+            label={t("settings.gitRefresh")}
+            value={p().gitRefresh}
+            options={choice(GIT_REFRESH, v => `settings.gitRefresh.${v}`)}
+            onChange={gitRefresh => save({ gitRefresh })}
+          />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="acp-refresh" title={t("settings.acpRefresh")} description={t("settings.acpRefresh.description")}>
+          <ctx.ui.Select<AcpRefresh>
+            label={t("settings.acpRefresh")}
+            value={p().acpRefresh}
+            options={choice(ACP_REFRESH, v => `settings.acpRefresh.${v}`)}
+            onChange={acpRefresh => save({ acpRefresh })}
+          />
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="usage-refresh" title={t("settings.usageRefresh")} description={t("settings.usageRefresh.description")}>
+          <ctx.ui.Select<UsageRefresh>
+            label={t("settings.usageRefresh")}
+            value={p().usageRefresh}
+            options={choice(USAGE_REFRESH, v => `settings.usageRefresh.${v}`)}
+            onChange={usageRefresh => save({ usageRefresh })}
+          />
+        </ctx.ui.SettingsRow>
+      </ctx.ui.SettingsSection>
+
+      <ctx.ui.SettingsSection title={t("settings.section.diagnostics")} footer={<span>{t("settings.diagnostics.footer")}</span>}>
+        <ctx.ui.SettingsRow id="diag-link" title={t("diag.server")} description={t(`diag.link.${props.status.link()}`)}>
+          <span class="osb-diag">{props.status.snapshotAt() !== undefined ? t("diag.read", { age: age(props.status.now() - props.status.snapshotAt()!) }) : t("na")}</span>
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="diag-status" title={t("diag.status")} description={t("diag.status.description")}>
+          <span class="osb-diag">{heldText("status")}</span>
+        </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="diag-bar" title={t("diag.bar")} description={t("diag.bar.description")}>
+          <span class="osb-diag">{heldText("bar")}</span>
         </ctx.ui.SettingsRow>
       </ctx.ui.SettingsSection>
     </ctx.ui.SettingsLayout>

@@ -1,6 +1,41 @@
 # Changelog
 
-## 0.1.0-rc.1 (unreleased)
+## 0.1.0-rc.2 (unreleased)
+
+Widget and UX refinement on top of the initial candidate.
+
+### Data and telemetry
+- Every allowance window states its basis: observed, reported by OpenCode, configured limit, stale or unavailable.
+  Nothing is estimated and subscription usage is never inferred from token counts.
+- Working-tree status beside the branch (changed files, added and removed lines), read locally through OpenCode and
+  refreshed after session activity, on a branch change, on focus and when the detail opens. Ahead/behind is shown as
+  not reported, because OpenCode does not provide it.
+- Activity widget: the routed session's state (idle, running, waiting for you), its agent and the subagent count.
+- Server widget reports MCP server health (connected, failed, needs sign-in) from what OpenCode already knows.
+- Context detail shows compaction information (count, last compaction, compacting now).
+- Windows of the same app share one fetch of the working tree and of Antigravity's cooldown (Web Locks leader and a
+  broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
+  every 30 seconds.
+
+### Interface
+- Compact or detailed presentation; low-priority widgets move into a "…" menu on narrow windows instead of vanishing.
+- Detail views state their basis, last observation and other providers' headline figures.
+- Subtle motion: widgets fade in and out, values highlight when they change, activity pulses while running, popovers
+  fade; all off under reduced motion. Nothing delays information and the bar's height never changes.
+
+### Settings
+- Presentation, hide unavailable allowances, per-widget on/off, side and reset, ordering by buttons and Alt+Arrow.
+- Provider switches, separate warning thresholds for allowances and context, stale limit.
+- Refresh choices for the working tree, Antigravity cooldown and OpenCode meters, each bounded.
+- Diagnostics: what the plugin holds (timers, listeners, observers, channels, subscriptions); hiding the bar or
+  disabling the plugin releases all of it.
+
+### Internal
+- Resources are acquired through a ledger and released on dispose; the message-key test fails on any missing string.
+- The saved preference format gained optional fields; the first candidate's `labels` setting migrates to the
+  detailed presentation.
+
+## 0.1.0-rc.1
 
 Initial candidate for review.
 
