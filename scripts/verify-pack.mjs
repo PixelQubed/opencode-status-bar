@@ -24,7 +24,7 @@ const problems = []
 const sha256 = createHash("sha256").update(readFileSync(tarball)).digest("hex")
 if (expected && expected.toLowerCase() !== sha256) problems.push(`SHA-256 ${sha256} is not the expected ${expected}`)
 
-const files = tar("-tzf").split("\n").filter(Boolean).sort()
+const files = tar("-tzf").split(/\r?\n/).filter(Boolean).sort()
 const required = ["package/package.json", "package/README.md", "package/CHANGELOG.md", "package/LICENSE", "package/THIRD_PARTY_NOTICES.md", "package/dist/gui-experimental.cjs", "package/src/server.ts", "package/src/gui.tsx", "package/src/rpc.ts"]
 for (const file of required) if (!files.includes(file)) problems.push(`missing ${file}`)
 const allowed = (file) => required.includes(file) || /^package\/src\/[A-Za-z0-9._/-]+\.(ts|tsx|json)$/.test(file)
