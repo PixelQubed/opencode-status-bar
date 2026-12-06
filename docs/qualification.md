@@ -37,3 +37,22 @@ GUI part of the bar was loaded).
 
 Not measured: the Desktop renderer with the bar, behaviour during an active session, and a plugin-disabled baseline.
 Screen access was not granted, so these remain open.
+
+## On-screen check, 2026-12-06, commit `7f7277d`
+
+Isolated Desktop 36084 (window rectangle matched before any click; the owner's Desktop 40500 was not touched). The
+profile has no model, session or Git project, so only the widgets that need none were visible.
+
+| Check | Result |
+| --- | --- |
+| Bar renders under the window content | PASS: "Local" and "Idle" cells |
+| Server detail popover | PASS: state Connected, kind, address 127.0.0.1:28961, "nothing is probed" note, settings button |
+| Settings page in the native settings list | PASS: opened from the popover; sections render in the host style |
+| Presentation Detailed applies immediately | PASS: cells became "SRV Local" and "ACT Idle" |
+| Restore defaults | PASS: returned to Compact |
+| Context, tokens, allowance, branch widgets and popovers | NOT CHECKED: need a session, model and project |
+| Overflow menu, narrow width, light theme, reduced motion, keyboard navigation | NOT CHECKED |
+| A contributed widget in a live window | NOT CHECKED (unit tests only) |
+| Desktop renderer idle and active-session resource use | NOT MEASURED |
+
+Stopped afterwards: only the isolated Desktop and service.
