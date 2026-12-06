@@ -7,9 +7,9 @@
   gap: 2px;
   width: 100%;
   box-sizing: border-box;
-  height: 24px;
-  min-height: 24px;
-  padding: 2px 10px;
+  height: 28px;
+  min-height: 28px;
+  padding: 3px 10px 5px;
   color: var(--v2-text-text-muted);
   font-family: var(--v2-font-family-code, ui-monospace, monospace);
   font-size: 11px;
