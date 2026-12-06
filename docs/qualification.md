@@ -22,7 +22,7 @@ updates are never started from the isolated window.
 | `bun run check` | PASS: TypeScript clean; 45 tests, 0 failures; Vite build `dist/gui-experimental.cjs` 56.78 kB (gzip 15.88 kB), identical to the committed file. |
 | Isolation | PASS: Desktop 48004 and its children ran with `--user-data-dir=…\.qualification\desktop`; the service was staged at `…\.qualification\desktop\cli\2.4.5-x64\opencode-cli.exe` and listened on 127.0.0.1:28961. The live service and other profiles' services were not touched. |
 | Updater | PASS: the isolated Desktop logged `autoInstallOnAppQuit: false` and "Update for version 2.4.5 is not available". Nothing was downloaded. |
-| Load | PASS: `GET /api/plugin` on the isolated service listed `status-bar`, source `local` (`P:\Git\tools\opencode-status-bar`), features `server`, `rpc`, `gui`, status `active`. |
+| Load | PASS: `GET /api/plugin` on the isolated service listed `status-bar`, source `local` (this checkout), features `server`, `rpc`, `gui`, status `active`. |
 | Rendered bar, detail views, settings, commands, themes, narrow window, keyboard | PENDING: needs screen access to the isolated window. |
 | Live provider headers and frames | NOT RUN: the isolated profile has no model credentials, and the bar must not cause model requests (milestone M2). |
 
