@@ -32,6 +32,7 @@ export default Plugin.define({
     // Announce at most once a second, with the newest revision, however many responses arrive: every open window
     // reads the snapshot on each announcement.
     let announce: ReturnType<typeof setTimeout> | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
     const stop = tracker.onChange(() => {
       if (!announce) {
         announce = setTimeout(() => {
