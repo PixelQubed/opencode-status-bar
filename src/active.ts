@@ -2,7 +2,7 @@
  * The server half of active usage reads (see core/active.ts for the boundaries). Off until the user turns it on in
  * Settings. When on, it reads each allowlisted source at most every five minutes, one at a time, for every window.
  */
-import { ACTIVE_INTERVAL_MS, ACTIVE_MAX_BYTES, ACTIVE_MIN_GAP_MS, ACTIVE_TIMEOUT_MS, SOURCES, scrub, type ActiveResult, type ActiveSource } from "./core/active"
+import { ACTIVE_INTERVAL_MS, ACTIVE_MAX_BYTES, ACTIVE_MIN_GAP_MS, ACTIVE_TIMEOUT_MS, SOURCES, scrub, type ActiveResult, type CommandSource, type HttpSource } from "./core/active"
 import type { AllowanceWindow } from "./core/allowance"
 
 export interface ResolvedCredential {
@@ -15,6 +15,12 @@ export interface ResolvedCredential {
 export interface ActiveDeps {
   credential(integrationID: string): Promise<ResolvedCredential | undefined>
   fetch(url: string, init: RequestInit): Promise<Response>
+  /** The provider's record when OpenCode knows it (so a command is only run for providers in use), else undefined. */
+  present(providerID: string): Promise<{ settings?: Record<string, unknown> } | undefined>
+  /** The binary a command source runs: its environment override, else a name found on PATH; undefined when none. */
+  binary(source: CommandSource): string | undefined
+  /** Runs a binary with fixed arguments and returns stdout; rejects on failure or timeout. Never uses a shell. */
+  run(file: string, args: readonly string[], env: Record<string, string | undefined>): Promise<string>
   now(): number
   observe(providerID: string, windows: AllowanceWindow[], now: number): void
   changed(): void
@@ -22,7 +28,7 @@ export interface ActiveDeps {
   clearTimeout(handle: unknown): void
 }
 
-const ALLOWED = new Set(SOURCES.map(s => new URL(s.url).origin + new URL(s.url).pathname))
+const ALLOWED = new Set(SOURCES.filter((s): s is HttpSource => s.kind === "http").map(s => new URL(s.url).origin + new URL(s.url).pathname))
 const accountId = (metadata: Record<string, unknown> | undefined): string | undefined => {
   for (const key of ["accountId", "account_id", "chatgptAccountId"]) {
     const v = metadata?.[key]
@@ -37,6 +43,9 @@ export class ActiveReader {
   private running: Promise<void> | undefined
   private lastRun = 0
   private readonly results = new Map<string, ActiveResult>()
+  /** Command sources switched off for the rest of this server run, with the reason. */
+  private readonly latched = new Map<string, string>()
+  private readonly versionOk = new Set<string>()
 
   constructor(private readonly deps: ActiveDeps) {}
 
@@ -103,7 +112,54 @@ export class ActiveReader {
     return this.running
   }
 
-  private async read(source: ActiveSource): Promise<ActiveResult> {
+  private async read(source: (typeof SOURCES)[number]): Promise<ActiveResult> {
+    return source.kind === "http" ? this.readHttp(source) : this.readCommand(source)
+  }
+
+  private async readCommand(source: CommandSource): Promise<ActiveResult> {
+    const at = this.deps.now()
+    const result = (state: ActiveResult["state"], message: string): ActiveResult => ({ id: source.id, name: source.name, at, state, message })
+    const latch = this.latched.get(source.id)
+    if (latch) return result("error", latch)
+    try {
+      const provider = await this.deps.present(source.requires).catch(() => undefined)
+      if (!provider) return result("none", "Provider not in use")
+      // A provider configured with its own key or endpoint is not the subscription, so there is no plan to read.
+      const settings = provider.settings
+      if (settings && (settings.apiKey || settings.authToken || settings.baseURL)) return result("none", "Configured with its own key or endpoint, not the subscription")
+      const file = this.deps.binary(source)
+      if (!file) return result("none", "Command-line tool not found")
+      const env: Record<string, string | undefined> = {}
+      const configDir = Array.isArray(settings?.configDir) ? settings.configDir[0] : settings?.configDir
+      if (source.id === "claude" && typeof configDir === "string" && configDir.length > 0 && configDir.length < 400) env.CLAUDE_CONFIG_DIR = configDir
+      if (source.minVersion && !this.versionOk.has(source.id)) {
+        const found = /(\d+)\.(\d+)\.(\d+)/.exec(await this.deps.run(file, ["--version"], env))
+        if (!found) return result("error", "Version not recognised")
+        const have = [Number(found[1]), Number(found[2]), Number(found[3])] as const
+        const need = source.minVersion
+        const old = have[0] !== need[0] ? have[0] < need[0] : have[1] !== need[1] ? have[1] < need[1] : have[2] < need[2]
+        if (old) return result("error", `Version ${found[0]} is too old (${need.join(".")} or newer is needed)`)
+        this.versionOk.add(source.id)
+      }
+      const stdout = await this.deps.run(file, source.args, env)
+      if (stdout.length > ACTIVE_MAX_BYTES) return result("error", "Output too large")
+      const parsed = source.parse(stdout, at)
+      if (parsed.latch) {
+        this.latched.set(source.id, parsed.latch)
+        return result("error", parsed.latch)
+      }
+      if (parsed.windows.length === 0) return result("error", "No usage figures in the output")
+      this.deps.observe(source.providerID, parsed.windows, at)
+      return result("ok", `${parsed.windows.length} window${parsed.windows.length === 1 ? "" : "s"}`)
+    } catch (error) {
+      const e = error as { killed?: boolean; code?: unknown; message?: string }
+      if (e?.killed) return result("error", "Timed out")
+      if (e?.code === "ENOENT") return result("none", "Command-line tool not found")
+      return result("error", scrub(typeof e?.code === "number" ? `Exit ${e.code}` : (e?.message ?? "Failed"), []))
+    }
+  }
+
+  private async readHttp(source: HttpSource): Promise<ActiveResult> {
     const at = this.deps.now()
     const result = (state: ActiveResult["state"], message: string): ActiveResult => ({ id: source.id, name: source.name, at, state, message })
     let secret = ""

@@ -53,6 +53,27 @@ minutes (manual "Read now" at most once a minute), shared by every window becaus
 credential is sent only to its own endpoint and is never stored, logged, sent over RPC or shown, and error text is
 scrubbed of it; a credential of the wrong type (an API key for ChatGPT) is skipped, not tried. Results are labelled
 "read from the provider's usage endpoint" and each source's last attempt (read, skipped, failed, with the HTTP status)
-is listed in Settings. Claude's subscription is not read this way: the only route found needs the `claude` CLI run as a
-subprocess, which this plugin does not do. The ChatGPT endpoint's shape comes from public knowledge of the Codex client,
-not from a document OpenCode publishes, so it is unverified against a live account until the first read is seen working.
+is listed in Settings. The ChatGPT endpoint's shape comes from public knowledge of the Codex client, not from a
+document OpenCode publishes, so it is unverified against a live account until the first read is seen working.
+
+### Command sources (Claude, Antigravity)
+
+These two have no endpoint a plugin may use, so the provider's own tool is asked for its own usage, locally.
+
+| Source | Command | Runs only if | Windows |
+| --- | --- | --- | --- |
+| Claude subscription | `claude -p /usage --output-format json --no-session-persistence --strict-mcp-config --setting-sources ""` | the `claude-agent` provider is present and has no key, token or base URL of its own; `claude` is 2.1.325 or newer | session (`anthropic-unified:5h`), week (`:7d`) and each model's week (`:7d_<model>`), parsed from the text of the local command's result |
+| Antigravity | `agy usage --json` | the `antigravity-acp` provider is present | every bucket the tool lists, as exact `1 - remaining_fraction`; a zero epoch reset is ignored |
+
+Safeguards: no shell (`execFile`), fixed arguments, a temporary working directory, 10 s timeout, 256 KB cap, and
+no credential is read or passed. The binary comes from an environment override (`OPENCODE_CLAUDE_PATH`, `AGY_BIN`)
+or `PATH`. `claude -p "/usage"` is a local command that must answer with `local_command` of `usage` and `num_turns` of
+0; `agy usage --json` must answer with `command.name` of `usage` and `num_turns` of 0. Anything else is treated as a
+possible model turn: that source is switched off until the server restarts and Settings says why. Claude's reset times
+are text ("Dec 6, 8:29pm (Europe/London)") and are converted with the stated time zone, within the next eight days,
+otherwise left unknown, never guessed.
+
+Hazard recorded: when testing, run `claude -p /usage` from PowerShell or a process API. Git Bash rewrites a leading
+`/usage` argument into a Windows path, which makes the command a prompt and costs a real model turn (one such turn
+happened while developing this feature, about 0.04 USD of subscription usage). The plugin passes the argument through
+`execFile`, which does not do that.

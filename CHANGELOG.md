@@ -22,6 +22,9 @@ Widget and UX refinement on top of the initial candidate.
   usage from the providers' own usage endpoints using the credential OpenCode already holds, every five minutes at
   most, shared by every window. Allowlisted endpoints only, no redirects, the credential never leaves the server part,
   and each source's last result is listed in Settings. See docs/telemetry.md.
+- Claude and Antigravity are read through their own local commands (`claude -p /usage`, `agy usage --json`) when
+  those providers are in use, with no credential involved; a command whose answer is not provably free of model turns
+  is switched off until the server restarts. Claude's per-model weekly windows are included.
 ### Fixes after first live use
 - Every installed provider (a connection on its integration, or enabled by configuration, so custom providers too) is
   listed by default, shown as unknown until it reports; the default scope is now all providers.

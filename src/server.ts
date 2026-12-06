@@ -9,11 +9,23 @@ import { readFrame } from "./core/frames"
 import { headerMap, readHeaders } from "./core/headers"
 import { SeenCounter } from "./core/seen"
 import { ActiveReader } from "./active"
+import { execFile } from "node:child_process"
+import { accessSync, constants } from "node:fs"
+import { tmpdir } from "node:os"
+import { delimiter, join } from "node:path"
 import { Tracker } from "./core/tracker"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 
 const STORAGE_KEY = "allowances.v1"
 const ACTIVE_KEY = "active.v1"
+const accessible = (path: string) => {
+  try {
+    accessSync(path, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
 const SAVE_DELAY_MS = 2000
 const ANNOUNCE_DELAY_MS = 1000
 
@@ -49,6 +61,25 @@ export default Plugin.define({
         return undefined
       },
       fetch: (url, init) => fetch(url, init),
+      present: async providerID => {
+        const record = (await ctx.provider.get({ providerID } as never).catch(() => undefined)) as { settings?: Record<string, unknown> } | undefined
+        return record ? { settings: record.settings } : undefined
+      },
+      binary: source => {
+        const named = process.env[source.binaryEnv]
+        if (named) return accessible(named) ? named : undefined
+        for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+          if (!dir) continue
+          for (const name of source.binaries) if (accessible(join(dir, name))) return join(dir, name)
+        }
+        return undefined
+      },
+      run: (file, args, env) =>
+        new Promise<string>((resolve, reject) => {
+          const child = execFile(file, [...args], { cwd: tmpdir(), windowsHide: true, timeout: 10_000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024, env: { ...process.env, ...env } }, (error, stdout) => (error ? reject(error) : resolve(stdout)))
+          // A command-line tool that waits on stdin would hang; close it.
+          child.stdin?.end()
+        }),
       now: () => Date.now(),
       observe: (providerID, windows, now) => void tracker.observe(providerID, { windows }, now),
       changed: () => void rpcRef?.events.emit("changed", { revision: tracker.revision }).catch(() => undefined),

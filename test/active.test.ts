@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test"
 import { ActiveReader, type ActiveDeps } from "../src/active"
-import { SOURCES, parseChatgptUsage, parseGoUsage, scrub } from "../src/core/active"
+import { SOURCES, parseAgyUsage, parseChatgptUsage, parseClaudeUsage, parseGoUsage, resetFromText, scrub, type HttpSource } from "../src/core/active"
 
 const now = Date.UTC(2026, 11, 6, 12)
+
+// Real outputs, captured from `agy usage --json` and `claude -p /usage --output-format json` on 2026-12-06.
+const AGY = JSON.stringify({ status: "SUCCESS", num_turns: 0, command: { name: "usage", data: { groups: [
+  { name: "Gemini Models", buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75, reset_time: "2026-12-13T16:11:44Z" }, { id: "gemini-5h", window: "5h", remaining_fraction: 1, reset_time: "2026-12-06T21:11:44Z" }] },
+  { name: "Claude and GPT models", buckets: [{ id: "3p-weekly", window: "weekly", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" }] },
+] } } })
+const CLAUDE = JSON.stringify({ type: "result", local_command: "usage", num_turns: 0, result: "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 6% used · resets Dec 6, 8:29pm (Europe/London)\nCurrent week (all models): 14% used · resets Dec 9, 11:59pm (Europe/London)\nCurrent week (Fable): 0% used · resets Dec 9, 11:59pm (Europe/London)\n\nWhat's contributing to your usage?" })
 
 describe("parsing", () => {
   test("Go usage becomes rolling, weekly and monthly windows with the provider's own percentages", () => {
@@ -20,8 +27,10 @@ describe("parsing", () => {
     expect(w[1]).toMatchObject({ kind: "weekly", usedPercent: 8 })
   })
   test("every source is https on a fixed host, and scrubbing removes a secret", () => {
-    for (const s of SOURCES) expect(new URL(s.url).protocol).toBe("https:")
-    expect(SOURCES.map(s => new URL(s.url).host).sort()).toEqual(["chatgpt.com", "opencode.ai"])
+    const http = SOURCES.filter((s): s is HttpSource => s.kind === "http")
+    for (const s of http) expect(new URL(s.url).protocol).toBe("https:")
+    expect(http.map(s => new URL(s.url).host).sort()).toEqual(["chatgpt.com", "opencode.ai"])
+    expect(SOURCES.filter(s => s.kind === "command").map(s => s.id).sort()).toEqual(["antigravity", "claude"])
     expect(scrub("bad token sk-secret-123456 here\n", ["sk-secret-123456"])).toBe("bad token [redacted] here")
   })
 })
@@ -32,6 +41,9 @@ function harness(over: Partial<ActiveDeps> = {}) {
   const timers: { fn: () => void; ms: number }[] = []
   let clock = now
   const deps: ActiveDeps = {
+    present: async () => ({}),
+    binary: () => "tool",
+    run: async (_file, args) => (args[0] === "--version" ? "2.1.334 (Claude Code)" : args[0] === "usage" ? AGY : CLAUDE),
     credential: async id => (id === "opencode-go" ? { type: "key", secret: "go-key-123456" } : id === "openai" ? { type: "oauth", secret: "oauth-access-123456", expires: now + 3_600_000, metadata: { accountId: "acct-1234" } } : undefined),
     fetch: async (url, init) => {
       calls.push({ url, headers: init.headers as Record<string, string>, redirect: init.redirect })
@@ -48,6 +60,103 @@ function harness(over: Partial<ActiveDeps> = {}) {
   return { reader: new ActiveReader(deps), calls, observed, timers, advance: (ms: number) => (clock += ms) }
 }
 
+describe("command parsers", () => {
+  test("agy usage: remaining fractions become exact used percentages, a zero epoch is no reset", () => {
+    const { windows, latch } = parseAgyUsage(AGY, now)
+    expect(latch).toBeUndefined()
+    expect(windows.map(w => [w.id, w.usedPercent, w.kind, w.scope])).toEqual([
+      ["antigravity:gemini-weekly", 25, "weekly", "weekly_gemini"],
+      ["antigravity:gemini-5h", 0, "five-hour", "5h_gemini"],
+      ["antigravity:3p-weekly", 0, "weekly", "weekly_claude-and-gpt"],
+    ])
+    expect(windows[0]!.resetsAt).toBe(Date.UTC(2026, 11, 13, 16, 11, 44))
+    expect(windows[2]!.resetsAt).toBeUndefined()
+  })
+  test("claude /usage: session, week and a model's week, with header-compatible ids", () => {
+    const { windows, latch } = parseClaudeUsage(CLAUDE, now)
+    expect(latch).toBeUndefined()
+    expect(windows.map(w => [w.id, w.usedPercent, w.kind])).toEqual([
+      ["anthropic-unified:5h", 6, "five-hour"],
+      ["anthropic-unified:7d", 14, "weekly"],
+      ["anthropic-unified:7d_fable", 0, "weekly"],
+    ])
+    // London is UTC+0 in December: 8:29pm on 6 December.
+    expect(windows[0]!.resetsAt).toBe(Date.UTC(2026, 11, 6, 20, 29))
+    expect(windows[1]!.resetsAt).toBe(Date.UTC(2026, 11, 9, 23, 59))
+  })
+  test("an answer that was a model turn is latched, never read as usage", () => {
+    expect(parseClaudeUsage(JSON.stringify({ type: "result", num_turns: 1, result: "hello" }), now).latch).toBeDefined()
+    expect(parseClaudeUsage(JSON.stringify({ local_command: "usage", num_turns: 1, result: "x" }), now).latch).toBeDefined()
+    expect(parseAgyUsage(JSON.stringify({ num_turns: 2, command: { name: "usage" } }), now).latch).toBeDefined()
+    expect(parseAgyUsage("not json", now)).toEqual({ windows: [] })
+  })
+  test("reset text forms", () => {
+    expect(resetFromText("Dec 6, 8:29pm (Europe/London)", now)).toBe(Date.UTC(2026, 11, 6, 20, 29))
+    expect(resetFromText("8:29pm (UTC)", now)).toBe(Date.UTC(2026, 11, 6, 20, 29))
+    expect(resetFromText("1:00am (UTC)", now)).toBe(Date.UTC(2026, 11, 7, 1, 0))
+    expect(resetFromText("Dec 6 at 1:30pm (Europe/Rome)", now)).toBe(Date.UTC(2026, 11, 6, 12, 30))
+    expect(resetFromText("Feb 1, 9am (UTC)", now)).toBeUndefined()
+    expect(resetFromText("soon", now)).toBeUndefined()
+  })
+})
+
+describe("command reader", () => {
+  test("runs each command source once with no shell, records windows under the provider and checks the version", async () => {
+    const runs: string[][] = []
+    const h = harness({ run: async (_f, args) => (runs.push([...args]), args[0] === "--version" ? "2.1.334 (Claude Code)" : args[0] === "usage" ? AGY : CLAUDE) })
+    h.reader.setEnabled(true)
+    h.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(runs[0]).toEqual(["--version"])
+    expect(runs.some(a => a[0] === "-p" && a[1] === "/usage")).toBe(true)
+    expect(runs.some(a => a[0] === "usage" && a[1] === "--json")).toBe(true)
+    expect(h.observed.map(o => o.providerID).sort()).toEqual(["antigravity-acp", "claude-agent", "openai", "opencode"])
+    expect(h.reader.status().filter(r => r.state === "ok")).toHaveLength(4)
+  })
+  test("skips a provider that is not in use, a missing tool, an old version, and a provider with its own key", async () => {
+    const absent = harness({ present: async () => undefined })
+    absent.reader.setEnabled(true)
+    absent.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(absent.reader.status().find(r => r.id === "claude")).toMatchObject({ state: "none", message: "Provider not in use" })
+    const missing = harness({ binary: () => undefined })
+    missing.reader.setEnabled(true)
+    missing.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(missing.reader.status().find(r => r.id === "antigravity")).toMatchObject({ state: "none" })
+    const old = harness({ run: async (_f, args) => (args[0] === "--version" ? "2.0.9" : AGY) })
+    old.reader.setEnabled(true)
+    old.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(old.reader.status().find(r => r.id === "claude")!.message).toContain("too old")
+    const own = harness({ present: async id => (id === "claude-agent" ? { settings: { apiKey: "x" } } : {}) })
+    own.reader.setEnabled(true)
+    own.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(own.reader.status().find(r => r.id === "claude")!.state).toBe("none")
+  })
+  test("a command that answers with a model turn is latched off for good and never run again", async () => {
+    let claudeRuns = 0
+    const h = harness({
+      run: async (_f, args) => {
+        if (args[0] === "--version") return "2.1.334"
+        if (args[0] === "-p") {
+          claudeRuns++
+          return JSON.stringify({ type: "result", num_turns: 1, result: "a model said this" })
+        }
+        return AGY
+      },
+    })
+    h.reader.setEnabled(true)
+    h.timers[0]!.fn()
+    await new Promise(r => setTimeout(r, 0))
+    expect(h.reader.status().find(r => r.id === "claude")!.message).toContain("model turn")
+    h.advance(61_000)
+    await h.reader.refresh()
+    expect(claudeRuns).toBe(1)
+  })
+})
+
 describe("active reader", () => {
   test("does nothing until switched on", async () => {
     const h = harness()
@@ -62,11 +171,11 @@ describe("active reader", () => {
     h.timers[0]!.fn()
     await h.reader.refresh()
     await new Promise(r => setTimeout(r, 0))
-    expect(h.calls.map(c => c.url)).toEqual(["https://opencode.ai/zen/go/v1/usage", "https://chatgpt.com/backend-api/wham/usage"])
+    expect(h.calls.map(c => c.url).sort()).toEqual(["https://chatgpt.com/backend-api/wham/usage", "https://opencode.ai/zen/go/v1/usage"])
     expect(h.calls[0]!.headers.Authorization).toBe("Bearer go-key-123456")
     expect(h.calls[1]!.headers["ChatGPT-Account-Id"]).toBe("acct-1234")
     expect(h.calls.every(c => c.redirect === "error")).toBe(true)
-    expect(h.observed.map(o => o.providerID)).toEqual(["opencode", "openai"])
+    expect(h.observed.map(o => o.providerID)).toEqual(expect.arrayContaining(["opencode", "openai"]))
     expect(h.timers.at(-1)!.ms).toBe(5 * 60_000)
     expect(JSON.stringify(h.reader.status())).not.toContain("go-key-123456")
   })
@@ -85,7 +194,7 @@ describe("active reader", () => {
     failing.reader.setEnabled(true)
     failing.timers[0]!.fn()
     await new Promise(r => setTimeout(r, 0))
-    expect(failing.reader.status().map(r => r.message)).toEqual(["HTTP 403", "HTTP 403"])
+    expect(failing.reader.status().filter(r => r.id === "opencode-go" || r.id === "chatgpt").map(r => r.message)).toEqual(["HTTP 403", "HTTP 403"])
   })
   test("a thrown error never leaks the secret, and switching off clears results and stops the timer", async () => {
     const h = harness({ fetch: async (_url, init) => { throw new Error(`connect failed for ${(init.headers as Record<string, string>).Authorization}`) } })
