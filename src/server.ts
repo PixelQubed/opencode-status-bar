@@ -1,7 +1,8 @@
 /**
  * Server part: observes the allowance headers and socket frames of model responses OpenCode already receives, and
- * serves the latest figures to the window. It never sends a request, never reads a body, never changes a response or
- * frame, and never throws into OpenCode: every observer is wrapped. The only requests it ever makes are the opt-in,\n * allowlisted usage reads of ctive.ts, off until the user turns them on.
+ * serves the latest figures to the window. It never sends a model request, never reads a body, never changes a
+ * response or frame, and never throws into OpenCode: every observer is wrapped. The only requests it ever makes are
+ * the opt-in, allowlisted usage reads in `active.ts`, which stay off until the user turns them on.
  */
 import { Plugin } from "@opencode/plugin"
 import { readFrame } from "./core/frames"
