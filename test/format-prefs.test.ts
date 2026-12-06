@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { age, compact, countdown, middle, pct, usd } from "../src/core/format"
-import { DEFAULT_PREFS, WIDGETS, move, normalise, resetWidget, side } from "../src/core/prefs"
+import { DEFAULT_PREFS, WIDGETS, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
 import { i18n } from "../src/i18n"
 
 describe("format", () => {
@@ -91,4 +91,16 @@ test("every widget and window kind has copy", () => {
   for (const kind of ["five-hour", "daily", "weekly", "monthly", "rolling", "minute", "cooldown", "budget", "other"]) expect(en[`kind.${kind}`]).toBeDefined()
   for (const state of ["stale", "exhausted", "warning", "unknown", "ok"]) expect(en[`allowance.state.${state}`]).toBeDefined()
   for (const source of ["response-headers", "socket-frame", "opencode-usage", "acp-cooldown"]) expect(en[`allowance.source.${source}`]).toBeDefined()
+})
+
+describe("gauge and global monitoring", () => {
+  test("defaults are a bar and per-session scope; bad values are repaired", () => {
+    expect(normalise(undefined)).toMatchObject({ gauge: "bar", globalUsage: false })
+    expect(normalise({ gauge: "ring", globalUsage: true })).toMatchObject({ gauge: "ring", globalUsage: true })
+    expect(normalise({ gauge: "donut" as never, globalUsage: "yes" as never })).toMatchObject({ gauge: "bar", globalUsage: false })
+  })
+  test("global monitoring lists every provider whatever the scope setting", () => {
+    expect(scopeOf({ ...DEFAULT_PREFS, allowanceScope: "active" })).toBe("active")
+    expect(scopeOf({ ...DEFAULT_PREFS, allowanceScope: "active", globalUsage: true })).toBe("all")
+  })
 })

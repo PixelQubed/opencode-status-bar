@@ -19,6 +19,8 @@ export interface WidgetPref {
 export const GIT_REFRESH = ["activity", "1m", "5m"] as const
 export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
 export const USAGE_REFRESH = ["manual", "open"] as const
+export const GAUGES = ["bar", "ring"] as const
+export type Gauge = (typeof GAUGES)[number]
 export type GitRefresh = (typeof GIT_REFRESH)[number]
 export type AcpRefresh = (typeof ACP_REFRESH)[number]
 export type UsageRefresh = (typeof USAGE_REFRESH)[number]
@@ -48,6 +50,10 @@ export interface Prefs {
   readonly gitRefresh: GitRefresh
   /** How often the Antigravity plugin's local state is read while one of its models is routed. */
   readonly acpRefresh: AcpRefresh
+  /** How a share is drawn in the bar: a slim bar or a small ring. */
+  readonly gauge: Gauge
+  /** Watch every provider's allowance all the time: whatever session is routed, or none, and across restarts. */
+  readonly globalUsage: boolean
   /** Whether opening OpenCode's allowance detail asks OpenCode to read its meters again (at most every 5 minutes). */
   readonly usageRefresh: UsageRefresh
 }
@@ -77,6 +83,8 @@ export const DEFAULT_PREFS: Prefs = {
   gitRefresh: "activity",
   acpRefresh: "30s",
   usageRefresh: "manual",
+  gauge: "bar",
+  globalUsage: false,
 }
 
 export const WARN_CHOICES = [50, 70, 80, 90, 95] as const
@@ -125,6 +133,8 @@ export function normalise(saved: Saved | undefined): Prefs {
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
+    gauge: pick(s.gauge, GAUGES, DEFAULT_PREFS.gauge),
+    globalUsage: s.globalUsage === true,
   }
 }
 
@@ -157,4 +167,6 @@ export function resetWidget(widgets: readonly WidgetPref[], id: string): WidgetP
 }
 
 /** Providers the user can still see, given the scope and the switched-off list. */
+/** Which providers' allowances are listed: global monitoring lists every provider with telemetry. */
+export const scopeOf = (prefs: Prefs): Prefs["allowanceScope"] => (prefs.globalUsage ? "all" : prefs.allowanceScope)
 export const providerShown = (prefs: Prefs, providerID: string) => !prefs.providerHidden.includes(providerID)

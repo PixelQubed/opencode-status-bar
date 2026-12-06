@@ -17,6 +17,15 @@ Widget and UX refinement on top of the initial candidate.
   broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
   every 30 seconds.
 
+### Gauges and global monitoring
+- Usage gauges can be drawn as a small ring instead of the slim bar (Settings, Usage gauges). Rings follow the same
+  tones, hide on very narrow windows and animate only when motion is allowed.
+- Global usage monitoring (Settings, Providers and allowances): lists every provider with telemetry whatever session is
+  routed, or none. Allowances captured from responses already persist across restarts in the server part; OpenCode's
+  meters and Antigravity's cooldown exist only while a session is routed, so with this option on their last reading is
+  kept between sessions and restarts, shown with its own age and as stale once old.
+- Custom and built-in providers are handled alike: the capture is keyed by whatever provider id OpenCode reports and
+  reads standard rate-limit headers, so a custom provider appears once it sends them. Tests cover this.
 ### Interoperability
 - Other plugins can contribute widgets through a small window-event protocol (contract 1), with no dependency in either
   direction. Contributions are validated, clamped, limited to 16, guarded on every call and switched off after three

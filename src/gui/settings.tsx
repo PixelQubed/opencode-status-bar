@@ -11,6 +11,7 @@ import {
   ACP_REFRESH,
   CONTEXT_WARN_CHOICES,
   DEFAULT_PREFS,
+  GAUGES,
   GIT_REFRESH,
   STALE_CHOICES,
   USAGE_REFRESH,
@@ -19,8 +20,10 @@ import {
   move,
   normalise,
   resetWidget,
+  scopeOf,
   type AcpRefresh,
   type Density,
+  type Gauge,
   type GitRefresh,
   type Prefs,
   type Side,
@@ -113,6 +116,14 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={density => save({ density })}
           />
         </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="gauge" title={t("settings.gauge")} description={t("settings.gauge.description")}>
+          <ctx.ui.Select<Gauge>
+            label={t("settings.gauge")}
+            value={p().gauge}
+            options={choice(GAUGES, v => `settings.gauge.${v}`)}
+            onChange={gauge => save({ gauge })}
+          />
+        </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="hide-unavailable" title={t("settings.hideUnavailable")} description={t("settings.hideUnavailable.description")}>
           <ctx.ui.Switch checked={p().hideUnavailable} label={t("settings.hideUnavailable")} hideLabel onChange={hideUnavailable => save({ hideUnavailable })} />
         </ctx.ui.SettingsRow>
@@ -174,10 +185,14 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
       </ctx.ui.SettingsSection>
 
       <ctx.ui.SettingsSection title={t("settings.section.providers")} footer={<span>{captureNote()}</span>}>
+        <ctx.ui.SettingsRow id="global" title={t("settings.global")} description={t("settings.global.description")}>
+          <ctx.ui.Switch checked={p().globalUsage} label={t("settings.global")} hideLabel onChange={globalUsage => save({ globalUsage })} />
+        </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="scope" title={t("settings.scope")} description={t("settings.scope.description")}>
           <ctx.ui.Select<Prefs["allowanceScope"]>
             label={t("settings.scope")}
-            value={p().allowanceScope}
+            value={scopeOf(p())}
+            disabled={p().globalUsage}
             options={[
               { value: "active", label: t("settings.scope.active") },
               { value: "all", label: t("settings.scope.all") },

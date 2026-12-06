@@ -32,11 +32,17 @@ const prefsSchema = Schema.Struct({
   gitRefresh: optional(Schema.Literals(["activity", "1m", "5m"])),
   acpRefresh: optional(Schema.Literals(["off", "30s", "1m", "5m"])),
   usageRefresh: optional(Schema.Literals(["manual", "open"])),
+  gauge: optional(Schema.Literals(["bar", "ring"])),
+  globalUsage: optional(Schema.Boolean),
 })
 
 export default Plugin.define({
   i18n,
-  stores: { prefs: Store.global(prefsSchema, DEFAULT_PREFS as typeof prefsSchema.Type) },
+  stores: {
+    prefs: Store.global(prefsSchema, DEFAULT_PREFS as typeof prefsSchema.Type),
+    // The last readings of sources that exist only while a session is routed; written only when global monitoring is on.
+    usage: Store.global(Schema.Array(Schema.Unknown), [] as readonly unknown[]),
+  },
   setup(ctx) {
     const store = ctx.stores.prefs
     const prefs = (): Prefs => normalise(store.value as Prefs)
@@ -47,7 +53,7 @@ export default Plugin.define({
       set: next => store.set(next as typeof prefsSchema.Type),
     }
     const diagnostics = new Diagnostics()
-    const status = createStatus(ctx, prefs, diagnostics)
+    const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, write: value => ctx.stores.usage.set(value as readonly unknown[]) })
     const contrib = createContributions(diagnostics, (key, params) => ctx.t(key, params))
     const forget = (id: string) => prefsStore.set({ ...prefs(), widgets: prefs().widgets.filter(w => w.id !== id) })
     // A widget another plugin contributes gets a place in the preferences the first time it appears.
@@ -72,6 +78,8 @@ export default Plugin.define({
       entries: [
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
+        { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
+        { id: "global", title: ctx.t("settings.global"), keywords: "status bar global persistent usage allowance providers monitoring" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },

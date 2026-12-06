@@ -92,6 +92,11 @@ export const styles = `
 }
 .osb-meter > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: currentColor; opacity: 0.9; }
 .osb-meter[data-tone="muted"] > span { opacity: 0.35; }
+.osb-ring { width: 14px; height: 14px; flex-shrink: 0; color: var(--osb-tone, currentColor); }
+.osb-ring circle { fill: none; stroke-width: 2; }
+.osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
+.osb-ring-arc { stroke: currentColor; stroke-linecap: round; opacity: 0.9; }
+.osb-ring[data-tone="muted"] .osb-ring-arc { opacity: 0.35; }
 .osb-stale { font-style: italic; }
 
 /* Detail view */
@@ -204,12 +209,13 @@ export const styles = `
   .osb-label, .osb-sub { display: none; }
 }
 @container (max-width: 420px) {
-  .osb-meter { display: none; }
+  .osb-meter, .osb-ring { display: none; }
   .osb-cell { max-width: 140px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
+  .osb-ring-arc { transition: stroke-dasharray 200ms ease-out, opacity 200ms ease-out; }
   .osb-cell { transition: color 160ms ease-out, background-color 100ms ease-out; }
   .osb-dot { transition: background-color 200ms ease-out; }
   .osb-slot { animation: osb-in 160ms ease-out; transition: max-width 160ms ease-in, opacity 160ms ease-in; }

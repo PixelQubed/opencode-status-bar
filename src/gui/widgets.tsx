@@ -9,11 +9,11 @@ import type { IconName } from "@opencode/plugin/gui"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { compact, countdown, middle, pct, usd, whole } from "../core/format"
-import { providerShown } from "../core/prefs"
+import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
-import { Meter, Tick } from "./parts"
+import { Gauge, Tick } from "./parts"
 import type { ProviderView } from "./status"
 
 export interface CellHooks {
@@ -261,7 +261,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           return (
             <Cell id="context" priority={context.priority} label={t("label.context")} tone={contextTone()} tip={tip()}>
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
-                <Meter value={c().percent!} tone={contextTone()} />
+                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} />
                 <Tick value={pct(c().percent!, locale())} />
               </Show>
               <Show when={env.detailed() && c().limit}>
@@ -318,7 +318,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       if (!providerShown(p, v.providerID)) return false
       const has = v.windows.length > 0
       if (p.hideUnavailable && !has) return false
-      return p.allowanceScope === "all" ? has || v.active : v.active
+      return scopeOf(p) === "all" ? has || v.active : v.active
     })
 
   const allowance = (providerID: string): Widget => {
@@ -365,7 +365,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         <Show when={provider()}>
           <Cell id={`allowance:${providerID}`} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
             <span class="osb-label osb-provider">{shortName(name())}</span>
-            <For each={meters()}>{w => <Meter value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} />}</For>
+            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} />}</For>
             <Show
               when={env.detailed() && meters().length > 1}
               fallback={<Tick value={value()} stale={state() === "stale"} />}

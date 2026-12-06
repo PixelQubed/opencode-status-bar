@@ -11,7 +11,7 @@
  * Values that every window needs (working tree, Antigravity state) are fetched by one window and shared, see
  * `core/shared.ts`. Every timer, listener and subscription is acquired through the ledger so it is released on dispose.
  */
-import { createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { createKeyed, type Context, type MountedSession, type ServerRef } from "@opencode/plugin/gui"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
 import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
@@ -50,7 +50,13 @@ const safe = <T>(read: () => T): T | undefined => {
 const USAGE_MIN_GAP_MS = 5 * 60_000
 const RELOAD_MIN_GAP_MS = 30_000
 
-export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics) {
+/** The last readings of the sources that exist only while a session is routed, kept for global monitoring. */
+export interface UsageCache {
+  read(): unknown
+  write(value: unknown): void
+}
+
+export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics, cache?: UsageCache) {
   const ledger = diag.ledger("status")
   onCleanup(() => ledger.dispose())
 
@@ -365,6 +371,28 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     { equals: (a, b) => a.sessionID === b.sessionID && a.seconds === b.seconds },
   )
 
+  // ---- Global monitoring: the sources that exist only with a routed session keep their last reading. The reading keeps
+  // its own observation time, so it ages and turns stale like any other figure.
+  const liveGo = createMemo(() => fromUsageLimits(opencodeUsage(), usageSeen()))
+  const liveCooldown = createMemo(() => {
+    const at = acpAt()
+    return acp() && at !== undefined ? fromAcpState(acp(), at) : []
+  })
+  const remembered = createMemo(() => parseSnapshot({ version: 1, revision: 0, capture: true, providers: cache?.read() })?.providers ?? [])
+  createEffect(() => {
+    if (!cache || !prefs().globalUsage) return
+    const go = liveGo()
+    const cooldown = liveCooldown()
+    if (go.length === 0 && cooldown.length === 0) return
+    const keep = remembered().filter(p => (p.providerID === OPENCODE_PROVIDER && go.length === 0) || (p.providerID === ANTIGRAVITY_PROVIDER && cooldown.length === 0))
+    const now = Date.now()
+    cache.write([
+      ...keep,
+      ...(go.length ? [{ providerID: OPENCODE_PROVIDER, windows: go, updatedAt: now }] : []),
+      ...(cooldown.length ? [{ providerID: ANTIGRAVITY_PROVIDER, windows: cooldown, updatedAt: now }] : []),
+    ])
+  })
+
   const providers = createMemo<ProviderView[]>(() => {
     const byID = new Map<string, { windows: AllowanceWindow[]; throttle?: Throttle }>()
     const put = (id: string, windows: readonly AllowanceWindow[], throttle?: Throttle) => {
@@ -374,10 +402,14 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       byID.set(id, entry)
     }
     for (const p of snapshot()?.providers ?? []) put(p.providerID, p.windows, p.throttle)
-    const go = fromUsageLimits(opencodeUsage(), usageSeen())
-    if (go.length) put(OPENCODE_PROVIDER, go)
-    const cooldown = fromAcpState(acp(), acpAt() ?? now())
-    if (cooldown.length) put(ANTIGRAVITY_PROVIDER, cooldown)
+    const global = prefs().globalUsage
+    const kept = (id: string) => (global ? remembered().find(p => p.providerID === id)?.windows ?? [] : [])
+    const go = liveGo()
+    const goWindows = go.length ? go : kept(OPENCODE_PROVIDER)
+    if (goWindows.length) put(OPENCODE_PROVIDER, goWindows)
+    const cooldown = liveCooldown()
+    const cooldownWindows = cooldown.length ? cooldown : kept(ANTIGRAVITY_PROVIDER)
+    if (cooldownWindows.length) put(ANTIGRAVITY_PROVIDER, cooldownWindows)
     const activeID = model()?.providerID
     if (activeID && !byID.has(activeID)) {
       // The routed provider is listed even without telemetry, so the bar can say it is unknown.
