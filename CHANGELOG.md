@@ -17,6 +17,13 @@ Widget and UX refinement on top of the initial candidate.
   broadcast channel). The server part announces changes at most once a second, and a returning window reloads at most
   every 30 seconds.
 
+### Interoperability
+- Other plugins can contribute widgets through a small window-event protocol (contract 1), with no dependency in either
+  direction. Contributions are validated, clamped, limited to 16, guarded on every call and switched off after three
+  consecutive errors (Settings offers a retry, or forgetting a widget whose plugin is not loaded). Each is removable by
+  event or abort signal, and everything is released when the bar is disposed. The contract types are exported as
+  `@pixelqubed/opencode-status-bar/contract`
+
 ### Interface
 - Compact or detailed presentation; low-priority widgets move into a "…" menu on narrow windows instead of vanishing.
 - Detail views state their basis, last observation and other providers' headline figures.

@@ -42,6 +42,11 @@ export interface ExtraWidgets {
   description(id: string): string | undefined
   /** Set when the widget was switched off after repeated errors, or its plugin is not loaded. */
   note(id: string): string | undefined
+  registered(id: string): boolean
+  faulted(id: string): boolean
+  retry(id: string): void
+  /** Removes a widget's saved place; only offered for a contributed widget whose plugin is not loaded. */
+  forget(id: string): void
 }
 
 const same = (a: WidgetPref | undefined, b: WidgetPref | undefined) => a !== undefined && b !== undefined && a.on === b.on && a.side === b.side
@@ -146,6 +151,12 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                     ]}
                     onChange={side => setWidget(w.id, { side })}
                   />
+                  <Show when={props.extra?.faulted(w.id)}>
+                    <ctx.ui.IconButton icon="refresh" size="small" variant="ghost" label={t("contrib.retry", { widget: name() })} onClick={() => props.extra?.retry(w.id)} />
+                  </Show>
+                  <Show when={!(WIDGETS as readonly string[]).includes(w.id) && props.extra && !props.extra.registered(w.id)}>
+                    <ctx.ui.IconButton icon="trash" size="small" variant="ghost" label={t("contrib.forget", { widget: name() })} onClick={() => props.extra?.forget(w.id)} />
+                  </Show>
                   <ctx.ui.IconButton
                     icon="reset"
                     size="small"

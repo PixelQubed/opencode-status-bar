@@ -2,12 +2,13 @@
  * The Desktop part: the bar in the window's bottom strip, its Settings page and two palette commands. It has no
  * main-process part; the server part (src/server.ts) supplies allowance figures through src/rpc.ts.
  */
-import { Command, Plugin, SettingsPage, Slot, Store, Style } from "@opencode/plugin/gui"
+import { Command, Plugin, SettingsPage, Slot, Store, Style, createKeyed } from "@opencode/plugin/gui"
 import { Schema } from "effect"
 import { Diagnostics } from "./core/ledger"
 import { DEFAULT_PREFS, normalise, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
 import { Bar } from "./gui/bar"
+import { createContributions } from "./gui/contrib"
 import { PAGE, SettingsView, type PrefsStore } from "./gui/settings"
 import { createStatus } from "./gui/status"
 import { styles } from "./gui/styles"
@@ -47,12 +48,22 @@ export default Plugin.define({
     }
     const diagnostics = new Diagnostics()
     const status = createStatus(ctx, prefs, diagnostics)
+    const contrib = createContributions(diagnostics, (key, params) => ctx.t(key, params))
+    const forget = (id: string) => prefsStore.set({ ...prefs(), widgets: prefs().widgets.filter(w => w.id !== id) })
+    // A widget another plugin contributes gets a place in the preferences the first time it appears.
+    createKeyed(
+      () => contrib.version(),
+      () => {
+        const fresh = contrib.fresh(prefs)
+        if (fresh.length > 0) prefsStore.set({ ...prefs(), widgets: [...prefs().widgets, ...fresh.map(c => ({ id: c.id, on: true, side: c.side }))] })
+      },
+    )
     const openSettings = () => ctx.layout.settings(PAGE)
 
     ctx.add(Style, styles)
     ctx.add(Slot, {
       at: "window.bottom",
-      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} />,
+      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} />,
     })
     ctx.add(SettingsPage, (): SettingsPage => ({
       id: PAGE,
@@ -74,7 +85,7 @@ export default Plugin.define({
         { id: "usage-refresh", title: ctx.t("settings.usageRefresh"), keywords: "opencode go usage refresh" },
         { id: "diag-status", title: ctx.t("diag.status"), keywords: "diagnostics resources timers listeners" },
       ],
-      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} />,
+      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(forget)} />,
     }))
     ctx.add(Command, (): Command => ({
       id: "toggle",

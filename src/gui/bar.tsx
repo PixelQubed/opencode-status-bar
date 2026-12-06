@@ -11,6 +11,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
 import { side, type Prefs } from "../core/prefs"
+import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { createEnv, toneOf, type Env, type Priority, type Tone } from "./env"
 import { CLOSE_MS, LEAVE_MS, reducedMotion } from "./motion"
@@ -29,7 +30,7 @@ const TIER_MEDIUM = 680
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
-export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics }) {
+export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions }) {
   return (
     <Show when={props.prefs().visible}>
       <BarBody {...props} />
@@ -37,7 +38,7 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
   )
 }
 
-function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics }) {
+function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions }) {
   const { ctx, status } = props
   const env: Env = createEnv(ctx, status, props.prefs)
   const { t } = env
@@ -90,8 +91,8 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
   })
 
   // ---- Widgets
-  const widgets = createWidgets(env, { isOpen, toggle, overflowed })
-  const details = createDetails(env, { close, openSettings: props.openSettings })
+  const widgets = createWidgets(env, { isOpen, toggle, overflowed }, props.contrib)
+  const details = createDetails(env, { close, openSettings: props.openSettings }, props.contrib)
 
   const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "end")], [], { equals: sameList })
   const overflowItems = createMemo(() => {

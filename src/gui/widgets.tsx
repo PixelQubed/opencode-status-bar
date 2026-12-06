@@ -4,12 +4,14 @@
  * allowance is the exception, because "unknown" is itself the information (unless the user hides unavailable ones).
  * Each widget also gives a one-line `summary`, which the overflow menu uses when the window is too narrow for the cell.
  */
-import { For, Show, type JSX } from "solid-js"
+import { ErrorBoundary, For, Show, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { compact, countdown, middle, pct, usd, whole } from "../core/format"
 import { providerShown } from "../core/prefs"
 import { total } from "../core/session-stats"
+import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
 import { Meter, Tick } from "./parts"
 import type { ProviderView } from "./status"
@@ -36,7 +38,7 @@ const ALLOWANCE_PRIORITY: Priority = "high"
 /** "Antigravity (ACP)" → "Antigravity", trimmed to a chip-sized name. */
 const shortName = (name: string) => middle(name.replace(/\s*\(.*\)\s*$/, ""), 14)
 
-export function createWidgets(env: Env, hooks: CellHooks) {
+export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions) {
   const { ctx, status, t, tn, locale, prefs } = env
 
   function Cell(c: {
@@ -384,6 +386,53 @@ export function createWidgets(env: Env, hooks: CellHooks) {
     }
   }
 
+  // ---- Widgets contributed by other plugins. Every call into them is guarded; a render error is contained by a
+  // boundary and counted, so a faulty contribution is switched off without touching the bar.
+  const contributed = (id: string): Widget => {
+    const entry = () => (contrib.version(), contrib.registry.get(id))
+    const text = (): string | undefined => {
+      status.now() // Re-read on the bar's clock, for contributors that do not use Solid signals.
+      contrib.version()
+      const raw = contrib.registry.call<unknown>(id, w => w.text(), undefined)
+      if (raw === undefined || raw === null) return undefined
+      const clean = clampText(raw, LIMITS.text)
+      return clean === "" ? undefined : clean
+    }
+    const tone = (): Tone => (status.now(), cleanTone(contrib.registry.call<unknown>(id, w => w.tone?.(), undefined)))
+    const tip = () => {
+      const custom = contrib.registry.call<unknown>(id, w => w.tip?.(), undefined)
+      return clampText(custom ?? `${entry()?.label ?? id}: ${text() ?? ""}`, LIMITS.tip)
+    }
+    return {
+      id,
+      get priority() {
+        return entry()?.priority ?? "low"
+      },
+      get name() {
+        return entry()?.label ?? id
+      },
+      summary: () => {
+        const value = text()
+        return value === undefined ? undefined : value
+      },
+      tone,
+      cell: () => (
+        <ErrorBoundary
+          fallback={error => {
+            contrib.registry.fail(id, error)
+            return null
+          }}
+        >
+          <Show when={entry() && !entry()!.faulted && text() !== undefined}>
+            <Cell id={id} priority={entry()?.priority ?? "low"} tone={tone()} icon={entry()?.icon as IconName | undefined} label={entry()?.label} tip={tip()}>
+              <Tick value={text() ?? ""} />
+            </Cell>
+          </Show>
+        </ErrorBoundary>
+      ),
+    }
+  }
+
   const widgetFor = (id: string): Widget | undefined => {
     if (id.startsWith("allowance:")) return allowance(id.slice("allowance:".length))
     switch (id) {
@@ -400,11 +449,17 @@ export function createWidgets(env: Env, hooks: CellHooks) {
       case "tokens":
         return tokens
     }
-    return undefined
+    return contrib.isContributed(id) && contrib.registry.get(id) ? contributed(id) : undefined
   }
 
-  /** The cell ids a preference id stands for: the allowance widget is one cell per provider shown. */
-  const cellIds = (prefID: string): string[] => (prefID === "allowance" ? providerList().map(p => `allowance:${p.providerID}`) : [prefID])
+  /** The cell ids a preference id stands for: one cell per provider for allowances, none for a contribution that is gone. */
+  const cellIds = (prefID: string): string[] => {
+    if (prefID === "allowance") return providerList().map(p => `allowance:${p.providerID}`)
+    if (!contrib.isContributed(prefID)) return [prefID]
+    contrib.version()
+    const entry = contrib.registry.get(prefID)
+    return entry && !entry.faulted ? [prefID] : []
+  }
 
   return { widgetFor, cellIds, providerList }
 }

@@ -276,6 +276,16 @@ const en = {
   "tokens.inout": "{{input}} in · {{output}} out",
   "tokens.note": "Counted by OpenCode from each provider's reported usage. Token counts say nothing about subscription allowance.",
 
+  "contrib.absent": "From another plugin that is not loaded now. It returns when that plugin does.",
+  "contrib.faulted": "Switched off after repeated errors. {{error}}",
+  "contrib.retry": "Try {{widget}} again",
+  "contrib.forget": "Forget {{widget}}",
+  "contrib.from": "Provided by {{owner}}",
+  "contrib.nodetail": "This widget offers no further detail.",
+  "contrib.error": "This widget could not be shown.",
+  "diag.contributions": "Contributed widgets",
+  "diag.contributions.description": "Event listeners and subscriptions for widgets other plugins provide.",
+
   overflow: "More status",
   "overflow.tip": "{{count}} more widgets",
 

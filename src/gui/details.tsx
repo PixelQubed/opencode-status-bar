@@ -2,12 +2,14 @@
  * The detail views opened by clicking a widget. Each is a short list of facts, grouped, with the basis of every figure
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
-import { For, Match, Show, Switch, type JSX } from "solid-js"
+import { ErrorBoundary, For, Match, Show, Switch, type JSX } from "solid-js"
 import { headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { cleanDetail } from "../core/contrib"
 import { age, clock, countdown, middle, pct, usd, whole } from "../core/format"
 import { basisOf } from "../core/provenance"
 import { total, type Tokens } from "../core/session-stats"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
+import type { Contributions } from "./contrib"
 import { toneOf, type Env } from "./env"
 import { Meter, Row } from "./parts"
 import type { ProviderView } from "./status"
@@ -23,7 +25,7 @@ export interface Detail {
   readonly body: () => JSX.Element
 }
 
-export function createDetails(env: Env, actions: DetailActions) {
+export function createDetails(env: Env, actions: DetailActions, contrib: Contributions) {
   const { ctx, status, t, tn, locale, prefs } = env
   const n = (value: number) => whole(value, locale())
 
@@ -485,8 +487,52 @@ export function createDetails(env: Env, actions: DetailActions) {
     ),
   })
 
+  // ---- A widget another plugin contributes: a title, rows, a note and up to three actions, all as data.
+  const contributedDetail = (id: string): Detail => ({
+    label: contrib.registry.get(id)?.label ?? id,
+    body: () => (
+      <ErrorBoundary
+        fallback={error => {
+          contrib.registry.fail(id, error)
+          return <p class="osb-note">{t("contrib.error")}</p>
+        }}
+      >
+        {(() => {
+          const entry = () => (contrib.version(), contrib.registry.get(id))
+          const model = () => (status.now(), cleanDetail(contrib.registry.call<unknown>(id, w => w.detail?.(), undefined)))
+          return (
+            <>
+              <h2>{model()?.title || entry()?.label || id}</h2>
+              <Show when={model()?.rows?.length} fallback={<Show when={!model()?.note}><p class="osb-note">{t("contrib.nodetail")}</p></Show>}>
+                <dl class="osb-dl">
+                  <For each={model()!.rows}>{r => <Row k={r.label}>{r.value}</Row>}</For>
+                </dl>
+              </Show>
+              <Show when={model()?.note}>
+                <p class="osb-note">{model()!.note}</p>
+              </Show>
+              <p class="osb-meta">{t("contrib.from", { owner: entry()?.owner ?? "" })}</p>
+              <div class="osb-actions">
+                <For each={model()?.actions ?? []}>
+                  {a => (
+                    <ctx.ui.Button size="small" variant="ghost" onClick={() => contrib.registry.call(id, () => a.run(), undefined)}>
+                      {a.label}
+                    </ctx.ui.Button>
+                  )}
+                </For>
+                <ctx.ui.Button size="small" variant="ghost" icon="settings-gear" onClick={() => (actions.close(false), actions.openSettings())}>
+                  {t("detail.settings")}
+                </ctx.ui.Button>
+              </div>
+            </>
+          )
+        })()}
+      </ErrorBoundary>
+    ),
+  })
+
   return {
-    /** The detail of a built-in widget or provider allowance, or undefined for any other id. */
+    /** The detail of a built-in widget, a provider allowance or a contributed widget, or undefined for any other id. */
     detail(id: string): Detail | undefined {
       if (id.startsWith("allowance:")) return allowanceDetail(id.slice("allowance:".length))
       switch (id) {
@@ -503,7 +549,7 @@ export function createDetails(env: Env, actions: DetailActions) {
         case "tokens":
           return tokensDetail()
       }
-      return undefined
+      return contrib.isContributed(id) && contrib.registry.get(id) ? contributedDetail(id) : undefined
     },
   }
 }

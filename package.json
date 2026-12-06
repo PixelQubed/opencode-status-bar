@@ -18,6 +18,7 @@
   "exports": {
     ".": "./src/server.ts",
     "./rpc": "./src/rpc.ts",
+    "./contract": "./src/core/contrib.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs",
     "./package.json": "./package.json"
   },
