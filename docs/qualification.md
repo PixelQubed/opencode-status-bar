@@ -56,3 +56,20 @@ profile has no model, session or Git project, so only the widgets that need none
 | Desktop renderer idle and active-session resource use | NOT MEASURED |
 
 Stopped afterwards: only the isolated Desktop and service.
+
+## Linux qualification and release audit, 2026-12-06, `0.1.0-rc.2`
+
+GitHub Actions, `publish.yml` run by hand on `main` (commit `8fa021a`), job `qualify` on `ubuntu-latest`, Node 24, npm
+11.21.3, Bun 1.3.14. Run: <https://github.com/PixelQubed/opencode-status-bar/actions/runs/47678568219>.
+
+| Check | Result |
+| --- | --- |
+| `npm ci --ignore-scripts` from `package-lock.json` | PASS; esbuild 0.28.2 runs on linux x64 |
+| `bun run check` | PASS: TypeScript clean; 125 tests, 0 failures; Vite build `dist/gui-experimental.cjs` 168.16 kB (gzip 48.31 kB) |
+| Committed GUI bundle reproduced | PASS: `git diff --exit-code -- dist/` clean after the Linux build |
+| `npm audit --omit=dev` and `npm audit` | PASS: 0 vulnerabilities (see docs/security.md) |
+| Pack and verify | PASS: 42 files, SHA-256 `cdd5f0e4424cd79e672968950ebc42b3966f67ea64eaeed4c6b8794cec21ef44`, the same hash as the tarball packed on Windows from the same sources |
+| Publish job | Not run (manual run, publish off) |
+
+Not covered by the Linux run: the Desktop GUI, which exists only for Windows and macOS here; the bar was shown on
+Windows (isolated profile, demo values) for the README screenshots.
