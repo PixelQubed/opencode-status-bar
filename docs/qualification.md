@@ -58,6 +58,20 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## Linux qualification, 2026-12-07, `0.2.0-rc.2`
+
+GitHub Actions, `publish.yml` run by hand on `feat/telemetry-ux` (commit `0692938`, the release commit merged to main
+unchanged), publish off, job `qualify` on `ubuntu-latest`, Node 24, npm 11.21.3, Bun 1.3.14. Run:
+<https://github.com/PixelQubed/opencode-status-bar/actions/runs/47791595014>.
+
+| Check | Result |
+| --- | --- |
+| `npm ci --ignore-scripts` and `bun run check` | PASS: TypeScript clean; 178 tests, 0 failures; `dist/gui-experimental.cjs` 276.16 kB (gzip 85.68 kB) |
+| Committed GUI bundle reproduced | PASS |
+| `npm audit --omit=dev` and `npm audit` | PASS: 0 vulnerabilities |
+| Pack and verify | PASS: 49 files, dist-tag `next`, SHA-256 `1fa95ba19bd810a816cb05571322ea07b6dbb2cd48566ac989a0bb93eb36e942`, the same as the tarball packed on Windows from the same commit and the hash the run was given to enforce |
+| Publish job | Skipped (manual run, publish off) |
+
 ## 0.2.0 qualification, 2026-12-07, OpenCode Desktop 2.4.5
 
 Worktree `feat/telemetry-ux`, isolated profile on port 28963 (Desktop 62912; the owner's Desktop and service were not
