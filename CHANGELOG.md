@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (in progress)
+
+### Research
+- Provider telemetry compatibility matrix (docs/providers.md): what OpenCode 2.4.5 and each provider expose, how, with
+  which authentication, refresh limits and reliability, verified against OpenCode's own code and provider
+  documentation. OpenCode has no common telemetry interface; its only usage route covers the Console workspace.
+- Decision record docs/decisions/0001-unified-telemetry.md: one telemetry service in the server part with a normalised,
+  account-aware model, four source tiers, and a read-only and contribution interface for other plugins.
+
 ## 0.1.0-rc.2
 
 ### Release
