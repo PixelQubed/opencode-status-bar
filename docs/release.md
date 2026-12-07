@@ -11,8 +11,8 @@ Releases are published by `.github/workflows/publish.yml`, never from a develope
 4. Push a tag named exactly `v<version>` on the merged commit:
 
    ```powershell
-   git tag v0.2.0-rc.2
-   git push origin v0.2.0-rc.2
+   git tag v1.0.0
+   git push origin v1.0.0
    ```
 
    A version containing `-` is published under the `next` dist-tag, any other under `latest`.

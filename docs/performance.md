@@ -38,4 +38,4 @@ taken before the later widgets and logos; the renderer was not measured (see bel
   Desktop.
 - A plugin-disabled baseline for the renderer.
 
-These are the next measurements to make before a stable `1.0.0`.
+These measurements remain to be made.

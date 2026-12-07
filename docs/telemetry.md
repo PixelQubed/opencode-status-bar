@@ -94,7 +94,7 @@ read by this plugin.
 Safeguards: no shell, fixed arguments, a temporary working directory, 10 s timeout, 256 KB cap, every 5 minutes at
 most. An answer that is not provably free of a model turn switches that tool off until the server restarts.
 
-## Retired in 0.2.0
+## Retired in 1.0.0
 
 | Source | Why |
 | --- | --- |

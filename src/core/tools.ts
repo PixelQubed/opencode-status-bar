@@ -4,7 +4,7 @@
  * process. Each answer must prove it was a local read: an answer that turns out to be a model turn switches that tool
  * off until the server restarts.
  *
- * Retired in 0.2.0: `claude -p /usage` (not a documented print-mode interface; a CLI that stops treating it as local
+ * Retired in 1.0.0: `claude -p /usage` (not a documented print-mode interface; a CLI that stops treating it as local
  * turns it into a paid model turn). Claude subscription figures come from Claude Agent's recorded rate-limit events.
  * Pure parsers only.
  */
@@ -144,7 +144,7 @@ export const TOOLS: readonly ToolSource[] = [
     binaries: ["codex.exe", "codex"],
     args: ["app-server", "--listen", "stdio://"],
     input: [
-      '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"opencode-status-bar","title":"Status Bar","version":"0.2.0"},"capabilities":{"experimentalApi":true}}}',
+      '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"opencode-status-bar","title":"Status Bar","version":"1.0.0"},"capabilities":{"experimentalApi":true}}}',
       '{"method":"initialized"}',
       `{"id":${CODEX_ANSWER_ID},"method":"account/rateLimits/read"}`,
     ],

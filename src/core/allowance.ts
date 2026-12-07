@@ -57,7 +57,7 @@ export interface AllowanceWindow {
   readonly fields: readonly string[]
   /** The model whose response carried the observation. */
   readonly model?: string
-  /** How the figure was arrived at; absent in figures stored before 0.2.0, where the source implies it. */
+  /** How the figure was arrived at; absent in figures stored by 0.1.x, where the source implies it. */
   readonly basis?: Basis
   /** Set when the reset time was calculated from a documented rule rather than reported. */
   readonly resetBasis?: "calculated"

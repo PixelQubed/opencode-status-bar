@@ -16,7 +16,7 @@ export type ShownBasis = Basis | "unavailable"
 export function basisOf(window: AllowanceWindow | undefined): ShownBasis {
   if (!window) return "unavailable"
   if (window.basis) return window.basis
-  // Figures stored before 0.2.0 carry no basis; their source implies it.
+  // Figures stored by 0.1.x carry no basis; their source implies it.
   if (window.source === "opencode-usage") return window.kind === "budget" ? "configured" : "reported"
   if (window.source === "provider-usage" || window.source === "provider-endpoint" || window.source === "local-tool") return "reported"
   return "observed"

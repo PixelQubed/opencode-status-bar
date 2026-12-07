@@ -58,6 +58,12 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## 1.0.0, 2026-12-07
+
+The owner accepted the release and set the version to 1.0.0. The code is 0.2.0-rc.2's, qualified below, with only the
+version changed: `package.json`, the lockfile, the client version the Codex app-server read announces, and the docs.
+`bun run check` passed again on Windows; the publish workflow qualifies the tagged commit on Linux before it publishes.
+
 ## Linux qualification, 2026-12-07, `0.2.0-rc.2`
 
 GitHub Actions, `publish.yml` run by hand on `feat/telemetry-ux` (commit `0692938`, the release commit merged to main

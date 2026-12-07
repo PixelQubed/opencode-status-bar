@@ -1,6 +1,6 @@
 # 0001: Unified telemetry service
 
-Status: accepted for 0.2.0 (7 December 2026). Evidence: [../providers.md](../providers.md).
+Status: accepted for 1.0.0 (developed as 0.2.0), 7 December 2026. Evidence: [../providers.md](../providers.md).
 
 ## Problem
 

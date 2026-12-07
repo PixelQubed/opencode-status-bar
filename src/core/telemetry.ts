@@ -9,7 +9,7 @@ import { epochMs, percent, type AllowanceWindow, type Balance, type Basis, type 
 /**
  * Whose figures these are. `key` is never a secret: a connection id (`credential:<id>`), an environment variable's
  * name (`env:<NAME>`), a Console workspace (`workspace:<id>`), a local tool (`tool:<id>`), a contributor
- * (`contrib:<id>`), `default` for a provider with no integration, or `unattributed` for figures stored before 0.2.0.
+ * (`contrib:<id>`), `default` for a provider with no integration, or `unattributed` for figures stored by 0.1.x.
  */
 export interface AccountRef {
   readonly integrationID?: string
