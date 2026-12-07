@@ -60,6 +60,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
       <div class="osb-win" data-tone={tone()}>
         <div class="osb-win-head">
           <b>{env.windowName(w())}</b>
+          <Show when={basisOf(w()) === "estimated" || basisOf(w()) === "calculated"}>
+            <span class="osb-tag">{t(`allowance.basis.${basisOf(w())}`)}</span>
+          </Show>
           <Show when={state() !== "ok"}>
             <span class="osb-badge" data-tone={tone()}>
               {t(`allowance.state.${state()}`)}
@@ -108,6 +111,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
       <div class="osb-win" data-tone={tone()}>
         <div class="osb-win-head">
           <b>{t("allowance.balance")}</b>
+          <Show when={b().basis === "estimated" || b().basis === "calculated"}>
+            <span class="osb-tag">{t(`allowance.basis.${b().basis}`)}</span>
+          </Show>
           <Show when={state() !== "ok"}>
             <span class="osb-badge" data-tone={tone()}>
               {t(`allowance.state.${state()}`)}
@@ -254,7 +260,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                   <li data-tone={toneOf(balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))}>
                     <span>{middle(p.name, 22)}</span>
                     <span>
-                      {head()?.usedPercent !== undefined ? pct(env.shown(head()!.usedPercent!), locale()) : balance() ? money(balance()!.amount, balance()!.currency, locale()) : t("na")}
+                      {head()?.usedPercent !== undefined ? `${basisOf(head()) === "estimated" ? "≈" : ""}${pct(env.shown(head()!.usedPercent!), locale())}` : balance() ? money(balance()!.amount, balance()!.currency, locale()) : t("na")}
                       {head()?.resetsAt && head()!.resetsAt! > status.now() ? ` · ${countdown(head()!.resetsAt! - status.now())}` : ""}
                     </span>
                   </li>

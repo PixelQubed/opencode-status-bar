@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test"
-import { LOGO_NAMES, choiceLogo, logoChoice, logoFor } from "../src/core/provider-logo"
+import { LOGO_NAMES, choiceLogo, logoChoice, logoFor, readableName } from "../src/core/provider-logo"
 import { normalise } from "../src/core/prefs"
 import { hasLogo, PROVIDER_LOGOS } from "../src/gui/provider-logos"
+
+describe("readable names", () => {
+  test("a known provider by its name, any other in sentence case, never as a raw id", () => {
+    expect(readableName("claude-agent")).toBe("Claude")
+    expect(readableName("deepseek")).toBe("DeepSeek")
+    expect(readableName("zai-coding-plan")).toBe("Z.AI Coding Plan")
+    expect(readableName("acme-cloud_eu")).toBe("Acme cloud eu")
+  })
+})
 
 describe("logoFor", () => {
   test("a provider with its own logo, and the ones OpenCode names differently", () => {

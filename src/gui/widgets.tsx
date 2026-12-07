@@ -473,8 +473,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     const value = () => {
       const h = head()
       const b = balance()
-      if (!h) return b ? money(b.amount, b.currency, locale()) : t("na")
-      if (h.usedPercent !== undefined) return pct(env.shown(h.usedPercent), locale())
+      if (!h) return b ? `${b.basis === "estimated" ? "≈" : ""}${money(b.amount, b.currency, locale())}` : t("na")
+      // An estimate (only ever a contributor's) is marked, so it is never read as a reported figure.
+      if (h.usedPercent !== undefined) return `${env.basisOf(h) === "estimated" ? "≈" : ""}${pct(env.shown(h.usedPercent), locale())}`
       if (h.limited) return t("allowance.state.exhausted")
       return t("na")
     }

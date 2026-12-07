@@ -21,6 +21,7 @@ import { json } from "../core/json"
 import type { Diagnostics } from "../core/ledger"
 import { ACP_SECONDS, GIT_SECONDS, type Prefs } from "../core/prefs"
 import { lastObserved } from "../core/provenance"
+import { readableName } from "../core/provider-logo"
 import { contextUsage, observedModel, running, treeTotals, type SessionLike, type Tokens } from "../core/session-stats"
 import { sharedValue, type Shared } from "../core/shared"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, legacyState, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
@@ -181,7 +182,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       model: modelID ? models?.findLast(m => m.providerID === providerID && m.id === modelID && m.status !== "deprecated") : undefined,
     }
   }
-  const providerName = (providerID: string) => catalogue(providerID, undefined)?.provider?.name ?? providerID
+  const providerName = (providerID: string) => catalogue(providerID, undefined)?.provider?.name ?? readableName(providerID)
 
   const model = createMemo(() => {
     const o = observed()

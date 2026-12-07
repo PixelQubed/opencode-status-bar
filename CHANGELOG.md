@@ -44,6 +44,17 @@
   and capped. Settings, Usage sources lists each contributor and its last result. Types and the RPC definition are
   exported, optionally, as `@pixelqubed/opencode-status-bar/telemetry`.
 
+### Look
+- Polish shared with the Extension Manager: warning and success text are mixed with the body text so they keep AA
+  contrast on light and dark themes (gauges and dots keep the pure state colour); state badges and tags are a faint
+  wash of their colour; dividers in the detail view are soft at both ends; the detail popover has a lighter border and
+  a layered shadow; focus rings fall back to the system highlight colour.
+- An estimated figure (only ever another plugin's) carries "≈" in the bar and in the detail's list of other providers,
+  and the detail tags estimated and calculated figures, so neither reads as a reported one.
+- Settings shows each usage source's state as a coloured tag (working, failing, not applicable, off).
+- A provider OpenCode has not named (such as one another plugin reports) is shown by a readable name ("Z.AI Coding
+  Plan", "DeepSeek") instead of its raw id.
+
 ### Fixes
 - The check that a provider uses its own key or address read the wrong field of OpenCode's provider list, so it never
   applied.

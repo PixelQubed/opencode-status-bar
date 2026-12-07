@@ -7,7 +7,19 @@
  *
  * Motion: opacity, colour and transform only, 120–200 ms, on state changes. Nothing waits for it, and the bar's height
  * never changes. All of it is off under `prefers-reduced-motion` and the host's `data-motion="reduce"`.
+ *
+ * Shared with the Extension Manager's page: warning and success text are mixed with the body text so they keep AA
+ * contrast on light and dark themes (marks such as gauges and dots keep the pure state colour), a tone is a faint wash
+ * of its colour behind text, and dividers inside the detail view are soft at both ends.
  */
+const warnText = "color-mix(in srgb, var(--v2-state-fg-warning) 55%, var(--v2-text-text-base))"
+const successText = "color-mix(in srgb, var(--v2-state-fg-success) 80%, var(--v2-text-text-base))"
+const dangerText = "var(--v2-state-fg-danger)"
+const focus = "2px solid var(--v2-border-border-focus, Highlight)"
+const rule = "linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--v2-text-text-base, #8a8a8a) 22%, transparent) 50%, transparent 100%)"
+/** A small tag: the tone's text colour on a faint wash of the same colour. */
+const wash = (selector: string, colour: string) => `${selector} { color: ${colour}; background: color-mix(in srgb, ${colour} 13%, transparent); }`
+
 export const styles = `
 .osb-bar {
   /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
@@ -94,7 +106,7 @@ export const styles = `
   background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-base);
 }
-.osb-cell:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-cell:focus-visible { outline: ${focus}; outline-offset: -2px; }
 .osb-cell [data-component="icon"], .osb-cell svg { flex-shrink: 0; opacity: 0.85; }
 .osb-cell[data-tone="success"] .osb-icon { color: var(--v2-state-fg-success); }
 /* A warning or danger state colours the marks (icon, gauge, dot), never the text beside them. */
@@ -139,7 +151,9 @@ export const styles = `
 .osb-ring-glyph .osb-initial { width: auto; height: auto; background: none; font-size: calc(var(--osb-ring-font) * 1.5); font-weight: 700; }
 .osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; padding-block: 1px; }
 .osb-sub { opacity: 0.7; }
-.osb-dirty { color: var(--v2-state-fg-warning); opacity: 0.9; }
+.osb-dirty { color: ${warnText}; }
+/* A figure the bar did not observe or read itself (estimated by a contributor) carries a mark; calculated resets say so in the detail. */
+.osb-approx { opacity: 0.75; margin-inline-end: 0.08em; }
 .osb-sep { width: 1px; height: 12px; background: var(--v2-border-border-muted); margin: 0 3px; flex-shrink: 0; }
 
 .osb-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; background: var(--v2-text-text-faint); }
@@ -184,9 +198,9 @@ export const styles = `
   overflow: auto;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--v2-border-border-base);
+  border: 0.5px solid var(--v2-border-border-base);
   background: var(--v2-background-bg-layer-01);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 10px 28px rgb(0 0 0 / 0.22);
   color: var(--v2-text-text-base);
   font-family: var(--v2-font-family-sans, system-ui, sans-serif);
   font-size: 12px;
@@ -194,7 +208,7 @@ export const styles = `
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
-.osb-pop:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-pop:focus-visible { outline: ${focus}; outline-offset: -2px; }
 .osb-pop h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
 .osb-pop h3 {
   margin: 10px 0 4px;
@@ -209,25 +223,26 @@ export const styles = `
 .osb-dl dt { color: var(--v2-text-text-muted); }
 .osb-dl dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 .osb-note { margin: 6px 0 0; color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
-.osb-ok { margin: 2px 0 0; color: var(--v2-state-fg-success); }
+.osb-ok { margin: 2px 0 0; color: ${successText}; }
 .osb-faint { color: var(--v2-text-text-faint); }
-.osb-add { color: var(--v2-state-fg-success); }
-.osb-del { color: var(--v2-state-fg-danger); }
+.osb-add { color: ${successText}; }
+.osb-del { color: ${dangerText}; }
 .osb-mono { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
 .osb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .osb-list li { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .osb-list li > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .osb-list li[data-child] { padding-inline-start: 14px; color: var(--v2-text-text-muted); }
-.osb-list li[data-tone="danger"] { color: var(--v2-state-fg-danger); }
-.osb-list li[data-tone="warning"] { color: var(--v2-state-fg-warning); }
+.osb-list li[data-tone="danger"] { color: ${dangerText}; }
+.osb-list li[data-tone="warning"] { color: ${warnText}; }
 .osb-list li[data-tone="muted"] { color: var(--v2-text-text-faint); }
 .osb-others li, .osb-files li { justify-content: space-between; }
 .osb-others li > span:last-child, .osb-files li > span:last-child { flex-shrink: 0; }
-.osb-files [data-kind="added"] { color: var(--v2-state-fg-success); }
-.osb-files [data-kind="deleted"] { color: var(--v2-state-fg-danger); }
+.osb-files [data-kind="added"] { color: ${successText}; }
+.osb-files [data-kind="deleted"] { color: ${dangerText}; }
 
-.osb-win { display: grid; gap: 3px; padding: 6px 0; border-top: 1px solid var(--v2-border-border-muted); }
-.osb-win:first-of-type { border-top: 0; padding-top: 2px; }
+.osb-win { position: relative; display: grid; gap: 3px; padding: 7px 0 6px; }
+.osb-win + .osb-win::before { content: ""; position: absolute; top: 0; inset-inline: 0; height: 1px; background: ${rule}; pointer-events: none; }
+.osb-win:first-of-type { padding-top: 2px; }
 .osb-win-head { display: flex; align-items: baseline; gap: 8px; }
 .osb-win-head > b { font-weight: 600; }
 .osb-win-head > span { margin-inline-start: auto; }
@@ -236,18 +251,21 @@ export const styles = `
 .osb-win[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
 .osb-win[data-tone="success"] { --osb-tone: var(--v2-text-text-base); }
 .osb-win .osb-meter { color: var(--osb-tone, var(--v2-text-text-faint)); }
-.osb-badge {
+.osb-badge, .osb-tag {
   display: inline-block;
   padding: 0 5px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 15px;
   font-weight: 600;
+  white-space: nowrap;
   background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-muted);
 }
-.osb-badge[data-tone="warning"] { color: var(--v2-state-fg-warning); }
-.osb-badge[data-tone="danger"] { color: var(--v2-state-fg-danger); }
+.osb-tag { font-weight: 500; }
+${wash('.osb-badge[data-tone="warning"], .osb-tag[data-tone="warning"]', warnText)}
+${wash('.osb-badge[data-tone="danger"], .osb-tag[data-tone="danger"]', dangerText)}
+${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-meta { color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
 .osb-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
 
@@ -265,11 +283,11 @@ export const styles = `
   cursor: pointer;
 }
 .osb-item:hover { background: var(--v2-background-bg-layer-02); }
-.osb-item:focus-visible { outline: 2px solid var(--v2-border-border-focus); outline-offset: -2px; }
+.osb-item:focus-visible { outline: ${focus}; outline-offset: -2px; }
 .osb-item-name { color: var(--v2-text-text-muted); }
 .osb-item-value { text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; }
-.osb-item[data-tone="warning"] .osb-item-value { color: var(--v2-state-fg-warning); }
-.osb-item[data-tone="danger"] .osb-item-value { color: var(--v2-state-fg-danger); }
+.osb-item[data-tone="warning"] .osb-item-value { color: ${warnText}; }
+.osb-item[data-tone="danger"] .osb-item-value { color: ${dangerText}; }
 .osb-item[data-tone="muted"] .osb-item-value { color: var(--v2-text-text-faint); }
 
 /* Settings */
@@ -282,6 +300,11 @@ export const styles = `
 .osb-provider-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
 .osb-provider-controls > :not(:first-child) { flex: 0 0 auto; }
 .osb-providers { display: grid; gap: 2px; }
+/* A source's state in Settings: a tag in its tone, so working, failing and not-applicable sources read at a glance. */
+.osb-source-state { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; color: var(--v2-text-text-muted); background: var(--v2-background-bg-layer-02); }
+${wash('.osb-source-ok', successText)}
+${wash('.osb-source-error', dangerText)}
+.osb-source-off, .osb-source-none { color: var(--v2-text-text-faint); background: transparent; box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted); }
 .osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
 
 /* Narrow windows: secondary text first, then meters. Whole widgets move to the overflow menu (bar.tsx). */
@@ -296,7 +319,8 @@ export const styles = `
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
   .osb-ring-arc { transition: stroke-dasharray 200ms ease-out, opacity 200ms ease-out; }
-  .osb-cell { transition: color 160ms ease-out, background-color 100ms ease-out; }
+  .osb-cell { transition: color 160ms ease-out, background-color 160ms ease-out; }
+  .osb-badge, .osb-tag, .osb-source-state { transition: color 160ms ease, background-color 200ms ease; }
   .osb-dot { transition: background-color 200ms ease-out; }
   .osb-slot { animation: osb-in 160ms ease-out; transition: max-width 160ms ease-in, opacity 160ms ease-in; }
   .osb-slot[data-leaving] { max-width: 0; opacity: 0; overflow: hidden; pointer-events: none; }
@@ -305,6 +329,7 @@ export const styles = `
   .osb-pop[data-closing] { animation: osb-pop-out 120ms ease-in forwards; }
 }
 @keyframes osb-in { from { opacity: 0; max-width: 0; } to { opacity: 1; max-width: 520px; } }
+@keyframes osb-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
