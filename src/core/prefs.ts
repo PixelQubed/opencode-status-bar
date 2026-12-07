@@ -18,7 +18,8 @@ export interface WidgetPref {
 
 export const GIT_REFRESH = ["activity", "1m", "5m"] as const
 export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
-export const USAGE_REFRESH = ["manual", "open"] as const
+/** OpenCode's own usage route: every five minutes while a window is open (one window for all), or only when its detail opens. */
+export const USAGE_REFRESH = ["auto", "open"] as const
 export const GAUGES = ["bar", "ring"] as const
 export type Gauge = (typeof GAUGES)[number]
 /** How the bar looks. `host` matches the surrounding app (its sans-serif type and sentence-case labels). */
@@ -73,9 +74,7 @@ export interface Prefs {
   readonly acpRefresh: AcpRefresh
   /** How a share is drawn in the bar: a slim bar or a small ring. */
   readonly gauge: Gauge
-  /** Watch every provider's allowance all the time: whatever session is routed, or none, and across restarts. */
-  readonly globalUsage: boolean
-  /** Whether opening OpenCode's allowance detail asks OpenCode to read its meters again (at most every 5 minutes). */
+  /** When OpenCode's own usage route is read: automatically (every 5 minutes, one window for all) or on opening its detail. */
   readonly usageRefresh: UsageRefresh
   readonly typeface: Typeface
   /** Type size, ring size and bar height together. */
@@ -130,9 +129,8 @@ export const DEFAULT_PREFS: Prefs = {
   gitStatus: true,
   gitRefresh: "activity",
   acpRefresh: "30s",
-  usageRefresh: "manual",
+  usageRefresh: "auto",
   gauge: "bar",
-  globalUsage: false,
   typeface: "host",
   size: "medium",
   spacing: "normal",
@@ -171,7 +169,8 @@ export function normaliseWidgets(saved: readonly WidgetPref[] | undefined): Widg
   return out
 }
 
-type Saved = Partial<Prefs> & { labels?: boolean }
+/** Saved values, including fields of earlier versions that are migrated: `labels` (0.1.0-rc.1), `globalUsage` (0.1.x). */
+type Saved = Partial<Prefs> & { labels?: boolean; globalUsage?: boolean }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 const validID = (id: string) => id.length > 0 && id.length <= 80
@@ -203,7 +202,8 @@ export function normalise(saved: Saved | undefined): Prefs {
     contextWarnAt: pick(s.contextWarnAt, CONTEXT_WARN_CHOICES, DEFAULT_PREFS.contextWarnAt),
     staleMinutes: pick(s.staleMinutes, STALE_CHOICES, DEFAULT_PREFS.staleMinutes),
     allowanceDisplay: pick(s.allowanceDisplay, ["used", "left"] as const, "used"),
-    allowanceScope: pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
+    // 0.1.x "global usage monitoring" listed every provider; the server part now keeps every figure, so it is the "all" scope.
+    allowanceScope: s.globalUsage === true ? "all" : pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
     providerHidden: Array.isArray(s.providerHidden) ? [...new Set(s.providerHidden.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))].slice(0, 64) : [],
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
     density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
@@ -211,9 +211,9 @@ export function normalise(saved: Saved | undefined): Prefs {
     gitStatus: s.gitStatus !== false,
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
+    // 0.1.x "manual" (its default) becomes automatic: reading OpenCode's own usage route costs nothing.
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
     gauge: pick(s.gauge, GAUGES, DEFAULT_PREFS.gauge),
-    globalUsage: s.globalUsage === true,
     typeface: pick(s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
     size: pick(s.size, SIZES, DEFAULT_PREFS.size),
     spacing: pick(s.spacing, SPACINGS, DEFAULT_PREFS.spacing),
@@ -256,7 +256,6 @@ export function resetWidget(widgets: readonly WidgetPref[], id: string): WidgetP
   return [...without.slice(0, at), { ...item }, ...without.slice(at)]
 }
 
-/** Providers the user can still see, given the scope and the switched-off list. */
-/** Which providers' allowances are listed: global monitoring lists every provider with telemetry. */
-export const scopeOf = (prefs: Prefs): Prefs["allowanceScope"] => (prefs.globalUsage ? "all" : prefs.allowanceScope)
+/** Which providers' allowances are listed. */
+export const scopeOf = (prefs: Prefs): Prefs["allowanceScope"] => prefs.allowanceScope
 export const providerShown = (prefs: Prefs, providerID: string) => !prefs.providerHidden.includes(providerID)

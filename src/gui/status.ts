@@ -1,26 +1,30 @@
 /**
  * The bar's reactive model. Everything is read from data the host has already synced (`ServerRef.data`), the
- * routed composer, this plugin's own server part, and the Antigravity plugin's state. The only requests it makes, all
- * local to the OpenCode server or the app (none reaches a provider, none is a model request):
+ * routed composer, this plugin's own server part (which owns every allowance figure, see src/telemetry/service.ts),
+ * and the Antigravity plugin's state. The only requests it makes, all local to the OpenCode server or the app (none
+ * reaches a provider, none is a model request):
  * - `vcs.sync` and `mcp.server.sync` once per workspace when the host has not read them yet;
  * - `vcs.status`, a local Git read, for the working tree: after session activity, on a branch change, when the user
  *   opens the branch detail, and on the user's chosen timer (none by default);
- * - this plugin's `snapshot` when its server part announces a change;
+ * - this plugin's `state` when its server part announces a change, and `report` with the two readings below;
  * - the Antigravity plugin's `getState` while an Antigravity model is routed, on the user's chosen interval;
- * - OpenCode's usage endpoint only when the user asks, or on opening its detail when the user chose that.
- * Values that every window needs (working tree, Antigravity state) are fetched by one window and shared, see
+ * - OpenCode's usage route every five minutes while OpenCode is signed in (or only on opening its detail).
+ * Values that every window needs (working tree, OpenCode's usage, Antigravity state) are fetched by one window and
+ * shared, see
  * `core/shared.ts`. Every timer, listener and subscription is acquired through the ledger so it is released on dispose.
  */
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { createKeyed, type Context, type MountedSession, type ServerRef } from "@opencode/plugin/gui"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
-import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
+import type { AllowanceWindow, Balance, Throttle } from "../core/allowance"
+import { json } from "../core/json"
 import type { Diagnostics } from "../core/ledger"
 import { ACP_SECONDS, GIT_SECONDS, type Prefs } from "../core/prefs"
 import { lastObserved } from "../core/provenance"
 import { contextUsage, observedModel, running, treeTotals, type SessionLike, type Tokens } from "../core/session-stats"
 import { sharedValue, type Shared } from "../core/shared"
-import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
+import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, legacyState, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
+import { UNATTRIBUTED, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
 import { activityState, compactions, mcpHealth, summariseTree, type TreeSummary } from "../core/workspace"
 import { AntigravityRpc, StatusRpc } from "../rpc"
 
@@ -33,7 +37,15 @@ export interface ProviderView {
   /** OpenCode's own name for it. */
   readonly defaultName: string
   readonly windows: readonly AllowanceWindow[]
+  /** Money or credit left; never shown as a percentage. */
+  readonly balances: readonly Balance[]
   readonly throttle?: Throttle
+  /** OpenCode's label for the account in use, when it has one. */
+  readonly account?: string
+  /** Figures of other accounts the service keeps but does not show as current. */
+  readonly others: number
+  /** The plugin that published these figures, when another plugin did. */
+  readonly contributor?: string
   /** The provider of the routed session's model, or of one of its subagents. */
   readonly active: boolean
   /** Connected or configured in OpenCode, whether or not it has reported anything. */
@@ -53,15 +65,16 @@ const safe = <T>(read: () => T): T | undefined => {
 }
 
 const USAGE_MIN_GAP_MS = 5 * 60_000
+const USAGE_INTERVAL_MS = 5 * 60_000
 const RELOAD_MIN_GAP_MS = 30_000
 
-/** The last readings of the sources that exist only while a session is routed, kept for global monitoring. */
-export interface UsageCache {
-  read(): unknown
-  write(value: unknown): void
+/** The 0.1.x window's own cache of figures (its `usage` store), handed to the service once and then cleared. */
+export interface LegacyCache {
+  read(): readonly unknown[]
+  clear(): void
 }
 
-export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics, cache?: UsageCache) {
+export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics, cache?: LegacyCache) {
   const ledger = diag.ledger("status")
   onCleanup(() => ledger.dispose())
 
@@ -280,25 +293,45 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     () => refreshGit(),
   )
 
-  // ---- Allowances: this plugin's server part
-  const [snapshot, setSnapshot] = createSignal<Snapshot | undefined>()
+  // ---- Telemetry: this plugin's server part owns every figure; the window renders its state
+  const [state, setState] = createSignal<TelemetryState | undefined>()
+  /** A 0.1.x server part answered (it has not been restarted since the update). */
+  const [legacy, setLegacy] = createSignal(false)
   const [snapshotAt, setSnapshotAt] = createSignal<number | undefined>()
   const [link, setLink] = createSignal<Link>("loading")
+  const rpc = () => ctx.client.rpc(StatusRpc)
+  const accept = (value: unknown) => {
+    const parsed = parseState(value)
+    if (!parsed) return false
+    setState(parsed)
+    setLegacy(false)
+    setSnapshotAt(Date.now())
+    setLink("ready")
+    return true
+  }
   let pending: Promise<void> | undefined
   let lastReload = 0
   const reload = (force = true) => {
     if (pending) return pending
     if (!force && Date.now() - lastReload < RELOAD_MIN_GAP_MS) return Promise.resolve()
     lastReload = Date.now()
-    pending = ctx.client
-      .rpc(StatusRpc)
-      .snapshot({})
+    pending = rpc()
+      .state({})
       .then(value => {
-        const parsed = parseSnapshot(value)
-        setSnapshot(parsed)
-        setSnapshotAt(Date.now())
-        setLink(parsed ? "ready" : "unavailable")
+        if (!accept(value)) throw new Error("not a version 2 state")
       })
+      // An older server part has only the 0.1.x snapshot.
+      .catch(() =>
+        rpc()
+          .snapshot({})
+          .then(value => {
+            const old = parseSnapshot(value)
+            setState(old ? legacyState(old) : undefined)
+            setLegacy(old !== undefined)
+            setSnapshotAt(Date.now())
+            setLink(old ? "ready" : "unavailable")
+          }),
+      )
       .catch(() => {
         setLink("unavailable")
       })
@@ -308,7 +341,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     return pending
   }
   void reload()
-  const stopEvents = safe(() => ctx.client.rpc(StatusRpc).events.on("changed", () => void reload(), { signal: ctx.signal }))
+  const stopEvents = safe(() => rpc().events.on("changed", () => void reload(), { signal: ctx.signal }))
   if (stopEvents) onCleanup(ledger.add("subscriptions", stopEvents))
   // The server restarts or the window returns: read again once, at most every 30 seconds.
   createKeyed(
@@ -321,8 +354,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       refreshGit()
     }),
   )
+  /** The server part answers with this version's state, so it is the current one. */
+  const serverCurrent = () => link() === "ready" && !legacy()
+  const canReport = () => link() === "ready" && !legacy()
 
-  // ---- Allowances: OpenCode's own Go meters and Console budgets, as the host synced them
+  // ---- OpenCode's own usage route (Go meters, Console budgets): what the host has synced, or what another window of
+  // this app read. Read automatically every five minutes by one window for all, while OpenCode is signed in.
   const opencodeUsage = createMemo(() => {
     const s = server()
     if (!s) return undefined
@@ -330,8 +367,50 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   })
   const [usageSeen, setUsageSeen] = createSignal(Date.now())
   const [usageSynced, setUsageSynced] = createSignal<number | undefined>()
+  const [sharedUsage, setSharedUsage] = createSignal<{ value: UsageLimits | null; at: number } | undefined>()
   createKeyed(opencodeUsage, () => setUsageSeen(Date.now()))
+  /** The newest reading, whichever window made it. */
+  const usageReading = createMemo<{ value: UsageLimits | null; at: number } | undefined>(() => {
+    const own = opencodeUsage()
+    const other = sharedUsage()
+    if (other && (own === undefined || other.at > usageSeen())) return other
+    return own === undefined ? undefined : { value: own, at: usageSeen() }
+  })
+  const opencodeSignedIn = createMemo(() => {
+    const s = server()
+    if (!s) return false
+    return (safe(() => s.data.location.integration.list(ref() as never)) ?? []).some(i => (i.id as string) === OPENCODE_PROVIDER && i.connections.length > 0)
+  })
+  let usageShared: Shared | undefined
+  createKeyed(
+    () => {
+      const s = server()
+      return s && prefs().usageRefresh === "auto" && opencodeSignedIn() ? s : undefined
+    },
+    s => {
+      const shared = sharedValue<UsageLimits | null>({
+        key: `usage:${s.id}`,
+        freshMs: 60_000,
+        intervalMs: USAGE_INTERVAL_MS,
+        fetch: async () => {
+          await s.data.location.usage.sync(ref() as never)
+          return (safe(() => s.data.location.usage.limits(ref() as never)) ?? null) as UsageLimits | null
+        },
+        onValue: (value, at) => {
+          setSharedUsage({ value, at })
+          setUsageSynced(at)
+        },
+      })
+      usageShared = shared
+      const release = ledger.add("channels", shared.dispose)
+      onCleanup(() => {
+        release()
+        if (usageShared === shared) usageShared = undefined
+      })
+    },
+  )
   const refreshOpencode = async () => {
+    if (usageShared) return usageShared.refresh()
     const s = server()
     if (!s) return
     const ok = await s.data.location.usage
@@ -349,8 +428,33 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     if (at !== undefined && Date.now() - at < USAGE_MIN_GAP_MS) return
     void refreshOpencode()
   }
+  // Each new reading goes to the service, which keeps it per Console workspace, across restarts.
+  let usageReported = 0
+  createEffect(() => {
+    const reading = usageReading()
+    if (!reading || !canReport() || reading.at <= usageReported) return
+    usageReported = reading.at
+    void rpc()
+      .report({ kind: "opencode-usage", observedAt: reading.at, limits: reading.value === null ? null : json(reading.value) })
+      .catch(() => undefined)
+  })
 
-  // ---- Allowances: the Antigravity plugin's cooldown while one of its models is routed, shared between windows
+  // The 0.1.x cache: the service keeps only OpenCode and Antigravity figures from it, as of no known account.
+  let cacheImported = false
+  createEffect(() => {
+    if (cacheImported || !cache || !canReport()) return
+    cacheImported = true
+    const providers = safe(() => cache.read()) ?? []
+    if (!Array.isArray(providers) || providers.length === 0) return
+    void rpc()
+      .report({ kind: "legacy", providers: providers.slice(0, 8).map(p => json(p)) })
+      .then(result => {
+        if ((result as { accepted?: boolean }).accepted) cache.clear()
+      })
+      .catch(() => undefined)
+  })
+
+  // ---- The Antigravity plugin's cooldown while one of its models is routed, shared between windows
   const [acp, setAcp] = createSignal<AcpState | undefined>()
   const [acpAt, setAcpAt] = createSignal<number | undefined>()
   createKeyed(
@@ -380,52 +484,50 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     },
     { equals: (a, b) => a.sessionID === b.sessionID && a.seconds === b.seconds },
   )
-
-  // ---- Global monitoring: the sources that exist only with a routed session keep their last reading. The reading keeps
-  // its own observation time, so it ages and turns stale like any other figure.
-  const liveGo = createMemo(() => fromUsageLimits(opencodeUsage(), usageSeen()))
+  let acpReported = 0
+  createEffect(() => {
+    const at = acpAt()
+    const value = acp()
+    if (at === undefined || !value || !canReport() || at <= acpReported) return
+    acpReported = at
+    void rpc()
+      .report({ kind: "acp-cooldown", observedAt: at, state: json({ cooldownUntil: value.cooldownUntil ?? null, lastError: value.lastError ?? null }) })
+      .catch(() => undefined)
+  })
+  // Shown at once and when the server part is old or not answering; the service's copy has the same ids and times.
+  const liveGo = createMemo(() => {
+    const reading = usageReading()
+    return reading ? fromUsageLimits(reading.value, reading.at) : []
+  })
   const liveCooldown = createMemo(() => {
     const at = acpAt()
     return acp() && at !== undefined ? fromAcpState(acp(), at) : []
   })
-  const remembered = createMemo(() => parseSnapshot({ version: 1, revision: 0, capture: true, providers: cache?.read() })?.providers ?? [])
-  createEffect(() => {
-    if (!cache || !prefs().globalUsage) return
-    const go = liveGo()
-    const cooldown = liveCooldown()
-    if (go.length === 0 && cooldown.length === 0) return
-    const keep = remembered().filter(p => (p.providerID === OPENCODE_PROVIDER && go.length === 0) || (p.providerID === ANTIGRAVITY_PROVIDER && cooldown.length === 0))
-    const now = Date.now()
-    cache.write([
-      ...keep,
-      ...(go.length ? [{ providerID: OPENCODE_PROVIDER, windows: go, updatedAt: now }] : []),
-      ...(cooldown.length ? [{ providerID: ANTIGRAVITY_PROVIDER, windows: cooldown, updatedAt: now }] : []),
-    ])
-  })
+
+  // ---- Sources: their health and switches live in the server part
+  const sources = () => state()?.sources ?? []
+  const sourceSettings = (): SourceSettings | undefined => (legacy() ? undefined : state()?.settings)
+  const setSources = async (patch: { endpoints?: boolean; tools?: boolean; codexPath?: string }) => {
+    const value = await rpc()
+      .setSources(patch)
+      .catch(() => undefined)
+    if (!accept(value)) await reload()
+  }
+  const refreshSources = async () => {
+    const value = await rpc()
+      .refresh({})
+      .catch(() => undefined)
+    if (!accept(value)) await reload()
+  }
+  /** Asks every source for fresh figures (each at most once a minute) and OpenCode for its meters. */
+  const refresh = async () => {
+    await Promise.all([refreshOpencode(), refreshSources()])
+  }
 
   // ---- Providers in play: the routed session's model and every subagent's, so a subagent on another provider shows
   // its allowance too. Read from the session records the host already holds.
-  /** What the server part has seen of a provider's responses; undefined when it predates this reporting. */
-  const seenOf = (providerID: string) => snapshot()?.seen?.find(s => family(s.providerID) === family(providerID))
-  const activeReads = () => snapshot()?.active?.enabled === true
-  const activeResults = () => snapshot()?.active?.results ?? []
-  const setActiveReads = async (enabled: boolean) => {
-    await ctx.client.rpc(StatusRpc).setActive({ enabled }).catch(() => undefined)
-    await reload()
-  }
-  /** Where the user says the Codex CLI is (empty: found by itself), and whether the server part can find it. */
-  const codexPath = () => snapshot()?.active?.codexPath ?? ""
-  const codexFound = () => snapshot()?.active?.codexFound === true
-  const setCodexPath = async (value: string) => {
-    await ctx.client.rpc(StatusRpc).setActive({ codexPath: value }).catch(() => undefined)
-    await reload()
-  }
-  const refreshActive = async () => {
-    await ctx.client.rpc(StatusRpc).refreshActive({}).catch(() => undefined)
-    await reload()
-  }
-  /** The server part answers and reports what it observes, so it is the current one. */
-  const serverCurrent = () => link() === "ready" && snapshot()?.seen !== undefined
+  /** What the server part has seen of a provider's responses. */
+  const seenOf = (providerID: string) => state()?.seen.find(s => family(s.providerID) === family(providerID))
 
   const providersInPlay = createMemo(() => {
     const ids = new Set<string>()
@@ -456,45 +558,64 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   })
 
   const providers = createMemo<ProviderView[]>(() => {
-    const byID = new Map<string, { windows: AllowanceWindow[]; throttle?: Throttle }>()
-    const put = (id: string, windows: readonly AllowanceWindow[], throttle?: Throttle) => {
-      const entry = byID.get(id) ?? { windows: [] }
-      // A window read two ways (a response and a direct read, or OpenCode's own data) keeps its newest observation.
-      for (const w of windows) {
-        const at = entry.windows.findIndex(known => known.id === w.id)
-        if (at < 0) entry.windows.push(w)
-        else if (w.observedAt >= entry.windows[at]!.observedAt) entry.windows[at] = w
-      }
-      if (throttle && (!entry.throttle || throttle.at > entry.throttle.at)) entry.throttle = throttle
-      byID.set(id, entry)
+    interface Merged {
+      windows: AllowanceWindow[]
+      balances: Balance[]
+      throttle?: Throttle
+      label?: string
+      others: number
+      contributor?: string
     }
-    for (const p of snapshot()?.providers ?? []) put(p.providerID, p.windows, p.throttle)
-    const global = prefs().globalUsage
-    const kept = (id: string) => (global ? remembered().find(p => p.providerID === id)?.windows ?? [] : [])
-    const go = liveGo()
-    const goWindows = go.length ? go : kept(OPENCODE_PROVIDER)
-    if (goWindows.length) put(OPENCODE_PROVIDER, goWindows)
-    const cooldown = liveCooldown()
-    const cooldownWindows = cooldown.length ? cooldown : kept(ANTIGRAVITY_PROVIDER)
-    if (cooldownWindows.length) put(ANTIGRAVITY_PROVIDER, cooldownWindows)
+    const byID = new Map<string, Merged>()
+    const entry = (id: string): Merged => {
+      let e = byID.get(id)
+      if (!e) byID.set(id, (e = { windows: [], balances: [], others: 0 }))
+      return e
+    }
+    const newest = <T extends { id: string; observedAt: number }>(list: T[], items: readonly T[]) => {
+      for (const item of items) {
+        const at = list.findIndex(known => known.id === item.id)
+        if (at < 0) list.push(item)
+        else if (item.observedAt >= list[at]!.observedAt) list[at] = item
+      }
+    }
+    // Only the account OpenCode uses now; other accounts' figures are kept by the service, with their age, not shown.
+    for (const p of state()?.providers ?? []) {
+      const e = entry(p.providerID)
+      if (!p.current) {
+        e.others++
+        continue
+      }
+      newest(e.windows, p.windows)
+      newest(e.balances, p.balances)
+      if (p.throttle && (!e.throttle || p.throttle.at > e.throttle.at)) e.throttle = p.throttle
+      if (p.account.label && p.account.key !== UNATTRIBUTED) e.label = p.account.label
+      if (p.contributor) e.contributor = p.contributor
+    }
+    if (liveGo().length) newest(entry(OPENCODE_PROVIDER).windows, liveGo())
+    if (liveCooldown().length) newest(entry(ANTIGRAVITY_PROVIDER).windows, liveCooldown())
     const inPlay = providersInPlay()
     const installed = installedProviders()
     // A provider is listed even without telemetry, so the bar can say it is unknown instead of leaving it out.
     for (const id of [...inPlay, ...installed.map(p => p.id)]) {
       if (byID.has(id)) continue
-      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [] })
+      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [], balances: [], others: 0 })
     }
     const isInstalled = (providerID: string) => installed.some(p => family(p.id) === family(providerID))
     const custom = prefs().providerNames
-    return [...byID].map(([providerID, entry]) => ({
+    return [...byID].map(([providerID, e]) => ({
       providerID,
       name: custom[providerID] ?? installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
       defaultName: installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
-      windows: entry.windows,
-      throttle: entry.throttle,
+      windows: e.windows,
+      balances: e.balances,
+      throttle: e.throttle,
+      account: e.label,
+      others: e.others,
+      contributor: e.contributor,
       active: inPlay.some(id => family(id) === family(providerID)),
       installed: isInstalled(providerID),
-      observedAt: lastObserved(entry.windows),
+      observedAt: lastObserved([...e.windows, ...e.balances]),
     }))
   })
 
@@ -520,21 +641,17 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     providers,
     seenOf,
     serverCurrent,
-    activeReads,
-    activeResults,
-    setActiveReads,
-    codexPath,
-    codexFound,
-    setCodexPath,
-    refreshActive,
+    sources,
+    sourceSettings,
+    setSources,
+    refresh,
     link,
-    capture: () => snapshot()?.capture ?? true,
+    capture: () => state()?.capture ?? true,
     snapshotAt,
     usageSynced,
     reload,
     refreshOpencode,
     refreshOpencodeOnOpen,
-    hasOpencodeUsage: () => opencodeUsage() !== undefined && opencodeUsage() !== null,
   }
 }
 

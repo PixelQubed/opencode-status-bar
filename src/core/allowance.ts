@@ -13,9 +13,23 @@ export type WindowKind = "five-hour" | "daily" | "weekly" | "monthly" | "rolling
 export type SourceKind =
   | "response-headers" // headers of a model response OpenCode received
   | "socket-frame" // a frame of a model WebSocket OpenCode received
+  | "session-event" // an event OpenCode recorded for a session (Claude Agent's rate-limit metadata, a retry)
   | "opencode-usage" // OpenCode's own usage endpoint (Go allowance and Console budgets)
   | "acp-cooldown" // the Antigravity ACP plugin's quota cooldown
-  | "provider-usage" // the provider's own usage endpoint, read directly when the user turned active reads on
+  | "provider-endpoint" // a provider's documented usage or balance endpoint, read with the key OpenCode holds
+  | "local-tool" // a provider's own command-line tool, with its own sign-in (opt-in)
+  | "contributed" // another plugin published it through the telemetry contract
+  | "provider-usage" // 0.1.x: a direct usage read; kept so stored figures still load
+
+/**
+ * How a figure was arrived at. Never blended: a window has one basis.
+ * - observed: read from traffic or state OpenCode already had (headers, frames, session events, a plugin's state);
+ * - reported: a usage or balance figure a provider or OpenCode's server published for the account;
+ * - calculated: derived exactly from reported figures by a documented rule (never from token counts);
+ * - configured: a limit someone set, with the reported spend against it;
+ * - estimated: a contributor's projection, labelled as such; Status Bar itself never estimates.
+ */
+export type Basis = "observed" | "reported" | "calculated" | "configured" | "estimated"
 
 export interface AllowanceWindow {
   /** Stable within a provider, e.g. `anthropic-unified:5h`. */
@@ -43,6 +57,25 @@ export interface AllowanceWindow {
   readonly fields: readonly string[]
   /** The model whose response carried the observation. */
   readonly model?: string
+  /** How the figure was arrived at; absent in figures stored before 0.2.0, where the source implies it. */
+  readonly basis?: Basis
+  /** Set when the reset time was calculated from a documented rule rather than reported. */
+  readonly resetBasis?: "calculated"
+}
+
+/** Money or credit left on an account: never a percentage, and never confused with an allowance window. */
+export interface Balance {
+  /** Stable within a provider, e.g. `deepseek:USD`. */
+  readonly id: string
+  readonly amount: number
+  /** ISO 4217 code, or `credits` for a provider's own unit. */
+  readonly currency: string
+  /** The provider said the balance does not cover further use. */
+  readonly exhausted?: boolean
+  readonly observedAt: number
+  readonly source: SourceKind
+  readonly basis: Basis
+  readonly fields: readonly string[]
 }
 
 /** A provider's own throttling notice (HTTP 429 or a retry delay), kept apart from allowance windows. */
@@ -116,6 +149,17 @@ export function classify(window: AllowanceWindow | undefined, options: ClassifyO
   if (window.usedPercent === undefined && window.status === undefined) return "unknown"
   if (window.status === "allowed_warning") return "warning"
   if (window.usedPercent !== undefined && window.usedPercent >= options.warnAt) return "warning"
+  return "ok"
+}
+
+/**
+ * A balance has no percentage and no threshold: it is exhausted when the provider says so (or it is at or below
+ * zero), stale when old, and otherwise simply shown.
+ */
+export function classifyBalance(balance: Balance | undefined, options: ClassifyOptions): AllowanceState {
+  if (!balance) return "unknown"
+  if (options.now - balance.observedAt > options.staleAfterMs) return "stale"
+  if (balance.exhausted || balance.amount <= 0) return "exhausted"
   return "ok"
 }
 

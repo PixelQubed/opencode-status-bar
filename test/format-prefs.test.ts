@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { age, compact, countdown, middle, pct, usd } from "../src/core/format"
+import { age, compact, countdown, middle, money, pct, usd } from "../src/core/format"
 import { DEFAULT_PREFS, WIDGETS, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
 import { i18n } from "../src/i18n"
 
@@ -25,6 +25,15 @@ describe("format", () => {
   test("middle truncation keeps both ends", () => {
     expect(middle("feat/material-picker", 12)).toBe("feat/m…icker")
     expect(middle("main", 12)).toBe("main")
+  })
+})
+
+describe("money", () => {
+  test("in its own currency, never as a percentage; an unknown code follows the number", () => {
+    expect(money(95.5, "USD")).toBe("$95.50")
+    expect(money(110, "CNY")).toContain("110.00")
+    expect(money(0.004, "USD")).toBe("$0.004")
+    expect(money(3, "credits")).toBe("3.00 credits")
   })
 })
 
@@ -93,15 +102,17 @@ test("every widget and window kind has copy", () => {
   for (const source of ["response-headers", "socket-frame", "opencode-usage", "acp-cooldown"]) expect(en[`allowance.source.${source}`]).toBeDefined()
 })
 
-describe("gauge and global monitoring", () => {
-  test("defaults are a bar and per-session scope; bad values are repaired", () => {
-    expect(normalise(undefined)).toMatchObject({ gauge: "bar", globalUsage: false })
-    expect(normalise({ gauge: "ring", globalUsage: true })).toMatchObject({ gauge: "ring", globalUsage: true })
-    expect(normalise({ gauge: "donut" as never, globalUsage: "yes" as never })).toMatchObject({ gauge: "bar", globalUsage: false })
+describe("gauge and 0.1.x migration", () => {
+  test("defaults are a bar and automatic OpenCode meters; bad values are repaired", () => {
+    expect(normalise(undefined)).toMatchObject({ gauge: "bar", usageRefresh: "auto" })
+    expect(normalise({ gauge: "donut" as never })).toMatchObject({ gauge: "bar" })
   })
-  test("global monitoring lists every provider whatever the scope setting", () => {
+  test("global monitoring becomes the all-providers scope, and manual meters become automatic", () => {
+    expect(normalise({ allowanceScope: "active", globalUsage: true } as never).allowanceScope).toBe("all")
+    expect(normalise({ allowanceScope: "active" }).allowanceScope).toBe("active")
+    expect(normalise({ usageRefresh: "manual" as never }).usageRefresh).toBe("auto")
+    expect("globalUsage" in normalise({ globalUsage: true } as never)).toBe(false)
     expect(scopeOf({ ...DEFAULT_PREFS, allowanceScope: "active" })).toBe("active")
-    expect(scopeOf({ ...DEFAULT_PREFS, allowanceScope: "active", globalUsage: true })).toBe("all")
   })
 })
 

@@ -3,6 +3,7 @@
  * server part's snapshot as the window receives it. All pure.
  */
 import { epochMs, percent, usedFrom, type AllowanceWindow, type ProviderAllowance, type Seen, type Snapshot, type WindowKind } from "./allowance"
+import { DEFAULT_ACCOUNT, parseSeen, parseThrottle, parseWindow, type TelemetryState } from "./telemetry"
 
 /** The provider id under which OpenCode's own Go allowance and Console budgets are listed. */
 export const OPENCODE_PROVIDER = "opencode"
@@ -17,6 +18,8 @@ interface Meter {
 
 /** The shape of OpenCode's `UsageLimitsInfo` this adapter reads (2.4.5). */
 export interface UsageLimits {
+  /** The Console workspace the figures belong to: the account of this source. */
+  readonly workspace?: { readonly id: string; readonly name?: string }
   readonly go?: { readonly rolling?: Meter; readonly weekly?: Meter; readonly monthly?: Meter }
   readonly budgets?: readonly {
     readonly id: string
@@ -45,6 +48,7 @@ export function fromUsageLimits(info: UsageLimits | null | undefined, observedAt
       resetsAt: epochMs(meter.resetsAt),
       observedAt,
       source: "opencode-usage",
+      basis: "reported",
       fields: [`go.${name}.percent`, `go.${name}.limited`, `go.${name}.resetsAt`],
     })
   }
@@ -62,6 +66,7 @@ export function fromUsageLimits(info: UsageLimits | null | undefined, observedAt
       resetsAt: epochMs(budget.resetsAt),
       observedAt,
       source: "opencode-usage",
+      basis: "configured",
       fields: [`budgets[${budget.id}].limit`, `budgets[${budget.id}].spent`, `budgets[${budget.id}].resetsAt`],
     })
   }
@@ -91,6 +96,7 @@ export function fromAcpState(state: AcpState | undefined, now: number): Allowanc
       status: typeof state?.lastError === "string" ? state.lastError.slice(0, 180) : undefined,
       observedAt: now,
       source: "acp-cooldown",
+      basis: "observed",
       fields: ["cooldownUntil", "lastError"],
     },
   ]
@@ -98,49 +104,20 @@ export function fromAcpState(state: AcpState | undefined, now: number): Allowanc
 
 const isObj = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
-function window(value: unknown): AllowanceWindow | undefined {
-  if (!isObj(value)) return undefined
-  if (typeof value.id !== "string" || typeof value.kind !== "string" || typeof value.observedAt !== "number" || typeof value.source !== "string") return undefined
-  const optNum = (key: string) => (typeof value[key] === "number" && Number.isFinite(value[key]) ? (value[key] as number) : undefined)
-  return {
-    id: value.id,
-    kind: value.kind as WindowKind,
-    scope: typeof value.scope === "string" ? value.scope : undefined,
-    windowSeconds: optNum("windowSeconds"),
-    usedPercent: percent(optNum("usedPercent")),
-    remaining: optNum("remaining"),
-    limit: optNum("limit"),
-    unit: typeof value.unit === "string" ? (value.unit as AllowanceWindow["unit"]) : undefined,
-    resetsAt: optNum("resetsAt"),
-    limited: value.limited === true ? true : undefined,
-    status: typeof value.status === "string" ? value.status : undefined,
-    observedAt: value.observedAt,
-    source: value.source as AllowanceWindow["source"],
-    fields: Array.isArray(value.fields) ? value.fields.filter((f): f is string => typeof f === "string") : [],
-    model: typeof value.model === "string" ? value.model : undefined,
-  }
-}
-
-/** The server part's snapshot, keeping only well-formed providers and windows. */
+/** A 0.1.x server part's snapshot (version 1), keeping only well-formed providers and windows. */
 export function parseSnapshot(value: unknown): Snapshot | undefined {
   if (!isObj(value) || value.version !== 1 || !Array.isArray(value.providers)) return undefined
   const providers: ProviderAllowance[] = []
   for (const p of value.providers) {
     if (!isObj(p) || typeof p.providerID !== "string" || !Array.isArray(p.windows)) continue
-    const throttle = isObj(p.throttle) && typeof p.throttle.at === "number" ? (p.throttle as unknown as ProviderAllowance["throttle"]) : undefined
     providers.push({
       providerID: p.providerID,
-      windows: p.windows.map(window).filter((w): w is AllowanceWindow => w !== undefined),
-      throttle,
+      windows: p.windows.map(parseWindow).filter((w): w is AllowanceWindow => w !== undefined),
+      throttle: parseThrottle(p.throttle),
       updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0,
     })
   }
-  const seen: Seen[] = []
-  for (const s of Array.isArray(value.seen) ? value.seen : []) {
-    if (!isObj(s) || typeof s.providerID !== "string") continue
-    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0)
-    seen.push({ providerID: s.providerID, responses: n(s.responses), frames: n(s.frames), matched: n(s.matched), lastAt: n(s.lastAt), hints: Array.isArray(s.hints) ? s.hints.filter((h): h is string => typeof h === "string").slice(0, 20) : [] })
-  }
+  const seen: Seen[] = parseSeen(value.seen)
   const activeRaw = isObj(value.active) ? value.active : undefined
   const active = activeRaw
     ? {
@@ -160,6 +137,19 @@ export function parseSnapshot(value: unknown): Snapshot | undefined {
       }
     : undefined
   return { version: 1, revision: typeof value.revision === "number" ? value.revision : 0, capture: value.capture !== false, providers, seen: Array.isArray(value.seen) ? seen : undefined, active }
+}
+
+/** A 0.1.x snapshot as a version 2 state: every figure current, no accounts, no source health. */
+export function legacyState(snapshot: Snapshot): TelemetryState {
+  return {
+    version: 2,
+    revision: snapshot.revision,
+    capture: snapshot.capture,
+    providers: snapshot.providers.map(p => ({ providerID: p.providerID, account: { key: DEFAULT_ACCOUNT }, current: true, windows: p.windows, balances: [], throttle: p.throttle, updatedAt: p.updatedAt })),
+    sources: [],
+    seen: snapshot.seen ?? [],
+    settings: { endpoints: false, tools: snapshot.active?.enabled === true, codexPath: snapshot.active?.codexPath ?? "", codexFound: snapshot.active?.codexFound === true },
+  }
 }
 
 /** The family of a provider id, for grouping OpenAI and Anthropic variants such as `openai-oauth`. */

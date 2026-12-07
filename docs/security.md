@@ -10,11 +10,13 @@ maintainer will reply there.
 | Capability | Used for | Limits |
 | --- | --- | --- |
 | `http.response` and `experimental.ws.receive` hooks | Reading rate-limit headers and frames | Headers only; frames up to 64 KiB that mention rate limits; bodies are never read or kept |
-| `ctx.integration.connection` (opt-in reads only) | The credential for OpenCode Go or the ChatGPT plan | Sent only to its own allowlisted HTTPS endpoint; never stored, logged, sent over RPC or shown; error text is scrubbed of it |
-| Child processes (opt-in reads only) | `claude -p /usage`, `agy usage --json`, `codex app-server` | No shell; fixed arguments; temporary working directory; 10 s timeout; 256 KB cap; absolute paths only for a typed Codex location |
-| `ctx.storage` | Preferences and the allowance windows seen | Local, the host's own store |
+| `ctx.integration.connection` | The API key OpenCode holds for OpenCode Go, OpenRouter, DeepSeek, Moonshot or Vercel AI Gateway | Only for a key connection of an enabled provider that uses its default address; sent only to that provider's fixed HTTPS usage address, redirects refused; never stored, logged, sent over RPC or shown; error text is scrubbed of it and of bearer-like strings |
+| `retry` hook and `session.step.ended`, `credential.*`, `integration.updated`, `provider.updated` events | Throttles, Claude agent rate-limit events, account switches | Read-only; the retry decision is never changed; error text is not kept |
+| Child processes (local tools, opt-in) | `codex app-server`, `agy usage --json` | No shell; fixed arguments; temporary working directory; 10 s timeout; 256 KB cap; absolute paths only for a typed Codex location |
+| `ctx.storage` | Preferences, source settings and the figures seen | Local, the host's own store; figures only, never a credential or a provider's raw answer |
 
-The plugin makes no request in its default configuration, and no model request in any configuration.
+The plugin makes no model request in any configuration. By default its only outbound requests are the provider usage
+reads in [telemetry.md](telemetry.md), and only for providers OpenCode already holds an API key for.
 
 ## Dependency audit, 2026-12-06 (`0.1.0-rc.2`, lockfile `package-lock.json`)
 

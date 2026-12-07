@@ -50,6 +50,7 @@ import {
   type WidgetPref,
 } from "../core/prefs"
 import type { Status } from "./status"
+import type { SourceHealth } from "../core/telemetry"
 
 export const PAGE = "status-bar"
 
@@ -115,7 +116,16 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
     const value = codexDraft()
     if (value === undefined) return
     setCodexDraft(undefined)
-    void props.status.setCodexPath(value)
+    void props.status.setSources({ codexPath: value })
+  }
+  /** Why a source is in its state, what it last said (already scrubbed by the server part) and when it was read. */
+  const sourceLine = (source: SourceHealth) => {
+    const parts = [t(`source.reason.${source.reason}`)]
+    if (source.detail) parts.push(source.detail)
+    const now = props.status.now()
+    if (source.okAt !== undefined) parts.push(t("settings.sources.read", { age: age(now - source.okAt) }))
+    if (source.nextAt !== undefined && source.nextAt > now && source.state !== "off") parts.push(t("settings.sources.next", { age: age(source.nextAt - now) }))
+    return parts.join(" · ")
   }
   // What the user is typing in a name field, kept as typed (a trailing space is lost once the name is cleaned).
   const [draft, setDraft] = createSignal<Record<string, string>>({})
@@ -278,14 +288,10 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
       </ctx.ui.SettingsSection>
 
       <ctx.ui.SettingsSection title={t("settings.section.providers")} footer={<span>{captureNote()}</span>}>
-        <ctx.ui.SettingsRow id="global" title={t("settings.global")} description={t("settings.global.description")}>
-          <ctx.ui.Switch checked={p().globalUsage} label={t("settings.global")} hideLabel onChange={globalUsage => save({ globalUsage })} />
-        </ctx.ui.SettingsRow>
         <ctx.ui.SettingsRow id="scope" title={t("settings.scope")} description={t("settings.scope.description")}>
           <ctx.ui.Select<Prefs["allowanceScope"]>
             label={t("settings.scope")}
             value={scopeOf(p())}
-            disabled={p().globalUsage}
             options={[
               { value: "active", label: t("settings.scope.active") },
               { value: "all", label: t("settings.scope.all") },
@@ -391,44 +397,6 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={acpRefresh => save({ acpRefresh })}
           />
         </ctx.ui.SettingsRow>
-        <ctx.ui.SettingsRow id="active-reads" title={t("settings.active")} description={t("settings.active.description")}>
-          <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
-            <Show when={props.status.activeReads()}>
-              <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void props.status.refreshActive()}>
-                {t("settings.active.now")}
-              </ctx.ui.Button>
-            </Show>
-            <ctx.ui.Switch checked={props.status.activeReads()} label={t("settings.active")} hideLabel onChange={on => void props.status.setActiveReads(on)} />
-          </div>
-        </ctx.ui.SettingsRow>
-        <Show when={props.status.activeReads()}>
-          <ctx.ui.SettingsRow
-            id="codex-path"
-            title={t("settings.codex")}
-            description={`${t("settings.codex.description")} ${props.status.codexFound() ? t("settings.codex.found") : t("settings.codex.missing")}`}
-          >
-            <div class="osb-order osb-codex-controls">
-              <ctx.ui.TextInput
-                label={t("settings.codex")}
-                placeholder={t("settings.codex.placeholder")}
-                value={codexDraft() ?? props.status.codexPath()}
-                invalid={codexDraft() !== undefined && cleanCodexPath(codexDraft()) !== "" && !isAbsolutePath(cleanCodexPath(codexDraft()))}
-                onInput={value => setCodexDraft(value.slice(0, MAX_CODEX_PATH))}
-                onSubmit={() => applyCodex()}
-              />
-              <ctx.ui.Button size="small" variant="ghost" disabled={codexDraft() === undefined} onClick={() => applyCodex()}>
-                {t("settings.codex.apply")}
-              </ctx.ui.Button>
-            </div>
-          </ctx.ui.SettingsRow>
-          <For each={props.status.activeResults()}>
-            {r => (
-              <ctx.ui.SettingsRow id={`active-${r.id}`} title={r.name} description={`${t(`settings.active.state.${r.state}`)}${r.message ? ` · ${r.message}` : ""} · ${age(Date.now() - r.at)}`}>
-                <span />
-              </ctx.ui.SettingsRow>
-            )}
-          </For>
-        </Show>
         <ctx.ui.SettingsRow id="usage-refresh" title={t("settings.usageRefresh")} description={t("settings.usageRefresh.description")}>
           <ctx.ui.Select<UsageRefresh>
             label={t("settings.usageRefresh")}
@@ -437,6 +405,61 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             onChange={usageRefresh => save({ usageRefresh })}
           />
         </ctx.ui.SettingsRow>
+      </ctx.ui.SettingsSection>
+
+      <ctx.ui.SettingsSection title={t("settings.section.sources")} footer={<span>{t("settings.sources.footer")}</span>}>
+        <Show
+          when={props.status.sourceSettings()}
+          fallback={
+            <ctx.ui.SettingsRow id="sources" title={t("settings.sources")} description={t("settings.sources.restart")}>
+              <span />
+            </ctx.ui.SettingsRow>
+          }
+        >
+          {settings => (
+            <>
+              <ctx.ui.SettingsRow id="sources" title={t("settings.sources")} description={t("settings.sources.description")}>
+                <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
+                  <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void props.status.refresh()}>
+                    {t("settings.sources.now")}
+                  </ctx.ui.Button>
+                  <ctx.ui.Switch checked={settings().endpoints} label={t("settings.sources")} hideLabel onChange={endpoints => void props.status.setSources({ endpoints })} />
+                </div>
+              </ctx.ui.SettingsRow>
+              <ctx.ui.SettingsRow id="tools" title={t("settings.tools")} description={t("settings.tools.description")}>
+                <ctx.ui.Switch checked={settings().tools} label={t("settings.tools")} hideLabel onChange={tools => void props.status.setSources({ tools })} />
+              </ctx.ui.SettingsRow>
+              <Show when={settings().tools}>
+                <ctx.ui.SettingsRow
+                  id="codex-path"
+                  title={t("settings.codex")}
+                  description={`${t("settings.codex.description")} ${settings().codexFound ? t("settings.codex.found") : t("settings.codex.missing")}`}
+                >
+                  <div class="osb-order osb-codex-controls">
+                    <ctx.ui.TextInput
+                      label={t("settings.codex")}
+                      placeholder={t("settings.codex.placeholder")}
+                      value={codexDraft() ?? settings().codexPath}
+                      invalid={codexDraft() !== undefined && cleanCodexPath(codexDraft()) !== "" && !isAbsolutePath(cleanCodexPath(codexDraft()))}
+                      onInput={value => setCodexDraft(value.slice(0, MAX_CODEX_PATH))}
+                      onSubmit={() => applyCodex()}
+                    />
+                    <ctx.ui.Button size="small" variant="ghost" disabled={codexDraft() === undefined} onClick={() => applyCodex()}>
+                      {t("settings.codex.apply")}
+                    </ctx.ui.Button>
+                  </div>
+                </ctx.ui.SettingsRow>
+              </Show>
+              <For each={props.status.sources()}>
+                {source => (
+                  <ctx.ui.SettingsRow id={`source-${source.id}`} title={t(`source.name.${source.id}`)} description={sourceLine(source)}>
+                    <span class={`osb-source-state osb-source-${source.state}`}>{t(`source.state.${source.state}`)}</span>
+                  </ctx.ui.SettingsRow>
+                )}
+              </For>
+            </>
+          )}
+        </Show>
       </ctx.ui.SettingsSection>
 
       <ctx.ui.SettingsSection title={t("settings.section.diagnostics")} footer={<span>{t("settings.diagnostics.footer")}</span>}>

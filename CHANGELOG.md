@@ -9,6 +9,36 @@
 - Decision record docs/decisions/0001-unified-telemetry.md: one telemetry service in the server part with a normalised,
   account-aware model, four source tiers, and a read-only and contribution interface for other plugins.
 
+### One telemetry service
+- Every allowance, balance and throttle now comes from one service in the server part, replacing five separate merge
+  paths in the window and server. Figures are kept per provider and per account (the OpenCode connection they were
+  read with, the Console workspace, or a local tool's own sign-in); only the current account's figures are shown, the
+  others are kept and come back when you switch. A credential switch re-reads the sources it affects at once.
+- One scheduler paces every source that has to ask: one request at a time, per-source intervals with jitter,
+  exponential backoff to one hour, a provider's `retry-after` always honoured, a pause when no window has asked for
+  15 minutes, and a manual "Read again" at most once a minute. A failing source affects only itself.
+- New by default, with no setting and no extra sign-in: Claude subscription windows from the Claude agent's own
+  session events; throttles from OpenCode's rate-limit retries; and, for providers OpenCode holds an API key for, the
+  provider's own documented usage or balance address: OpenRouter (key limit, with its documented reset), DeepSeek,
+  Moonshot and Vercel AI Gateway (balances) and OpenCode Go. A provider set to another address is skipped, so its key
+  never goes elsewhere.
+- Balances are shown as money in their own currency, never as a percentage. Every figure carries its basis
+  (observed, reported, calculated, configured or estimated); a reset worked out from a documented schedule says so.
+- Settings, Usage sources: provider addresses (on) and local tools (off) switches, and every source's state with the
+  reason when it does not apply (not signed in, another sign-in method, custom address, refused, waiting for a
+  provider's retry time, and so on). OpenCode's own meters are now read automatically every five minutes while
+  signed in, one window for all.
+- Retired: the private `chatgpt.com/backend-api/wham/usage` read with OpenCode's sign-in, and `claude -p /usage`, which
+  could turn into a paid model turn. ChatGPT plan windows still come from response traffic and, with local tools on,
+  the Codex CLI's own `app-server`.
+- Global usage monitoring is no longer a separate setting: the service always keeps figures across restarts, and a
+  saved "on" becomes the "all providers" scope. The window's own figure cache and the 0.1.x server stores are migrated
+  once.
+
+### Fixes
+- The check that a provider uses its own key or address read the wrong field of OpenCode's provider list, so it never
+  applied.
+
 ## 0.1.0-rc.2
 
 ### Release

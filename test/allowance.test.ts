@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { classify, epochMs, headline, kindFromSeconds, usedFrom, type AllowanceWindow } from "../src/core/allowance"
-import { Tracker, RETENTION_MS } from "../src/core/tracker"
+import { classify, classifyBalance, epochMs, headline, kindFromSeconds, usedFrom, type AllowanceWindow } from "../src/core/allowance"
+import { RETENTION_MS, TelemetryStore } from "../src/core/store"
 
 const now = Date.UTC(2026, 11, 5, 12, 0, 0)
 const opts = { now, staleAfterMs: 30 * 60_000, warnAt: 80 }
@@ -45,30 +45,73 @@ test("helpers", () => {
   expect(epochMs(0)).toBeUndefined()
 })
 
-describe("tracker", () => {
+describe("balances", () => {
+  const opts = { now: 1_000_000, staleAfterMs: 60_000, warnAt: 80 }
+  const b = { id: "x", amount: 5, currency: "USD", observedAt: opts.now, source: "provider-endpoint" as const, basis: "reported" as const, fields: [] }
+  test("are exhausted only when the provider says so or at zero, stale when old, never a warning", () => {
+    expect(classifyBalance(undefined, opts)).toBe("unknown")
+    expect(classifyBalance(b, opts)).toBe("ok")
+    expect(classifyBalance({ ...b, amount: 0.01 }, opts)).toBe("ok")
+    expect(classifyBalance({ ...b, amount: 0 }, opts)).toBe("exhausted")
+    expect(classifyBalance({ ...b, exhausted: true }, opts)).toBe("exhausted")
+    expect(classifyBalance({ ...b, observedAt: opts.now - 120_000 }, opts)).toBe("stale")
+  })
+})
+
+describe("store", () => {
+  const me = { key: "credential:a", integrationID: "anthropic" }
   test("an empty reading changes nothing", () => {
-    const t = new Tracker()
-    expect(t.observe("openai", { windows: [] }, now)).toBe(false)
+    const t = new TelemetryStore()
+    expect(t.observe("openai", me, { windows: [] }, now)).toBe(false)
     expect(t.revision).toBe(0)
   })
 
-  test("an observation replaces the window with the same id and keeps others", () => {
-    const t = new Tracker()
+  test("an observation replaces the window with the same id and keeps others; an older one never wins", () => {
+    const t = new TelemetryStore()
     let calls = 0
     t.onChange(() => calls++)
-    t.observe("anthropic", { windows: [w({ id: "5h", usedPercent: 10 }), w({ id: "7d", usedPercent: 20 })] }, now)
-    t.observe("anthropic", { windows: [w({ id: "5h", usedPercent: 15 })] }, now + 1)
-    const p = t.snapshot(true, now + 1).providers[0]!
+    t.observe("anthropic", me, { windows: [w({ id: "5h", usedPercent: 10 }), w({ id: "7d", usedPercent: 20 })] }, now)
+    t.observe("anthropic", me, { windows: [w({ id: "5h", usedPercent: 15, observedAt: now + 1 })] }, now + 1)
+    expect(t.observe("anthropic", me, { windows: [w({ id: "5h", usedPercent: 99, observedAt: now - 5 })] }, now + 2)).toBe(false)
+    const p = t.list(now + 1)[0]!
     expect(p.windows.map(x => [x.id, x.usedPercent])).toEqual([["5h", 15], ["7d", 20]])
     expect(calls).toBe(2)
   })
 
-  test("restores what it saved, ignores malformed data and drops expired windows", () => {
-    const t = new Tracker()
-    t.observe("openai", { windows: [w({ id: "p", usedPercent: 1 })] }, now)
-    const restored = new Tracker([...t.serialize(now), { providerID: 3 }, null, "x"])
-    expect(restored.snapshot(true, now).providers).toHaveLength(1)
-    expect(restored.snapshot(true, now + RETENTION_MS + 1).providers).toHaveLength(0)
-    expect(new Tracker("garbage").snapshot(false, now)).toEqual({ version: 1, revision: 0, capture: false, providers: [] })
+  test("accounts are kept apart", () => {
+    const t = new TelemetryStore()
+    t.observe("anthropic", me, { windows: [w({ id: "5h", usedPercent: 10 })] }, now)
+    t.observe("anthropic", { key: "credential:b", integrationID: "anthropic" }, { windows: [w({ id: "5h", usedPercent: 70 })] }, now)
+    expect(t.list(now).map(e => [e.account.key, e.windows[0]!.usedPercent])).toEqual([["credential:a", 10], ["credential:b", 70]])
+  })
+
+  test("a complete reading replaces its own source's earlier figures only", () => {
+    const t = new TelemetryStore()
+    t.observe("opencode", { key: "workspace:w" }, { windows: [w({ id: "budget:1", source: "opencode-usage" }), w({ id: "budget:2", source: "opencode-usage" }), w({ id: "h", source: "response-headers" })] }, now)
+    t.observe("opencode", { key: "workspace:w" }, { windows: [w({ id: "budget:1", source: "opencode-usage" })] }, now, { replace: "opencode-usage" })
+    expect(t.list(now)[0]!.windows.map(x => x.id).sort()).toEqual(["budget:1", "h"])
+  })
+
+  test("restores what it saved, ignores malformed data and drops expired figures", () => {
+    const t = new TelemetryStore()
+    t.observe("openai", me, { windows: [w({ id: "p", usedPercent: 1 })], balances: [{ id: "usd", amount: 3, currency: "USD", observedAt: now, source: "provider-endpoint", basis: "reported", fields: [] }] }, now)
+    const saved = t.serialize(now)
+    const restored = new TelemetryStore({ ...saved, entries: [...saved.entries, { providerID: 3 }, null, "x"] })
+    expect(restored.list(now)).toHaveLength(1)
+    expect(restored.list(now)[0]!.balances).toHaveLength(1)
+    expect(restored.list(now + RETENTION_MS + 1)).toHaveLength(0)
+    expect(new TelemetryStore("garbage").list(now)).toEqual([])
+  })
+
+  test("0.1.x figures load without an account, as unattributed", () => {
+    const restored = new TelemetryStore([{ providerID: "openai", windows: [w({ id: "p", usedPercent: 4 })], updatedAt: now }])
+    expect(restored.list(now).map(e => [e.providerID, e.account.key])).toEqual([["openai", "unattributed"]])
+  })
+
+  test("contributed figures are never stored", () => {
+    const t = new TelemetryStore()
+    t.observe("x", { key: "contrib:p" }, { windows: [w({ id: "c" })] }, now, { persist: false })
+    expect(t.serialize(now).entries).toEqual([])
+    expect(t.list(now)).toHaveLength(1)
   })
 })

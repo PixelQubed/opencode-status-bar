@@ -87,9 +87,10 @@ Other plugins can add widgets through a small window-event protocol, see [docs/i
 - **Widgets**: each can be switched on or off, placed at the start or end of the bar and reordered, by buttons or with
   Alt+Arrow. The bar moves low-priority widgets into a "…" menu as the window narrows.
 - **Providers and allowances**: a display name and an icon per provider (the provider's own logo by default, any
-  bundled logo, its initial or a host icon), which providers to show, global usage monitoring, separate warning
-  thresholds for allowances and context, and the stale limit.
-- **Refresh**: how often the working tree and the Antigravity cooldown are read, and the opt-in plan-usage reads below.
+  bundled logo, its initial or a host icon), which providers to show, separate warning thresholds for allowances and
+  context, and the stale limit.
+- **Refresh**: how often the working tree, the Antigravity cooldown and OpenCode's own meters are read.
+- **Usage sources**: the provider usage addresses (on) and local tools (off), with each source's state and why.
 - **Diagnostics**: what the plugin currently holds (timers, listeners, observers, channels, subscriptions). Hiding the
   bar or disabling the plugin releases all of it.
 
@@ -97,42 +98,35 @@ Preferences live in the host's global store and apply at once. **Restore default
 
 ## Where the allowance figures come from
 
-By default the bar only reads what OpenCode already receives:
+Install the plugin and it shows whatever reliable usage information your existing OpenCode setup can provide: no
+extra accounts, no extra sign-ins, no extra keys and no model requests.
 
-- **Response headers** of model requests OpenCode makes anyway (Anthropic unified and API rate limits, ChatGPT plan
-  windows, OpenAI-style `x-ratelimit-*`), through OpenCode's `http.response` hook.
-- **WebSocket frames** carrying `rate_limits` (Responses API over WebSocket), through `experimental.ws.receive`.
-- **OpenCode Go meters and Console budgets**, as OpenCode itself has synced them.
+- **Response headers and WebSocket frames** of model requests OpenCode makes anyway: Anthropic unified and API rate
+  limits, ChatGPT plan windows, OpenAI-style `x-ratelimit-*`, and throttles.
+- **Claude subscription windows** from the Claude agent's own session events, which OpenCode records with each step.
+- **OpenCode Go meters and Console budgets**, from OpenCode's own usage route, every five minutes while signed in.
+- **Provider usage addresses**: for OpenRouter, DeepSeek, Moonshot, Vercel AI Gateway and OpenCode Go, when OpenCode
+  holds an API key for them, the provider's own documented usage or balance address, asked with that key every 5 to
+  15 minutes. The key never leaves the server part and is never stored, logged or shown. Balances are shown as money,
+  never as a percentage.
 - **Antigravity cooldowns**, from the Antigravity ACP plugin's local state while one of its models is routed.
+- **Local tools** (off by default): the Codex and Antigravity command-line tools you have installed, for their own
+  plan figures.
 
-A provider that reports nothing is shown as unknown, never guessed.
-
-### Opt-in: read plan usage directly
-
-Passive capture cannot see a plan's usage until a response carries it, and some providers never send it. **Settings →
-Status bar → Refresh → Read plan usage directly** (off by default) lets the server part ask for it, at most every five
-minutes and shared by every window:
-
-| Source | How | Credential |
-| --- | --- | --- |
-| OpenCode Go | `GET https://opencode.ai/zen/go/v1/usage` | The API key OpenCode already holds for it |
-| ChatGPT plan | `GET https://chatgpt.com/backend-api/wham/usage`, else the Codex CLI's own `codex app-server` | OpenCode's OpenAI sign-in, or the Codex CLI's own |
-| Claude subscription | The local command `claude -p /usage` | None; the command uses its own sign-in |
-| Antigravity | The local command `agy usage --json` | None |
-
-The endpoints are a fixed allowlist, HTTPS only, with redirects refused, a timeout and a size cap. The credential goes
-only to its own endpoint and is never stored, logged, sent to a window or shown. Commands run without a shell, with
-fixed arguments, in a temporary folder, and one whose answer is not provably free of a model turn is switched off.
-Settings lists each source's last attempt. If the Codex CLI is not on `PATH`, type its location under **Codex CLI
-location** (the executable, its folder or your npm global folder). Full detail, including what remains unverified:
-[docs/telemetry.md](docs/telemetry.md).
+Figures are kept per account: switching the OpenCode credential for a provider shows that account's figures and
+re-reads them. Each figure says where it came from and whether it was observed, reported, calculated or configured;
+an old one is marked stale. A provider with nothing reliable to read is shown as unknown, never as 0 % or 100 %.
+**Settings → Status bar → Usage sources** lists every source with its state and the reason when one does not apply.
+Full detail, including what is retired and what remains unverified: [docs/telemetry.md](docs/telemetry.md) and the
+compatibility matrix in [docs/providers.md](docs/providers.md).
 
 ## Privacy
 
-The plugin sends nothing anywhere except the opt-in reads above, each to the provider the credential belongs to. It
-has no analytics, no update check of its own and no remote configuration. It reads response headers only, never
-response bodies, prompts or keys, and its stored state (preferences, and the allowance windows it has seen) stays in
-OpenCode's own storage on your machine.
+The plugin sends nothing anywhere except the usage reads above, each to the provider whose key OpenCode already
+holds, and it runs only the local tools you turn on. It has no analytics, no update check of its own and no remote
+configuration. It reads response headers, never response bodies or prompts. It uses a provider key only in the server
+part, for that provider's own usage address, and never stores, logs, exports or shows it. Its stored state
+(preferences and the figures it has seen) stays in OpenCode's own storage on your machine.
 
 ## Server option
 

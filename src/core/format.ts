@@ -47,6 +47,16 @@ export function usd(value: number, locale = "en"): string {
   return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value)
 }
 
+/** An amount of money in its own currency (ISO 4217 code); an unknown code is shown after the number. */
+export function money(value: number, currency: string, locale = "en"): string {
+  const digits = Math.abs(value) > 0 && Math.abs(value) < 0.01 ? 4 : 2
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value)
+  } catch {
+    return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(value)} ${currency}`
+  }
+}
+
 /** A clock time for a reset in the user's locale, with the weekday when it is not today. */
 export function clock(at: number, now: number, locale = "en"): string {
   const date = new Date(at)

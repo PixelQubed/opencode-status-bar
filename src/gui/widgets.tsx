@@ -6,9 +6,9 @@
  */
 import { ErrorBoundary, For, Match, Show, Switch, createMemo, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
-import { headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { classifyBalance, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
-import { age, compact, countdown, middle, pct, usd, whole } from "../core/format"
+import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
 import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
@@ -454,7 +454,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     status.providers().filter(v => {
       const p = prefs()
       if (!providerShown(p, v.providerID)) return false
-      const has = v.windows.length > 0
+      const has = v.windows.length > 0 || v.balances.length > 0
       if (p.hideUnavailable && !has) return false
       return scopeOf(p) === "all" ? has || v.active || v.installed : v.active
     })
@@ -462,7 +462,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   const allowance = (providerID: string): Widget => {
     const provider = (): ProviderView | undefined => providerList().find(p => p.providerID === providerID)
     const head = () => headline(provider()?.windows ?? [], env.opts())
-    const state = () => env.stateOf(head())
+    /** Shown only when the provider reports money left and no limit window. */
+    const balance = () => (head() ? undefined : provider()?.balances[0])
+    const state = () => (balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))
     const reset = () => {
       const r = head()?.resetsAt
       return r !== undefined && r > status.now() ? countdown(r - status.now()) : undefined
@@ -470,13 +472,16 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     const name = () => provider()?.name ?? providerID
     const value = () => {
       const h = head()
-      if (!h) return t("na")
+      const b = balance()
+      if (!h) return b ? money(b.amount, b.currency, locale()) : t("na")
       if (h.usedPercent !== undefined) return pct(env.shown(h.usedPercent), locale())
       if (h.limited) return t("allowance.state.exhausted")
       return t("na")
     }
     const tip = () => {
       const h = head()
+      const b = balance()
+      if (!h && b) return [name(), t("allowance.balance"), money(b.amount, b.currency, locale()), t(`allowance.basis.${state() === "stale" ? "stale" : b.basis}`)].join(" · ")
       if (!h) return `${name()}: ${t("allowance.unknown")}`
       const parts = [`${name()} · ${env.windowName(h)}`]
       if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent))
@@ -503,7 +508,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       summary: () => {
         if (!provider()) return undefined
         const h = head()
-        return [label(), h ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
+        return [label(), h || balance() ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
       },
       tone: () => toneOf(state()),
       cell: () => (

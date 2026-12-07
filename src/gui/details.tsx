@@ -3,9 +3,9 @@
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
 import { ErrorBoundary, For, Match, Show, Switch, createSignal, type JSX } from "solid-js"
-import { headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { classifyBalance, headline, ordered, type AllowanceWindow, type Balance } from "../core/allowance"
 import { cleanDetail } from "../core/contrib"
-import { age, clock, countdown, middle, pct, usd, whole } from "../core/format"
+import { age, clock, countdown, middle, money, pct, usd, whole } from "../core/format"
 import { basisOf } from "../core/provenance"
 import { total, type Tokens } from "../core/session-stats"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
@@ -78,7 +78,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         <Show when={w().resetsAt !== undefined}>
           <span class="osb-meta">
             {w().resetsAt! > status.now()
-              ? `${t("allowance.resets", { time: countdown(w().resetsAt! - status.now()) })} · ${clock(w().resetsAt!, status.now(), locale())}`
+              ? `${t("allowance.resets", { time: countdown(w().resetsAt! - status.now()) })} · ${clock(w().resetsAt!, status.now(), locale())}${w().resetBasis === "calculated" ? ` · ${t("allowance.reset.calculated")}` : ""}`
               : t("allowance.reset.passed")}
           </span>
         </Show>
@@ -99,7 +99,33 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     )
   }
 
-  const others = (current: string) => status.providers().filter(p => p.providerID !== current && p.windows.length > 0 && !prefs().providerHidden.includes(p.providerID))
+  /** Money or credit left: an amount in its currency, never a percentage of anything. */
+  const BalanceDetail = (d: { balance: Balance }) => {
+    const b = () => d.balance
+    const state = () => classifyBalance(b(), env.opts())
+    const tone = () => (state() === "exhausted" ? "danger" : undefined)
+    return (
+      <div class="osb-win" data-tone={tone()}>
+        <div class="osb-win-head">
+          <b>{t("allowance.balance")}</b>
+          <Show when={state() !== "ok"}>
+            <span class="osb-badge" data-tone={tone()}>
+              {t(`allowance.state.${state()}`)}
+            </span>
+          </Show>
+          <span>{money(b().amount, b().currency, locale())}</span>
+        </div>
+        <span class="osb-meta">{[t(`allowance.basis.${b().basis}`), t(`allowance.source.${b().source}`), t("allowance.seen", { age: age(status.now() - b().observedAt) })].join(" · ")}</span>
+        <Show when={b().fields.length > 0}>
+          <span class="osb-meta osb-mono" title={b().fields.join("\n")}>
+            {middle(b().fields.join(", "), 90)}
+          </span>
+        </Show>
+      </div>
+    )
+  }
+
+  const others = (current: string) => status.providers().filter(p => p.providerID !== current && (p.windows.length > 0 || p.balances.length > 0) && !prefs().providerHidden.includes(p.providerID))
 
   // ---- Restarting the server so it loads this plugin's capture: only through the Extension Manager's idle-guarded
   // restart, and only after a second click, because it also relaunches the app and ends open terminals.
@@ -183,12 +209,21 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     return (
       <>
         <h2>{d.provider.name}</h2>
+        <Show when={d.provider.account || d.provider.contributor}>
+          <p class="osb-meta">
+            {[d.provider.account ? t("allowance.account", { account: d.provider.account }) : "", d.provider.contributor ? t("allowance.contributor", { name: d.provider.contributor }) : ""].filter(Boolean).join(" · ")}
+          </p>
+        </Show>
         <Show
-          when={d.provider.windows.length > 0}
+          when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
         >
           <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} />}</For>
+          <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>
           <p class="osb-meta">{refreshed()}</p>
+        </Show>
+        <Show when={d.provider.others > 0}>
+          <p class="osb-meta">{tn("allowance.otherAccounts", d.provider.others)}</p>
         </Show>
         <Show when={d.provider.throttle}>
           {th => (
@@ -214,11 +249,12 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             <For each={others(d.provider.providerID)}>
               {p => {
                 const head = () => headline(p.windows, env.opts())
+                const balance = () => (head() ? undefined : p.balances[0])
                 return (
-                  <li data-tone={toneOf(env.stateOf(head()))}>
+                  <li data-tone={toneOf(balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))}>
                     <span>{middle(p.name, 22)}</span>
                     <span>
-                      {head()?.usedPercent !== undefined ? pct(env.shown(head()!.usedPercent!), locale()) : t("na")}
+                      {head()?.usedPercent !== undefined ? pct(env.shown(head()!.usedPercent!), locale()) : balance() ? money(balance()!.amount, balance()!.currency, locale()) : t("na")}
                       {head()?.resetsAt && head()!.resetsAt! > status.now() ? ` · ${countdown(head()!.resetsAt! - status.now())}` : ""}
                     </span>
                   </li>
@@ -228,9 +264,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
           </ul>
         </Show>
         <div class="osb-actions">
-          <Show when={d.provider.providerID === OPENCODE_PROVIDER}>
+          <Show when={status.serverCurrent() || d.provider.providerID === OPENCODE_PROVIDER}>
             <ctx.ui.Tooltip value={t("allowance.refresh.note")} placement="top">
-              <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void status.refreshOpencode()}>
+              <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void status.refresh()}>
                 {t("allowance.refresh")}
               </ctx.ui.Button>
             </ctx.ui.Tooltip>

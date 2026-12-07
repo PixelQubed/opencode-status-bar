@@ -31,7 +31,7 @@ const prefsSchema = Schema.Struct({
   gitStatus: optional(Schema.Boolean),
   gitRefresh: optional(Schema.Literals(["activity", "1m", "5m"])),
   acpRefresh: optional(Schema.Literals(["off", "30s", "1m", "5m"])),
-  usageRefresh: optional(Schema.Literals(["manual", "open"])),
+  usageRefresh: optional(Schema.Literals(["manual", "open", "auto"])),
   gauge: optional(Schema.Literals(["bar", "ring"])),
   globalUsage: optional(Schema.Boolean),
   typeface: optional(Schema.Literals(["host", "mono"])),
@@ -51,7 +51,7 @@ export default Plugin.define({
   i18n,
   stores: {
     prefs: Store.global(prefsSchema, DEFAULT_PREFS as typeof prefsSchema.Type),
-    // The last readings of sources that exist only while a session is routed; written only when global monitoring is on.
+    // 0.1.x kept readings here; its contents go to the server part once, and it then stays empty.
     usage: Store.global(Schema.Array(Schema.Unknown), [] as readonly unknown[]),
   },
   setup(ctx) {
@@ -64,7 +64,7 @@ export default Plugin.define({
       set: next => store.set(next as typeof prefsSchema.Type),
     }
     const diagnostics = new Diagnostics()
-    const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, write: value => ctx.stores.usage.set(value as readonly unknown[]) })
+    const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, clear: () => ctx.stores.usage.set([]) })
     const contrib = createContributions(diagnostics, (key, params) => ctx.t(key, params))
     const forget = (id: string) => prefsStore.set({ ...prefs(), widgets: prefs().widgets.filter(w => w.id !== id) })
     // A widget another plugin contributes gets a place in the preferences the first time it appears.
@@ -99,8 +99,8 @@ export default Plugin.define({
         { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
         { id: "ring-center", title: ctx.t("settings.ringCenter"), keywords: "status bar ring wheel centre center icon percent" },
         { id: "ring-weight", title: ctx.t("settings.ringWeight"), keywords: "status bar ring thickness stroke" },
-        { id: "global", title: ctx.t("settings.global"), keywords: "status bar global persistent usage allowance providers monitoring" },
-        { id: "active-reads", title: ctx.t("settings.active"), keywords: "status bar usage plan direct read endpoint chatgpt openai go credential" },
+        { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
+        { id: "tools", title: ctx.t("settings.tools"), keywords: "status bar codex antigravity local tool cli usage limits" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
