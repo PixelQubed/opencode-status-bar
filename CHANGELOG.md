@@ -55,6 +55,18 @@
 - A provider OpenCode has not named (such as one another plugin reports) is shown by a readable name ("Z.AI Coding
   Plan", "DeepSeek") instead of its raw id.
 
+### Settings
+- A sample of the bar at the top of the page follows every choice as it is made, with fixed sample figures (a
+  normal share, a near-limit one and a balance), so the look can be judged without waiting for telemetry.
+- Four tabs: Appearance, Widgets, Providers and Advanced, as segmented buttons with arrow-key, Home and End
+  navigation. Settings search still finds every row: inactive tabs stay laid out but clipped and inert, and the page
+  opens the tab of the row search marks.
+- Widgets can be dragged by a grip, with a line showing where they will land; the arrow buttons and Alt+Up and
+  Alt+Down still work.
+- Each provider shows its state (reporting, waiting, unavailable, failing or off) and why: how many windows or
+  balances it reported, from which source or plugin, and how long ago; or which source covers it and why that source
+  has nothing, such as OpenCode not being signed in to it.
+
 ### OpenCode's context ring
 - While the bar's context widget is on, OpenCode's own context ring at the top right of a session is hidden, so the
   figure is not shown twice. **Settings → Status bar → Hide OpenCode's context ring** (on by default) turns this off;

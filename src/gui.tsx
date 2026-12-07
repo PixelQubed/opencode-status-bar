@@ -105,6 +105,7 @@ export default Plugin.define({
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "hide-host-context", title: ctx.t("settings.hideHostContext"), keywords: "status bar context window ring header duplicate opencode built-in" },
+        { id: "widget-server", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets order reorder drag move side left right on off" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "display", title: ctx.t("settings.display"), keywords: "quota allowance used left" },
         { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold warning" },

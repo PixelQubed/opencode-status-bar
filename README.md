@@ -81,21 +81,24 @@ widgets; none of this makes either plugin depend on the other. See [docs/interop
 
 ![The Status bar settings page](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/settings-bar.png)
 
-- **Bar**: show or hide the bar, **compact mode**, **provider mark** (name, icon, or both), presentation (compact or
-  detailed), usage gauges (bar or ring), what a ring holds (nothing, its percentage or an icon), ring thickness, and
-  whether to hide allowances that have not reported yet. While the context widget is on, OpenCode's own context ring
-  at the top right of a session is hidden so the figure is not shown twice (**Hide OpenCode's context ring**, on by
-  default; the Context tab stays in the side panel).
-- **Look**: type (match OpenCode or monospace), size, spacing (tight, normal, loose), dividers and label style.
-- **Widgets**: each can be switched on or off, placed at the start or end of the bar and reordered, by buttons or with
-  Alt+Arrow. The bar moves low-priority widgets into a "…" menu as the window narrows.
-- **Providers and allowances**: a display name and an icon per provider (the provider's own logo by default, any
-  bundled logo, its initial or a host icon), which providers to show, separate warning thresholds for allowances and
-  context, and the stale limit.
-- **Refresh**: how often the working tree, the Antigravity cooldown and OpenCode's own meters are read.
-- **Usage sources**: the provider usage addresses (on) and local tools (off), with each source's state and why.
-- **Diagnostics**: what the plugin currently holds (timers, listeners, observers, channels, subscriptions). Hiding the
-  bar or disabling the plugin releases all of it.
+A sample of the bar sits at the top of the page and follows every choice as you make it. Below it, four tabs (arrow
+keys move between them; settings search opens the right tab and row):
+
+- **Appearance**: show or hide the bar, **compact mode**, **provider mark** (name, icon, or both), presentation
+  (compact or detailed), usage gauges (bar or ring), what a ring holds, ring thickness, type, size, spacing, dividers
+  and label style.
+- **Widgets**: each can be switched on or off, placed at the start or end of the bar and reordered: drag it by its
+  grip, or use the arrow buttons or Alt+Up and Alt+Down. The bar moves low-priority widgets into a "…" menu as the
+  window narrows. Widget options: the context warning threshold, working-tree changes beside the branch, and **Hide
+  OpenCode's context ring** (on by default: while the context widget is on, OpenCode's own ring at the top right of a
+  session is hidden so the figure is not shown twice; the Context tab stays in the side panel).
+- **Providers**: which providers to show, used or left, whether to hide allowances that have not reported yet, the
+  warning threshold and the stale limit; then each provider with its state (reporting, waiting, unavailable, failing
+  or off) and why, a display name and an icon (its own logo by default, any bundled logo, its initial or a host
+  icon); then the usage sources: provider usage addresses (on) and local tools (off), with each source's state.
+- **Advanced**: how often the working tree, the Antigravity cooldown and OpenCode's own meters are read, and
+  diagnostics: what the plugin currently holds (timers, listeners, observers, channels, subscriptions). Hiding the bar
+  or disabling the plugin releases all of it.
 
 Preferences live in the host's global store and apply at once. **Restore defaults** resets them.
 

@@ -254,6 +254,17 @@ export function move(widgets: readonly WidgetPref[], id: string, by: -1 | 1): Wi
   return list
 }
 
+/** Moves a widget to just before or after another (a drop); returns the list unchanged for an unknown id or itself. */
+export function moveTo(widgets: readonly WidgetPref[], id: string, target: string, after: boolean): WidgetPref[] {
+  const list = [...widgets]
+  const from = list.findIndex(w => w.id === id)
+  if (from < 0 || id === target || !list.some(w => w.id === target)) return list
+  const [item] = list.splice(from, 1)
+  const at = list.findIndex(w => w.id === target) + (after ? 1 : 0)
+  list.splice(at, 0, item!)
+  return list
+}
+
 /** One widget back to its default place and state; a contributed widget returns to the end of the bar. */
 export function resetWidget(widgets: readonly WidgetPref[], id: string): WidgetPref[] {
   const defaults = DEFAULT_WIDGETS.findIndex(w => w.id === id)

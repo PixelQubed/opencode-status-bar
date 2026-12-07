@@ -292,13 +292,34 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 
 /* Settings */
 .osb-order { display: inline-flex; align-items: center; gap: 4px; }
+/* Settings: a sample bar, segmented tabs, and drag-to-reorder marks. */
+.osb-preview { margin: 0; padding: 12px 0 2px; border-radius: 8px; border: 0.5px solid var(--v2-border-border-base, rgba(128,128,128,.25)); background: var(--v2-background-bg-layer-01, transparent); overflow: hidden; }
+.osb-preview .osb-bar { height: auto; min-height: var(--osb-h); flex-wrap: wrap; row-gap: 6px; padding-bottom: 10px; pointer-events: none; }
+.osb-preview .osb-group { overflow: visible; flex-wrap: wrap; row-gap: 6px; }
+.osb-preview-note { margin: 0; padding: 0 12px 10px; font-size: 12px; color: var(--v2-text-text-faint, var(--v2-text-text-muted)); }
+.osb-tabs { display: inline-flex; align-self: flex-start; width: max-content; max-width: 100%; overflow-x: auto; gap: 2px; padding: 2px; margin: 0 0 4px; border-radius: 8px; background: var(--v2-background-bg-layer-02, rgba(128,128,128,.12)); }
+.osb-tab { all: unset; box-sizing: border-box; padding: 4px 12px; border-radius: 6px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--v2-text-text-muted); cursor: pointer; }
+.osb-tab:hover { color: var(--v2-text-text-base); }
+.osb-tab[aria-selected="true"] { color: var(--v2-text-text-base); background: var(--v2-background-bg-layer-04, var(--v2-background-bg-base)); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+.osb-tab:focus-visible { outline: ${focus}; outline-offset: 1px; }
+.osb-panels { position: relative; }
+/* The active tab spaces its sections as the host spaces the page's own (its gap is read when the page mounts). */
+.osb-panel[data-active] { display: flex; flex-direction: column; gap: var(--osb-host-gap, 24px); }
+/* An inactive tab stays laid out but clipped and inert, so settings search can still find its rows. */
+.osb-panel:not([data-active]) { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.osb-grip { width: 10px; height: 18px; margin-inline-end: 2px; cursor: grab; border-radius: 3px; opacity: .55; background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 1px / 5px 5px; color: var(--v2-text-text-muted); }
+.osb-grip:hover { opacity: 1; }
+.osb-order[data-dragging] { opacity: .5; }
+[data-component="settings-row"][data-osb-drop="before"] { box-shadow: inset 0 2px 0 var(--v2-border-border-focus, Highlight); }
+[data-component="settings-row"][data-osb-drop="after"] { box-shadow: inset 0 -2px 0 var(--v2-border-border-focus, Highlight); }
 .osb-codex-controls { gap: 8px; max-width: 100%; min-width: 0; }
 .osb-codex-controls > :first-child { flex: 0 1 260px; width: 260px; min-width: 0; }
 .osb-codex-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
 .osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
-.osb-provider-controls > :first-child { flex: 0 1 150px; width: 150px; min-width: 0; }
-.osb-provider-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
-.osb-provider-controls > :not(:first-child) { flex: 0 0 auto; }
+.osb-provider-controls > .osb-source-state { flex: 0 0 auto; }
+.osb-provider-controls > :nth-child(2) { flex: 0 1 150px; width: 150px; min-width: 0; }
+.osb-provider-controls > :nth-child(2) input { width: 100%; min-width: 0; box-sizing: border-box; }
+.osb-provider-controls > :not(:nth-child(2)) { flex: 0 0 auto; }
 .osb-providers { display: grid; gap: 2px; }
 /* A source's state in Settings: a tag in its tone, so working, failing and not-applicable sources read at a glance. */
 .osb-source-state { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; color: var(--v2-text-text-muted); background: var(--v2-background-bg-layer-02); }
