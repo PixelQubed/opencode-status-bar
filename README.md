@@ -74,7 +74,8 @@ Extra OpenCode information, all off by default and all taken from data the windo
 | Cost | The session's cost with its subagents |
 | Clock | Time of day in your locale |
 
-Other plugins can add widgets through a small window-event protocol, see [docs/interop.md](docs/interop.md).
+Other plugins can read the bar's normalised usage figures, publish figures for a provider it cannot read, or add
+widgets; none of this makes either plugin depend on the other. See [docs/interop.md](docs/interop.md).
 
 ## Settings
 

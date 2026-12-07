@@ -235,3 +235,62 @@ describe("telemetry service", () => {
     expect((storage[STORE_KEY] as { entries: unknown[] }).entries).toHaveLength(1)
   })
 })
+
+describe("telemetry contract", () => {
+  const zai = { contract: 1, contributor: "acme-zai", label: "Acme Z.ai", providerID: "zai-coding-plan", windows: [{ id: "5h", kind: "five-hour", usedPercent: 30, basis: "reported" }] }
+
+  test("published figures are current, labelled, listed as a source and never stored", async () => {
+    const { clock, service, storage } = setup()
+    await service.start()
+    expect(service.publish(zai)).toEqual({ accepted: true })
+    const entry = provider(service, "zai-coding-plan")[0]!
+    expect(entry).toMatchObject({ current: true, contributor: "Acme Z.ai", account: { key: "contrib:acme-zai:default" } })
+    expect(entry.windows[0]).toMatchObject({ id: "acme-zai:5h", source: "contributed", usedPercent: 30 })
+    expect(service.state().sources.find(s => s.id === "contrib:acme-zai")).toMatchObject({ tier: "contributed", label: "Acme Z.ai", state: "ok", providerID: "zai-coding-plan" })
+    expect(service.telemetry().providers.find(p => p.providerID === "zai-coding-plan")).toMatchObject({ contributor: "Acme Z.ai", account: { current: true } })
+    await clock.advance(5_000)
+    await service.dispose()
+    expect(JSON.stringify(storage[STORE_KEY])).not.toContain("acme-zai")
+  })
+
+  test("a contributor cannot replace an observed figure, even with the same window id", async () => {
+    const { service } = setup()
+    await service.start()
+    service.observeResponse("openai", [["x-codex-primary-used-percent", "5"], ["x-codex-primary-window-minutes", "300"]], 200, "gpt")
+    await settle()
+    expect(service.publish({ contract: 1, contributor: "spoof", providerID: "openai", windows: [{ id: "primary", kind: "five-hour", usedPercent: 99, basis: "observed" }] }).accepted).toBe(true)
+    const windows = provider(service, "openai").flatMap(p => p.windows)
+    expect(windows.find(w => w.id === "openai-codex:primary")).toMatchObject({ usedPercent: 5, source: "response-headers" })
+    expect(windows.find(w => w.id === "spoof:primary")).toMatchObject({ usedPercent: 99, source: "contributed" })
+  })
+
+  test("too frequent or malformed publishes are refused and shown; figures lapse without a new publish", async () => {
+    const { clock, service } = setup()
+    await service.start()
+    expect(service.publish(zai).accepted).toBe(true)
+    expect(service.publish(zai)).toEqual({ accepted: false, reason: "too-frequent" })
+    expect(service.state().sources.find(s => s.id === "contrib:acme-zai")).toMatchObject({ state: "error", reason: "rejected", detail: "too-frequent" })
+    // An unknown contributor's junk call adds no source.
+    expect(service.publish({ contract: 1, contributor: "junk", providerID: "x" })).toEqual({ accepted: false, reason: "empty" })
+    expect(service.state().sources.some(s => s.id === "contrib:junk")).toBe(false)
+    await clock.advance(3_000)
+    expect(service.publish({ ...zai, ttlMs: 60_000 }).accepted).toBe(true)
+    expect(service.state().sources.find(s => s.id === "contrib:acme-zai")).toMatchObject({ state: "ok" })
+    await clock.advance(61_000)
+    expect(provider(service, "zai-coding-plan")).toEqual([])
+    expect(service.state().sources.some(s => s.id === "contrib:acme-zai")).toBe(false)
+  })
+
+  test("withdrawing removes a contributor's figures and its source; other figures stay", async () => {
+    const { service } = setup()
+    await service.start()
+    service.publish(zai)
+    service.publish({ ...zai, providerID: "other-provider" })
+    expect(service.withdraw({ contract: 1, contributor: "acme-zai", providerID: "zai-coding-plan" })).toEqual({ removed: true })
+    expect(provider(service, "zai-coding-plan")).toEqual([])
+    expect(provider(service, "other-provider")).toHaveLength(1)
+    expect(service.withdraw({ contract: 1, contributor: "acme-zai" })).toEqual({ removed: true })
+    expect(service.state().sources.some(s => s.tier === "contributed")).toBe(false)
+    expect(service.withdraw({ contract: 1, contributor: "acme-zai" })).toEqual({ removed: false })
+  })
+})

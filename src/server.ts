@@ -166,6 +166,9 @@ export default Plugin.define({
         return state()
       },
       report: async input => ({ accepted: service.report(input) }),
+      telemetry: async () => json(service.telemetry()),
+      publish: async input => service.publish(input),
+      withdraw: async input => service.withdraw(input),
       // 0.1.x windows.
       snapshot: async () => json(service.legacySnapshot()),
       setActive: async input => {

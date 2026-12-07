@@ -3,7 +3,8 @@
  * - passive sources: response headers, socket frames, Claude Agent's recorded rate limit, retries (no requests);
  * - OpenCode's usage route and the Antigravity plugin's cooldown, which only a window can read and reports here;
  * - documented provider endpoints with the key OpenCode already holds (default on, one switch);
- * - providers' own command-line tools with their own sign-in (opt-in).
+ * - providers' own command-line tools with their own sign-in (opt-in);
+ * - figures other plugins publish through the telemetry contract (core/public.ts), kept apart and never persisted.
  * Figures are kept per provider and account (OpenCode's connection, never a secret); only the account OpenCode uses now
  * is current. One scheduler paces every request, one store keeps every figure, and windows are told of a change at most
  * once a second. One source's failure is recorded in its own health entry and affects nothing else. Everything the
@@ -19,6 +20,7 @@ import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits,
 import { TelemetryStore, type ObserveOptions, type Reading, type StoreEntry } from "../core/store"
 import { DEFAULT_ACCOUNT, UNATTRIBUTED, fromClaudeNative, parseWindow, throttleFromRetry, type AccountRef, type SourceHealth, type SourceReason, type SourceSettings, type SourceState, type TelemetryState } from "../core/telemetry"
 import { TOOLS, TOOL_INTERVAL_MS, TOOL_MAX_BYTES, type ToolSource } from "../core/tools"
+import { CONTRIBUTION_LIMITS, toPublic, validateContribution, validateWithdrawal, type PublicTelemetry, type RejectReason } from "../core/public"
 import { Scheduler, type TaskResult } from "./scheduler"
 
 export const STORE_KEY = "telemetry.v2"
@@ -89,6 +91,17 @@ function retryAfterMs(headers: Headers, now: number): number | undefined {
   return Number.isFinite(date) ? Math.max(0, date - now) : undefined
 }
 
+/** A plugin that has published figures: what it holds and how its last attempt went. */
+interface Contributor {
+  label: string
+  at?: number
+  rejectedAt?: number
+  reason?: RejectReason
+  /** Per provider and account (`providerID \u0001 accountKey`): when its figures lapse without a new publish. */
+  readonly expires: Map<string, number>
+  readonly lastPublish: Map<string, number>
+}
+
 interface Mark {
   at?: number
   state?: SourceState
@@ -114,6 +127,7 @@ export class TelemetryService {
   /** The account each endpoint last read, so a switch of account is read at once. */
   private readonly lastAccount = new Map<string, string>()
   private codexLookup: { at: number; path: string; found: boolean } | undefined
+  private readonly contributors = new Map<string, Contributor>()
   private stopStore: (() => void) | undefined
   private disposed = false
 
@@ -260,6 +274,83 @@ export class TelemetryService {
       return true
     }
     return false
+  }
+
+  // ---- Contributions from other plugins ------------------------------------------------------------------------------
+
+  /** Figures another plugin publishes (contract 1): validated, namespaced, labelled, held in memory only. */
+  publish(value: unknown): { accepted: boolean; reason?: RejectReason } {
+    if (this.disposed) return { accepted: false, reason: "contract" }
+    const now = this.deps.now()
+    const result = validateContribution(value, now)
+    if (!result.ok) return this.reject(isObj(value) && typeof value.contributor === "string" ? value.contributor : undefined, result.reason, now)
+    const c = result.value
+    let entry = this.contributors.get(c.contributor)
+    if (!entry) {
+      if (this.contributors.size >= CONTRIBUTION_LIMITS.contributors) return { accepted: false, reason: "too-many" }
+      entry = { label: c.label, expires: new Map(), lastPublish: new Map() }
+      this.contributors.set(c.contributor, entry)
+    }
+    const key = `${c.providerID}\u0001${c.account.key}`
+    const providers = new Set([...entry.expires.keys()].map(k => k.split("\u0001")[0]))
+    if (!providers.has(c.providerID) && providers.size >= CONTRIBUTION_LIMITS.providers) return this.reject(c.contributor, "too-many", now)
+    const last = entry.lastPublish.get(key)
+    if (last !== undefined && now - last < CONTRIBUTION_LIMITS.gapMs) return this.reject(c.contributor, "too-frequent", now)
+    entry.lastPublish.set(key, now)
+    entry.expires.set(key, c.expiresAt)
+    entry.label = c.label
+    entry.at = now
+    entry.rejectedAt = entry.reason = undefined
+    const changed = this.store.observe(c.providerID, c.account, { windows: c.windows, balances: c.balances, throttle: c.throttle }, now, { replace: "contributed", contributor: c.label, persist: false })
+    if (!changed) this.changed(false)
+    return { accepted: true }
+  }
+
+  /** Removes a contributor's figures, for one provider or all of them. */
+  withdraw(value: unknown): { removed: boolean; reason?: RejectReason } {
+    const result = validateWithdrawal(value)
+    if (!result.ok) return { removed: false, reason: result.reason }
+    const { contributor, providerID } = result.value
+    const prefix = `contrib:${contributor}:`
+    const removed = this.store.remove(e => e.account.key.startsWith(prefix) && (providerID === undefined || e.providerID === providerID))
+    const entry = this.contributors.get(contributor)
+    if (entry) {
+      for (const key of [...entry.expires.keys()]) {
+        if (providerID !== undefined && !key.startsWith(`${providerID}\u0001`)) continue
+        entry.expires.delete(key)
+        entry.lastPublish.delete(key)
+      }
+      if (entry.expires.size === 0) this.contributors.delete(contributor)
+      this.changed(false)
+    }
+    return { removed }
+  }
+
+  private reject(contributor: string | undefined, reason: RejectReason, now: number) {
+    // Only a contributor that has published before gets a health entry, so junk calls cannot grow the list.
+    const entry = contributor ? this.contributors.get(contributor) : undefined
+    if (entry) {
+      const fresh = entry.reason !== reason
+      entry.rejectedAt = now
+      entry.reason = reason
+      if (fresh) this.changed(false)
+    }
+    return { accepted: false, reason }
+  }
+
+  /** Drops figures whose contributor has not published again within their time to live. */
+  private expireContributions(now: number) {
+    const lapsed = new Set<string>()
+    for (const [id, entry] of this.contributors) {
+      for (const [key, until] of entry.expires) {
+        if (until > now) continue
+        lapsed.add(key)
+        entry.expires.delete(key)
+        entry.lastPublish.delete(key)
+      }
+      if (entry.expires.size === 0) this.contributors.delete(id)
+    }
+    if (lapsed.size > 0) this.store.remove(e => lapsed.has(`${e.providerID}\u0001${e.account.key}`))
   }
 
   // ---- Accounts -----------------------------------------------------------------------------------------------------
@@ -518,6 +609,21 @@ export class TelemetryService {
       const h = this.scheduler.health(`tool:${tool.id}`)
       if (h) list.push({ id: `tool:${tool.id}`, tier: "tool", providerID: tool.providerID, ...h })
     }
+    for (const [id, c] of this.contributors) {
+      const providers = [...new Set([...c.expires.keys()].map(k => k.split("\u0001")[0]!))]
+      const rejected = c.rejectedAt !== undefined && (c.at === undefined || c.rejectedAt >= c.at)
+      list.push({
+        id: `contrib:${id}`,
+        tier: "contributed",
+        providerID: providers.length === 1 ? providers[0] : undefined,
+        label: c.label,
+        state: rejected ? "error" : "ok",
+        reason: rejected ? "rejected" : "ok",
+        detail: rejected ? c.reason : undefined,
+        at: rejected ? c.rejectedAt : c.at,
+        okAt: c.at,
+      })
+    }
     return list
   }
 
@@ -525,6 +631,7 @@ export class TelemetryService {
   state(): TelemetryState {
     this.scheduler.touch()
     const now = this.deps.now()
+    this.expireContributions(now)
     if (now - this.accountsAt > ACCOUNT_TTL_MS) {
       // Accounts can change without an event reaching this part (another process); check again in the background.
       this.accountsAt = now
@@ -539,6 +646,11 @@ export class TelemetryService {
       seen: this.seen.list(),
       settings: this.sourceSettings(),
     }
+  }
+
+  /** The read-only snapshot for other plugins: normalised figures only (core/public.ts). */
+  telemetry(): PublicTelemetry {
+    return toPublic(this.state())
   }
 
   /** The 0.1.x snapshot, for a window that has not reloaded since the update: current figures merged per provider. */
@@ -590,6 +702,7 @@ export class TelemetryService {
     this.disposed = true
     this.scheduler.dispose()
     this.stopStore?.()
+    this.contributors.clear()
     if (this.announceTimer !== undefined) this.deps.clearTimeout(this.announceTimer)
     if (this.saveTimer !== undefined) this.deps.clearTimeout(this.saveTimer)
     this.announceTimer = this.saveTimer = undefined

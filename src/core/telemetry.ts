@@ -47,12 +47,15 @@ export type SourceReason =
   | "version"
   | "latched"
   | "failed"
+  | "rejected"
 
 export interface SourceHealth {
   readonly id: string
   readonly tier: SourceTier
   /** The provider whose figures it supplies, when it is one provider's. */
   readonly providerID?: string
+  /** A name to show, for a source the window has no copy for (a contributing plugin). */
+  readonly label?: string
   readonly state: SourceState
   readonly reason: SourceReason
   /** A short, scrubbed detail such as `HTTP 401`; never a credential or a response body. */
@@ -277,6 +280,7 @@ export function parseState(value: unknown): TelemetryState | undefined {
       id: s.id.slice(0, 80),
       tier: s.tier as SourceTier,
       providerID: text(s.providerID, 80),
+      label: text(s.label, 40),
       state: s.state as SourceState,
       reason: (typeof s.reason === "string" ? s.reason : "failed") as SourceReason,
       detail: text(s.detail, 140),

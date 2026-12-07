@@ -121,7 +121,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
   /** Why a source is in its state, what it last said (already scrubbed by the server part) and when it was read. */
   const sourceLine = (source: SourceHealth) => {
     const parts = [t(`source.reason.${source.reason}`)]
-    if (source.detail) parts.push(source.detail)
+    if (source.detail) parts.push(source.tier === "contributed" ? t(`source.reject.${source.detail}`) : source.detail)
     const now = props.status.now()
     if (source.okAt !== undefined) parts.push(t("settings.sources.read", { age: age(now - source.okAt) }))
     if (source.nextAt !== undefined && source.nextAt > now && source.state !== "off") parts.push(t("settings.sources.next", { age: age(source.nextAt - now) }))
@@ -452,7 +452,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
               </Show>
               <For each={props.status.sources()}>
                 {source => (
-                  <ctx.ui.SettingsRow id={`source-${source.id}`} title={t(`source.name.${source.id}`)} description={sourceLine(source)}>
+                  <ctx.ui.SettingsRow id={`source-${source.id}`} title={source.label ?? t(`source.name.${source.id}`)} description={sourceLine(source)}>
                     <span class={`osb-source-state osb-source-${source.state}`}>{t(`source.state.${source.state}`)}</span>
                   </ctx.ui.SettingsRow>
                 )}

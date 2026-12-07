@@ -11,6 +11,7 @@ src/server.ts                                          src/gui.tsx
                                     scheduler        │     ├─ composer model
                                          │ storage   │     └─ RPC antigravity-acp.getState (cooldown)
                                          └─ RPC status-bar: state, setSources, refresh, report ── event changed
+                                                       telemetry, publish, withdraw (other plugins, core/public.ts)
 ```
 
 ## Parts

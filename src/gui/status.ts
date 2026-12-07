@@ -589,8 +589,9 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       newest(e.windows, p.windows)
       newest(e.balances, p.balances)
       if (p.throttle && (!e.throttle || p.throttle.at > e.throttle.at)) e.throttle = p.throttle
-      if (p.account.label && p.account.key !== UNATTRIBUTED) e.label = p.account.label
-      if (p.contributor) e.contributor = p.contributor
+      // OpenCode's label for its connection; a contributor's own account names stay with its figures.
+      if (p.account.label && p.account.key !== UNATTRIBUTED && !p.account.key.startsWith("contrib:")) e.label = p.account.label
+      if (p.contributor) e.contributor = e.contributor && e.contributor !== p.contributor ? `${e.contributor}, ${p.contributor}` : p.contributor
     }
     if (liveGo().length) newest(entry(OPENCODE_PROVIDER).windows, liveGo())
     if (liveCooldown().length) newest(entry(ANTIGRAVITY_PROVIDER).windows, liveCooldown())

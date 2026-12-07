@@ -35,6 +35,15 @@
   saved "on" becomes the "all providers" scope. The window's own figure cache and the 0.1.x server stores are migrated
   once.
 
+### Interoperability
+- Telemetry contract 1 on the `status-bar` RPC (docs/interop.md): `telemetry` gives other plugins a read-only,
+  normalised snapshot of every provider's figures and every source's state, with no credential, connection id,
+  provider free text, error detail or settings in it; `publish` and `withdraw` let a plugin add figures for a provider
+  Status Bar cannot read itself. Contributed figures are namespaced so they never replace an observed one, labelled
+  with the contributor and its declared basis, held in memory only, lapse without a new publish, and are rate-limited
+  and capped. Settings, Usage sources lists each contributor and its last result. Types and the RPC definition are
+  exported, optionally, as `@pixelqubed/opencode-status-bar/telemetry`.
+
 ### Fixes
 - The check that a provider uses its own key or address read the wrong field of OpenCode's provider list, so it never
   applied.
