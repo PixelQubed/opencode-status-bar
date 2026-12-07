@@ -10,7 +10,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
-import { side, type Prefs } from "../core/prefs"
+import { hideHostContext, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { createEnv, toneOf, type Env, type Priority, type Tone } from "./env"
@@ -218,6 +218,7 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
         data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
         data-weight={props.prefs().ringWeight}
         data-compact={props.prefs().compact ? "" : undefined}
+        data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         onKeyDown={onKeyDown}
       >
         <div class="osb-group" data-side="start">

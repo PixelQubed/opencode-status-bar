@@ -330,6 +330,9 @@ ${wash('.osb-source-error', dangerText)}
 }
 @keyframes osb-in { from { opacity: 0; max-width: 0; } to { opacity: 1; max-width: 520px; } }
 @keyframes osb-fade { from { opacity: 0; } to { opacity: 1; } }
+/* OpenCode's own context ring in the session header (its Tooltip wrapper, holding a button with a progress ring) gives
+   way to the bar's context widget. Structural attributes only: its labels are translated. Leaves with the plugin. */
+body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [data-component="button-v2"] [data-component="progress-circle"]) { display: none; }
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }

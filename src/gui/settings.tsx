@@ -212,6 +212,9 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
         <ctx.ui.SettingsRow id="hide-unavailable" title={t("settings.hideUnavailable")} description={t("settings.hideUnavailable.description")}>
           <ctx.ui.Switch checked={p().hideUnavailable} label={t("settings.hideUnavailable")} hideLabel onChange={hideUnavailable => save({ hideUnavailable })} />
         </ctx.ui.SettingsRow>
+        <ctx.ui.SettingsRow id="hide-host-context" title={t("settings.hideHostContext")} description={t("settings.hideHostContext.description")}>
+          <ctx.ui.Switch checked={p().hideHostContext} label={t("settings.hideHostContext")} hideLabel onChange={hideHostContext => save({ hideHostContext })} />
+        </ctx.ui.SettingsRow>
       </ctx.ui.SettingsSection>
 
       <ctx.ui.SettingsSection title={t("settings.section.look")}>

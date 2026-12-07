@@ -55,6 +55,12 @@
 - A provider OpenCode has not named (such as one another plugin reports) is shown by a readable name ("Z.AI Coding
   Plan", "DeepSeek") instead of its raw id.
 
+### OpenCode's context ring
+- While the bar's context widget is on, OpenCode's own context ring at the top right of a session is hidden, so the
+  figure is not shown twice. **Settings → Status bar → Hide OpenCode's context ring** (on by default) turns this off;
+  the Context tab stays in the side panel. It is one style rule on OpenCode's structural attributes (its labels are
+  translated), active only while the bar shows with that widget on, and it goes with the plugin.
+
 ### Fixes
 - The check that a provider uses its own key or address read the wrong field of OpenCode's provider list, so it never
   applied.

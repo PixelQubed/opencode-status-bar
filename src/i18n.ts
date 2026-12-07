@@ -165,6 +165,8 @@ const en = {
   "settings.density.detailed": "Detailed",
   "settings.hideUnavailable": "Hide unavailable allowances",
   "settings.hideUnavailable.description": "Leave out a provider's allowance until it has reported a figure, instead of showing it as unknown.",
+  "settings.hideHostContext": "Hide OpenCode's context ring",
+  "settings.hideHostContext.description": "While the bar's context widget is on, leave out the context ring OpenCode shows at the top right of a session. The Context tab stays available in the side panel.",
   "settings.section.widgets": "Widgets",
   "settings.widgets.footer": "On narrow windows the lowest-priority widgets move into the … menu: tokens first, then the branch and activity. Move a widget with the arrow buttons, or Alt+Up and Alt+Down.",
   "settings.side.start": "Left",

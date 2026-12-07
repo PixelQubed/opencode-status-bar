@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { age, compact, countdown, middle, money, pct, usd } from "../src/core/format"
-import { DEFAULT_PREFS, WIDGETS, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
+import { DEFAULT_PREFS, WIDGETS, hideHostContext, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
 import { i18n } from "../src/i18n"
 
 describe("format", () => {
@@ -100,6 +100,17 @@ test("every widget and window kind has copy", () => {
   for (const kind of ["five-hour", "daily", "weekly", "monthly", "rolling", "minute", "cooldown", "budget", "other"]) expect(en[`kind.${kind}`]).toBeDefined()
   for (const state of ["stale", "exhausted", "warning", "unknown", "ok"]) expect(en[`allowance.state.${state}`]).toBeDefined()
   for (const source of ["response-headers", "socket-frame", "opencode-usage", "acp-cooldown"]) expect(en[`allowance.source.${source}`]).toBeDefined()
+})
+
+describe("OpenCode's context ring", () => {
+  test("gives way only while the preference, the bar and the context widget are all on", () => {
+    expect(normalise(undefined).hideHostContext).toBe(true)
+    expect(normalise({ hideHostContext: false }).hideHostContext).toBe(false)
+    expect(hideHostContext(DEFAULT_PREFS)).toBe(true)
+    expect(hideHostContext({ ...DEFAULT_PREFS, hideHostContext: false })).toBe(false)
+    expect(hideHostContext({ ...DEFAULT_PREFS, visible: false })).toBe(false)
+    expect(hideHostContext({ ...DEFAULT_PREFS, widgets: DEFAULT_PREFS.widgets.map(w => (w.id === "context" ? { ...w, on: false } : w)) })).toBe(false)
+  })
 })
 
 describe("gauge and 0.1.x migration", () => {

@@ -66,6 +66,8 @@ export interface Prefs {
   readonly density: Density
   /** Leave out allowances with nothing reported, instead of showing them as unknown. */
   readonly hideUnavailable: boolean
+  /** Hide OpenCode's own context ring in the session header while the bar's context widget is on. */
+  readonly hideHostContext: boolean
   /** Working-tree changes beside the branch. */
   readonly gitStatus: boolean
   /** When the working tree is read again: after session activity only, or also on a bounded timer. */
@@ -126,6 +128,7 @@ export const DEFAULT_PREFS: Prefs = {
   providerHidden: [],
   density: "compact",
   hideUnavailable: false,
+  hideHostContext: true,
   gitStatus: true,
   gitRefresh: "activity",
   acpRefresh: "30s",
@@ -208,6 +211,7 @@ export function normalise(saved: Saved | undefined): Prefs {
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
     density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
     hideUnavailable: s.hideUnavailable === true,
+    hideHostContext: s.hideHostContext !== false,
     gitStatus: s.gitStatus !== false,
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
@@ -226,6 +230,12 @@ export function normalise(saved: Saved | undefined): Prefs {
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
   }
+}
+
+/** Whether OpenCode's own context ring in the session header gives way to the bar's context widget: the preference is on,
+ * the bar shows, and the context widget is enabled. */
+export function hideHostContext(prefs: Prefs): boolean {
+  return prefs.hideHostContext && prefs.visible && prefs.widgets.some(w => w.id === "context" && w.on)
 }
 
 /** The enabled widgets of one side, in order. */

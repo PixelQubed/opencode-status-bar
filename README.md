@@ -83,7 +83,9 @@ widgets; none of this makes either plugin depend on the other. See [docs/interop
 
 - **Bar**: show or hide the bar, **compact mode**, **provider mark** (name, icon, or both), presentation (compact or
   detailed), usage gauges (bar or ring), what a ring holds (nothing, its percentage or an icon), ring thickness, and
-  whether to hide allowances that have not reported yet.
+  whether to hide allowances that have not reported yet. While the context widget is on, OpenCode's own context ring
+  at the top right of a session is hidden so the figure is not shown twice (**Hide OpenCode's context ring**, on by
+  default; the Context tab stays in the side panel).
 - **Look**: type (match OpenCode or monospace), size, spacing (tight, normal, loose), dividers and label style.
 - **Widgets**: each can be switched on or off, placed at the start or end of the bar and reordered, by buttons or with
   Alt+Arrow. The bar moves low-priority widgets into a "…" menu as the window narrows.
