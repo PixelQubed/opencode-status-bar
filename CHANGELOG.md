@@ -3,8 +3,9 @@
 ## 1.0.0 (2026-12-07)
 
 First stable release, accepted by the owner, and the version scheme brought in line with the other OpenCode plugins.
-It was developed as 0.2.0: release candidates 0.2.0-rc.1 and 0.2.0-rc.2 were qualified but never published, and their
-changes are all here. Qualified against OpenCode Desktop 2.4.5 on Windows and on Linux (docs/qualification.md).
+It was developed as 0.2.0: 0.2.0-rc.1 was packed for review and never published, and 0.2.0-rc.2 was published to npm;
+1.0.0 is 0.2.0-rc.2's code with only the version changed, and every change of both candidates is listed here. (The
+copy of this changelog inside the 1.0.0 package says 0.2.0-rc.2 was never published; that is wrong.) Qualified against OpenCode Desktop 2.4.5 on Windows and on Linux (docs/qualification.md).
 
 ### Research
 - Provider telemetry compatibility matrix (docs/providers.md): what OpenCode 2.4.5 and each provider expose, how, with
