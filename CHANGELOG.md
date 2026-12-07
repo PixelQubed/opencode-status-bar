@@ -74,6 +74,8 @@
   translated), active only while the bar shows with that widget on, and it goes with the plugin.
 
 ### Fixes
+- A bar fitted before its styles applied or before a session's cells arrived (such as one switched back on from
+  Settings) kept an icon-only fit until the window was resized; the fit now also follows what the cells say.
 - The check that a provider uses its own key or address read the wrong field of OpenCode's provider list, so it never
   applied.
 

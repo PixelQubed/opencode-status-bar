@@ -138,6 +138,25 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
     return items
   })
 
+  // What the cells say, digits flattened: it changes when a cell appears or goes or its text changes length (a routed
+  // session's branch and model arriving), not on every tick, and each change refits. Without it, a bar fitted before
+  // those cells arrived, or before its styles applied, kept that fit until the window was resized.
+  const cellKey = createMemo(() =>
+    enabledIds()
+      .flatMap(id => widgets.cellIds(id).map(cid => widgets.widgetFor(cid)?.summary() ?? ""))
+      .join("|")
+      .replace(/\d/g, "0"),
+  )
+  createEffect(() => {
+    cellKey()
+    scheduleFit()
+  })
+  // Once more after the first paint with the bar's styles and fonts in place.
+  onMount(() => {
+    ledger.timeout(scheduleFit, 300)
+    void document.fonts?.ready.then(() => bar?.isConnected && scheduleFit())
+  })
+
   // A widget the user switches off leaves with a short fade; one whose data is gone leaves at once.
   const [leaving, setLeaving] = createSignal<ReadonlySet<string>>(new Set())
   let previous = new Map(props.prefs().widgets.map(w => [w.id, w]))

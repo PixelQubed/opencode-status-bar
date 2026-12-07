@@ -7,7 +7,8 @@
 - `OPENCODE_DESKTOP_TEST_ROOT`, `USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA` and `XDG_*` all point inside it,
   and inherited `OPENCODE_*` variables are removed.
 - Its own `config\opencode\opencode.json` lists only this checkout (this checkout as a `file://` URL).
-- Its own `service.json` uses loopback port 28961 and a random password that is never printed.
+- Its own `service.json` uses a loopback port (28961 from the primary checkout, 28963 from the `telemetry-ux`
+  worktree, chosen with `-Port`) and a random password that is never printed.
 - `AGY_BIN` points at a missing file, so no Antigravity CLI can start from it.
 - `stop` ends only an `OpenCode.exe` whose every child carries the profile path, and services whose command line
   carries it.
@@ -56,6 +57,40 @@ profile has no model, session or Git project, so only the widgets that need none
 | Desktop renderer idle and active-session resource use | NOT MEASURED |
 
 Stopped afterwards: only the isolated Desktop and service.
+
+## 0.2.0 qualification, 2026-12-07, OpenCode Desktop 2.4.5
+
+Worktree `feat/telemetry-ux`, isolated profile on port 28963 (Desktop 62912; the owner's Desktop and service were not
+touched). The profile has no model credentials, so figures came from the telemetry contract: a test contributor
+published Claude (34 % five-hour, 81 % weekly), OpenRouter ($12.48 balance) and Z.AI (≈12 %, estimated).
+
+| Check | Result |
+| --- | --- |
+| `bun run check` | PASS: TypeScript clean; 173 tests, 0 failures; `dist/gui-experimental.cjs` 202.92 kB (gzip 57.49 kB) |
+| Contract over RPC | PASS: `publish` accepted, `telemetry` read back the normalised figures, an immediate republish refused as `too-frequent`; every endpoint source `none/not-connected`, so no provider request was made |
+| Bar and details | PASS: warning tone at 81 %, balance as money with no meter, "≈" on the estimate, readable provider names, contributor named in the detail |
+| Keyboard | PASS: Escape closes a detail and returns focus to its cell; Left and Right move between cells; Enter opens the focused cell's detail with a visible focus ring |
+| Narrow window (760 px) | PASS: cells thin to icons and the lowest-priority widget moves into the "…" menu; names return when widened |
+| Light theme | PASS: bar, preview, tabs and warning text legible; the selected tab keeps its contrast |
+| Reduced motion | PASS (code path): the host sets `data-motion="reduce"` on the root, which the bar's styles and `reducedMotion()` read. Animation timing was not filmed |
+| Settings tabs, preview, search | PASS: four tabs with arrow-key navigation; the preview follows every choice; searching "divider" from the Providers tab opened Appearance at the Dividers row |
+| Drag to reorder | PASS: dragging Server's grip below Activity showed a drop line, moved it in the bar and the preview; its reset button restored it |
+| Provider explanations | PASS: three providers "Reporting" with count, contributor and age; OpenCode "Unavailable: OpenCode is not signed in to this provider" |
+| OpenCode's context ring | PASS: hidden while the context widget is on; shown again with the setting off, and when the plugin's UI is switched off |
+| Disable and re-enable | PASS: switching the plugin's UI off in Extensions removed the bar and its styles at once; switching it on restored both. Found and fixed: a bar re-enabled from Settings kept an icon-only fit until the window was resized (the fit now also follows the cells' content) |
+| Active session | NOT RUN: no model credentials in the isolated profile, and the bar must not cause model requests |
+
+Idle resource use, `scripts/measure-idle.ps1 -Seconds 60`, session page open, nothing running:
+
+| State | Renderer CPU (% of one core) | Renderer working set | Service CPU | Service working set |
+| --- | --- | --- | --- | --- |
+| Bar on (first, just after publishing) | 0.26 | 201.3 MB | 0.60 | 312.0 MB |
+| Plugin UI off | 0.18 | 207.0 MB | 0.10 | 305.4 MB |
+| Bar on (repeat) | 0.23 | 206.6 MB | 0.21 | 307.8 MB |
+
+The bar's steady cost is within a few hundredths of a percent of one core in the renderer and about 0.1 % in the
+service; memory differences are within run-to-run noise. The first service reading includes the start-up reads after
+publishing. One 60-second window per state, so treat these as indicative.
 
 ## Linux qualification and release audit, 2026-12-06, `0.1.0-rc.2`
 
