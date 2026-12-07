@@ -9,7 +9,6 @@ import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
 import { age } from "../core/format"
 import { explainProvider, type ProviderState } from "../core/explain"
-import { Preview } from "./preview"
 import { LOGO_NAMES, logoChoice } from "../core/provider-logo"
 import { hasLogo } from "./provider-logos"
 import { MAX_CODEX_PATH, cleanCodexPath, isAbsolutePath } from "../core/codex-path"
@@ -81,8 +80,11 @@ export interface ExtraWidgets {
 
 const same = (a: WidgetPref | undefined, b: WidgetPref | undefined) => a !== undefined && b !== undefined && a.on === b.on && a.side === b.side
 
-export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: Status; diag: Diagnostics; extra?: ExtraWidgets }) {
+export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: Status; diag: Diagnostics; extra?: ExtraWidgets; onPreview?: (on: boolean) => void }) {
   const { ctx } = props
+  // The bar is this page's preview: while the page is open it shows sample figures where it has no live ones.
+  onMount(() => props.onPreview?.(true))
+  onCleanup(() => props.onPreview?.(false))
   const t = (key: string, params?: Record<string, string | number>) => ctx.t(key, params)
   const tn = (key: string, count: number) => t(`${key}.${count === 1 ? "one" : "other"}`, { count })
   const p = () => normalise(props.prefs.value)
@@ -111,6 +113,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
     { value: "auto", label: t("settings.provider.icon.auto") },
     ...Object.entries(LOGO_NAMES)
       .filter(([id]) => hasLogo(id))
+      .sort(([, a], [, b]) => a.localeCompare(b))
       .map(([id, label]) => ({ value: logoChoice(id), label })),
     { value: "initial", label: t("settings.provider.icon.initial") },
     ...PROVIDER_ICONS.map(icon => ({ value: icon as string, label: t(`icon.${icon}`) })),
@@ -287,8 +290,6 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
         </ctx.ui.Button>
       }
     >
-      <Preview ctx={ctx} prefs={p} t={t} />
-
       <div class="osb-tabs" role="tablist" aria-label={t("settings.tabs")} onKeyDown={onTabKey}>
         <For each={TABS}>
           {id => (
@@ -460,6 +461,12 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                 options={CONTEXT_WARN_CHOICES.map(v => ({ value: String(v), label: `${v} %` }))}
                 onChange={value => save({ contextWarnAt: Number(value) })}
               />
+            </ctx.ui.SettingsRow>
+            <ctx.ui.SettingsRow id="context-icon" title={t("settings.contextIcon")} description={t("settings.contextIcon.description")}>
+              <ctx.ui.Switch checked={p().contextIcon} label={t("settings.contextIcon")} hideLabel onChange={contextIcon => save({ contextIcon })} />
+            </ctx.ui.SettingsRow>
+            <ctx.ui.SettingsRow id="context-percent" title={t("settings.contextPercent")} description={t("settings.contextPercent.description")}>
+              <ctx.ui.Switch checked={p().contextPercent} label={t("settings.contextPercent")} hideLabel onChange={contextPercent => save({ contextPercent })} />
             </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="hide-host-context" title={t("settings.hideHostContext")} description={t("settings.hideHostContext.description")}>
               <ctx.ui.Switch checked={p().hideHostContext} label={t("settings.hideHostContext")} hideLabel onChange={hideHostContext => save({ hideHostContext })} />

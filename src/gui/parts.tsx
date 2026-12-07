@@ -1,12 +1,15 @@
 /** Small pieces shared by the cells and the detail views. */
-import { Show, type JSX } from "solid-js"
-import type { Tone } from "./env"
-import { PROVIDER_LOGOS } from "./provider-logos"
+import { Match, Show, Switch, createMemo, type JSX } from "solid-js"
+import type { IconName } from "@opencode/plugin/gui"
+import { choiceLogo, logoFor } from "../core/provider-logo"
+import type { Env, Tone } from "./env"
+import { hasLogo, PROVIDER_LOGOS, resolveLogo } from "./provider-logos"
 
 /** A provider's bundled monochrome logo; it paints with the current text colour. The markup is this package's own data. */
-export const Logo = (l: { id: string }) => (
-  <svg class="osb-logo osb-mark" aria-hidden="true" viewBox={PROVIDER_LOGOS[l.id]?.viewBox ?? "0 0 40 40"} innerHTML={PROVIDER_LOGOS[l.id]?.body ?? ""} />
-)
+export const Logo = (l: { id: string }) => {
+  const logo = () => PROVIDER_LOGOS[resolveLogo(l.id) ?? ""]
+  return <svg class="osb-logo osb-mark" aria-hidden="true" viewBox={logo()?.viewBox ?? "0 0 40 40"} innerHTML={logo()?.body ?? ""} />
+}
 
 export const Meter = (m: { value: number; tone?: Tone }) => (
   <span class="osb-meter" data-tone={m.tone} aria-hidden="true">
@@ -56,5 +59,34 @@ export function Tick(props: { value: string; class?: string; stale?: boolean }) 
     <span class={props.class ?? "osb-value"} classList={{ "osb-stale": props.stale === true }}>
       {props.value}
     </span>
+  )
+}
+
+const initialOf = (name: string) => (Array.from(name.trim()).find(c => /[\p{L}\p{N}]/u.test(c)) ?? "?").toUpperCase()
+
+/** A provider's mark: the choice the user made, else the provider's own monochrome logo, else its initial. */
+export const ProviderMark = (g: { env: Env; providerID: string; name: string }) => {
+  const mark = createMemo<{ kind: "logo"; id: string } | { kind: "icon"; name: string } | { kind: "initial" }>(() => {
+    const choice = g.env.prefs().providerIcons[g.providerID]
+    if (choice === "initial") return { kind: "initial" }
+    const logo = choice === undefined ? logoFor(g.providerID, hasLogo) : choiceLogo(choice)
+    if (logo && hasLogo(logo)) return { kind: "logo", id: logo }
+    if (choice !== undefined && !choiceLogo(choice)) return { kind: "icon", name: choice }
+    return { kind: "initial" }
+  })
+  return (
+    <Switch>
+      <Match when={mark().kind === "logo"}>
+        <Logo id={(mark() as { id: string }).id} />
+      </Match>
+      <Match when={mark().kind === "icon"}>
+        <span class="osb-icon osb-mark">
+          <g.env.ctx.ui.Icon name={(mark() as { name: string }).name as IconName} size="small" />
+        </span>
+      </Match>
+      <Match when={true}>
+        <span class="osb-initial osb-mark">{initialOf(g.name)}</span>
+      </Match>
+    </Switch>
   )
 }

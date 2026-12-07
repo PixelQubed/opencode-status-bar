@@ -68,6 +68,10 @@ export interface Prefs {
   readonly hideUnavailable: boolean
   /** Hide OpenCode's own context ring in the session header while the bar's context widget is on. */
   readonly hideHostContext: boolean
+  /** The context window's icon beside its gauge (off by default: the divider and its place at the end identify it). */
+  readonly contextIcon: boolean
+  /** The context window's percentage beside its gauge. */
+  readonly contextPercent: boolean
   /** Working-tree changes beside the branch. */
   readonly gitStatus: boolean
   /** When the working tree is read again: after session activity only, or also on a bounded timer. */
@@ -102,12 +106,14 @@ export interface Prefs {
 export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
   { id: "server", on: true, side: "start" },
   { id: "branch", on: true, side: "start" },
-  { id: "sessions", on: true, side: "start" },
-  { id: "model", on: true, side: "end" },
-  { id: "context", on: true, side: "end" },
-  { id: "tokens", on: true, side: "end" },
+  // Model and tokens are off by default, in place: switched on, the model follows the branch and tokens sit beside the
+  // context window.
+  { id: "model", on: false, side: "start" },
   { id: "allowance", on: true, side: "end" },
+  { id: "tokens", on: false, side: "end" },
+  { id: "context", on: true, side: "end" },
   // Extra OpenCode information, off until the user asks for it.
+  { id: "sessions", on: false, side: "start" },
   { id: "directory", on: false, side: "start" },
   { id: "title", on: false, side: "start" },
   { id: "mcp", on: false, side: "start" },
@@ -127,13 +133,15 @@ export const DEFAULT_PREFS: Prefs = {
   allowanceScope: "all",
   providerHidden: [],
   density: "compact",
-  hideUnavailable: false,
+  hideUnavailable: true,
   hideHostContext: true,
+  contextIcon: false,
+  contextPercent: true,
   gitStatus: true,
   gitRefresh: "activity",
   acpRefresh: "30s",
   usageRefresh: "auto",
-  gauge: "bar",
+  gauge: "ring",
   typeface: "host",
   size: "medium",
   spacing: "normal",
@@ -142,7 +150,7 @@ export const DEFAULT_PREFS: Prefs = {
   ringCenter: "none",
   ringWeight: "normal",
   compact: false,
-  providerStyle: "name",
+  providerStyle: "icon",
   providerNames: {},
   providerIcons: {},
 }
@@ -159,8 +167,25 @@ const isBuiltin = (id: string): id is WidgetId => (WIDGETS as readonly string[])
 export const CONTRIBUTED_ID = /^[a-z0-9][a-z0-9._:-]{0,47}$/
 const isKnownId = (id: string) => isBuiltin(id) || CONTRIBUTED_ID.test(id)
 
+/**
+ * The built-in layout 0.1.x shipped as its default, as `id:side:on` in order. A saved layout that is still exactly this
+ * was never arranged by the user (it is what Restore defaults or the first run stored), so it moves to the current
+ * default; any change the user made keeps their layout as it is.
+ */
+const PREVIOUS_DEFAULT_LAYOUT = [
+  "server:start:1", "branch:start:1", "sessions:start:1", "model:end:1", "context:end:1", "tokens:end:1", "allowance:end:1",
+  "directory:start:0", "title:start:0", "mcp:start:0", "requests:start:0", "duration:end:0", "cost:end:0", "clock:end:0",
+].join(",")
+const layoutOf = (widgets: readonly WidgetPref[]) => widgets.filter(w => isBuiltin(w.id)).map(w => `${w.id}:${w.side}:${w.on ? 1 : 0}`).join(",")
+
 /** Widgets in the saved order, each once, with any built-in widget added since appended with its default. */
 export function normaliseWidgets(saved: readonly WidgetPref[] | undefined): WidgetPref[] {
+  const out = normaliseSaved(saved)
+  if (layoutOf(out) !== PREVIOUS_DEFAULT_LAYOUT) return out
+  return [...DEFAULT_WIDGETS.map(w => ({ ...w })), ...out.filter(w => !isBuiltin(w.id))]
+}
+
+function normaliseSaved(saved: readonly WidgetPref[] | undefined): WidgetPref[] {
   const seen = new Set<string>()
   const out: WidgetPref[] = []
   for (const item of saved ?? []) {
@@ -210,8 +235,10 @@ export function normalise(saved: Saved | undefined): Prefs {
     providerHidden: Array.isArray(s.providerHidden) ? [...new Set(s.providerHidden.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))].slice(0, 64) : [],
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
     density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
-    hideUnavailable: s.hideUnavailable === true,
+    hideUnavailable: s.hideUnavailable !== false,
     hideHostContext: s.hideHostContext !== false,
+    contextIcon: s.contextIcon === true,
+    contextPercent: s.contextPercent !== false,
     gitStatus: s.gitStatus !== false,
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),

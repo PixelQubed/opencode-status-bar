@@ -13,9 +13,8 @@ import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
-import { choiceLogo, logoFor } from "../core/provider-logo"
-import { Gauge, Logo, Tick } from "./parts"
-import { hasLogo } from "./provider-logos"
+import { shortProviderName } from "../core/provider-logo"
+import { Gauge, ProviderMark, Tick } from "./parts"
 import type { ProviderView } from "./status"
 
 export interface CellHooks {
@@ -52,10 +51,8 @@ const BUILTIN_PRIORITY: Record<string, Priority> = {
 const ALLOWANCE_PRIORITY: Priority = "high"
 
 /** The first letter or digit of a name, upper case: the default mark for a provider without a chosen icon. */
-const initialOf = (name: string) => (Array.from(name.trim()).find(c => /[\p{L}\p{N}]/u.test(c)) ?? "?").toUpperCase()
 
 /** "Antigravity (ACP)" → "Antigravity", trimmed to a chip-sized name. */
-const shortName = (name: string) => middle(name.replace(/\s*\(.*\)\s*$/, ""), 14)
 
 export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions) {
   const { ctx, status, t, tn, locale, prefs } = env
@@ -257,6 +254,13 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   }
 
   // ---- Context window
+  /** OpenCode's own icon for the context window (its session context tab), so the cell reads as the same thing. */
+  const CONTEXT_ICON: IconName = "status"
+  /**
+   * The context window is not a provider allowance: its icon always sits beside its gauge (never inside the ring) and a
+   * divider sets it apart from the allowances. A ring holds its percentage when the user chose that, else nothing.
+   */
+  const contextCentre = () => (prefs().ringCenter === "percent" ? "percent" : "none")
   const contextTone = (): Tone => {
     const c = status.context()
     if (!c || c.percent === undefined) return undefined
@@ -267,21 +271,41 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     priority: BUILTIN_PRIORITY.context!,
     name: t("widget.context"),
     summary: () => {
-      const c = status.session() && status.context()
-      if (!c) return undefined
+      if (!status.session()) return undefined
+      const c = status.context()
+      if (!c) return t("na")
       return c.percent !== undefined ? pct(c.percent, locale()) : compact(c.used, locale())
     },
     tone: contextTone,
+    // In a session the cell is always there, so the bar keeps its shape (the context window last, by default). Before
+    // the first step with token usage it says so, rather than showing 0 %: the figure is not known yet.
     cell: () => (
-      <Show when={status.session() && status.context()}>
+      <Show when={status.session()}>
+        <Show
+          when={status.context()}
+          fallback={
+            <Cell id="context" priority={context.priority} icon={prefs().contextIcon ? CONTEXT_ICON : undefined} label={t("label.context")} tone="muted" tip={`${t("widget.context")}: ${t("context.none")}`}>
+              <Tick value={t("na")} />
+            </Cell>
+          }
+        >
         {c => {
           const tip = () =>
             c().limit ? `${t("widget.context")}: ${whole(c().used, locale())} / ${whole(c().limit!, locale())} (${pct(c().percent!, locale())})` : `${t("widget.context")}: ${whole(c().used, locale())}`
           return (
-            <Cell id="context" priority={context.priority} label={t("label.context")} tone={contextTone()} tip={tip()}>
+            <Cell
+              id="context"
+              priority={context.priority}
+              icon={prefs().contextIcon ? CONTEXT_ICON : undefined}
+              label={t("label.context")}
+              tone={contextTone()}
+              tip={tip()}
+            >
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
-                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} center={prefs().ringCenter} icon={<ctx.ui.Icon name="brain" size="small" />} />
-                <Tick value={pct(c().percent!, locale())} />
+                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} center={contextCentre()} />
+                <Show when={prefs().contextPercent}>
+                  <Tick value={pct(c().percent!, locale())} />
+                </Show>
               </Show>
               <Show when={env.detailed() && c().limit}>
                 <span class="osb-sub">
@@ -291,6 +315,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             </Cell>
           )
         }}
+        </Show>
       </Show>
     ),
   }
@@ -422,32 +447,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     tip: () => t("requests.tip"),
   })
 
-  /** A provider's mark: the choice the user made, else the provider's own monochrome logo, else its initial. */
-  const Glyph = (g: { providerID: string; name: string }) => {
-    const mark = createMemo<{ kind: "logo"; id: string } | { kind: "icon"; name: string } | { kind: "initial" }>(() => {
-      const choice = prefs().providerIcons[g.providerID]
-      if (choice === "initial") return { kind: "initial" }
-      const logo = choice === undefined ? logoFor(g.providerID, hasLogo) : choiceLogo(choice)
-      if (logo && hasLogo(logo)) return { kind: "logo", id: logo }
-      if (choice !== undefined && !choiceLogo(choice)) return { kind: "icon", name: choice }
-      return { kind: "initial" }
-    })
-    return (
-      <Switch>
-        <Match when={mark().kind === "logo"}>
-          <Logo id={(mark() as { id: string }).id} />
-        </Match>
-        <Match when={mark().kind === "icon"}>
-          <span class="osb-icon osb-mark">
-            <ctx.ui.Icon name={(mark() as { name: string }).name as IconName} size="small" />
-          </span>
-        </Match>
-        <Match when={true}>
-          <span class="osb-initial osb-mark">{initialOf(g.name)}</span>
-        </Match>
-      </Switch>
-    )
-  }
+  const Glyph = (g: { providerID: string; name: string }) => <ProviderMark env={env} providerID={g.providerID} name={g.name} />
 
   // ---- Allowances: one cell per provider
   const providerList = () =>
@@ -499,7 +499,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       return withShare.length <= 2 ? withShare : [withShare[0]!, withShare[withShare.length - 1]!]
     }
     /** How the provider is named in the cell: the user's own name as typed, else OpenCode's, shortened. */
-    const label = () => prefs().providerNames[providerID] ?? shortName(name())
+    const label = () => prefs().providerNames[providerID] ?? shortProviderName(name())
     const style = () => (env.squeeze() >= 3 ? "icon" : prefs().providerStyle)
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {

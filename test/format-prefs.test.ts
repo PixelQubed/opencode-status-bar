@@ -77,14 +77,19 @@ describe("preferences", () => {
     expect(p.usageRefresh).toBe("open")
   })
   test("resetting one widget restores its default place without touching the others", () => {
-    const moved = move(move(DEFAULT_PREFS.widgets, "tokens", -1), "tokens", -1).map(w => (w.id === "tokens" ? { ...w, on: false, side: "start" as const } : w))
-    const reset = resetWidget(moved, "tokens")
+    const moved = move(move(DEFAULT_PREFS.widgets, "allowance", -1), "allowance", -1).map(w => (w.id === "allowance" ? { ...w, on: false, side: "start" as const } : w))
+    const reset = resetWidget(moved, "allowance")
     expect(reset.map(w => w.id)).toEqual(DEFAULT_PREFS.widgets.map(w => w.id))
-    expect(reset.find(w => w.id === "tokens")).toEqual({ id: "tokens", on: true, side: "end" })
+    expect(reset.find(w => w.id === "allowance")).toEqual({ id: "allowance", on: true, side: "end" })
     expect(resetWidget(DEFAULT_PREFS.widgets, "acme.build").at(-1)).toEqual({ id: "acme.build", on: true, side: "end" })
   })
   test("sides and moves", () => {
-    expect(side(DEFAULT_PREFS, "start")).toEqual(["server", "branch", "sessions"])
+    // Server and branch on the left; allowances, then the context window last on the right. Model, tokens and activity
+    // are off, in place: the model after the branch, tokens beside the context window.
+    expect(side(DEFAULT_PREFS, "start")).toEqual(["server", "branch"])
+    expect(side(DEFAULT_PREFS, "end")).toEqual(["allowance", "context"])
+    for (const id of ["model", "tokens", "sessions"]) expect(DEFAULT_PREFS.widgets.find(w => w.id === id)?.on).toBe(false)
+    expect(DEFAULT_PREFS.widgets.map(w => w.id).slice(0, 6)).toEqual(["server", "branch", "model", "allowance", "tokens", "context"])
     const moved = move(DEFAULT_PREFS.widgets, "branch", -1)
     expect(moved.map(w => w.id).slice(0, 2)).toEqual(["branch", "server"])
     expect(move(DEFAULT_PREFS.widgets, "server", -1)).toEqual([...DEFAULT_PREFS.widgets])
@@ -114,9 +119,11 @@ describe("OpenCode's context ring", () => {
 })
 
 describe("gauge and 0.1.x migration", () => {
-  test("defaults are a bar and automatic OpenCode meters; bad values are repaired", () => {
-    expect(normalise(undefined)).toMatchObject({ gauge: "bar", usageRefresh: "auto" })
-    expect(normalise({ gauge: "donut" as never })).toMatchObject({ gauge: "bar" })
+  test("defaults are rings, automatic OpenCode meters and no unreadable providers; bad values are repaired", () => {
+    expect(normalise(undefined)).toMatchObject({ gauge: "ring", usageRefresh: "auto", hideUnavailable: true, contextIcon: false, contextPercent: true })
+    expect(normalise({ contextIcon: true, contextPercent: false })).toMatchObject({ contextIcon: true, contextPercent: false })
+    expect(normalise({ gauge: "donut" as never })).toMatchObject({ gauge: "ring" })
+    expect(normalise({ gauge: "bar", hideUnavailable: false })).toMatchObject({ gauge: "bar", hideUnavailable: false })
   })
   test("global monitoring becomes the all-providers scope, and manual meters become automatic", () => {
     expect(normalise({ allowanceScope: "active", globalUsage: true } as never).allowanceScope).toBe("all")
@@ -144,9 +151,9 @@ describe("look and extra widgets", () => {
 
 describe("compact mode and provider marks", () => {
   test("defaults, and unknown values fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ compact: false, providerStyle: "name", providerNames: {}, providerIcons: {} })
+    expect(normalise(undefined)).toMatchObject({ compact: false, providerStyle: "icon", providerNames: {}, providerIcons: {} })
     expect(normalise({ compact: true, providerStyle: "both" })).toMatchObject({ compact: true, providerStyle: "both" })
-    expect(normalise({ compact: "yes" as never, providerStyle: "logo" as never })).toMatchObject({ compact: false, providerStyle: "name" })
+    expect(normalise({ compact: "yes" as never, providerStyle: "logo" as never })).toMatchObject({ compact: false, providerStyle: "icon" })
   })
   test("custom names are cleaned and bounded; icons must be from the host list", () => {
     const prefs = normalise({
@@ -159,5 +166,19 @@ describe("compact mode and provider marks", () => {
     expect(prefs.providerNames.long).toHaveLength(24)
     expect(prefs.providerIcons).toEqual({ openai: "brain", claude: "key" })
     expect(normalise({ providerNames: "x" as never, providerIcons: [] as never })).toMatchObject({ providerNames: {}, providerIcons: {} })
+  })
+})
+
+describe("0.1.x default layout", () => {
+  const OLD = ["server", "branch", "sessions", "model", "context", "tokens", "allowance"].map((id, i) => ({ id, on: true, side: i < 3 ? "start" : "end" }) as const)
+  const OFF = [["directory", "start"], ["title", "start"], ["mcp", "start"], ["requests", "start"], ["duration", "end"], ["cost", "end"], ["clock", "end"]].map(([id, side]) => ({ id, on: false, side }) as never)
+  test("an untouched 0.1.x layout moves to the current default; contributed widgets stay", () => {
+    const moved = normalise({ widgets: [...OLD, ...OFF, { id: "acme.build", on: true, side: "end" }] as never })
+    expect(side(moved, "start")).toEqual(["server", "branch"])
+    expect(side(moved, "end")).toEqual(["allowance", "context", "acme.build"])
+  })
+  test("a layout the user arranged is kept", () => {
+    const mine = [OLD[1], OLD[0], ...OLD.slice(2), ...OFF] as never
+    expect(side(normalise({ widgets: mine }), "start")).toEqual(["branch", "server", "sessions"])
   })
 })

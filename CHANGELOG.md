@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.2.0-rc.1 (2026-12-07)
+## 0.2.0-rc.2 (2026-12-07)
 
-First release candidate of 0.2.0. Qualified against OpenCode Desktop 2.4.5 on Windows (docs/qualification.md). 1.0.0
+First published release candidate of 0.2.0 (0.2.0-rc.1 was packed for review and never published; its changes are
+included here). Qualified against OpenCode Desktop 2.4.5 on Windows (docs/qualification.md). 1.0.0
 needs the owner's acceptance.
 
 ### Research
@@ -50,17 +51,44 @@ needs the owner's acceptance.
 ### Look
 - Polish shared with the Extension Manager: warning and success text are mixed with the body text so they keep AA
   contrast on light and dark themes (gauges and dots keep the pure state colour); state badges and tags are a faint
-  wash of their colour; dividers in the detail view are soft at both ends; the detail popover has a lighter border and
-  a layered shadow; focus rings fall back to the system highlight colour.
+  wash of their colour; focus rings fall back to the system highlight colour.
+- The detail view is calmer: a hairline border in the text colour at low strength instead of the theme's border
+  colour, a soft shadow, and a faint focus ring when it opens by keyboard (cells keep the full ring; Windows high
+  contrast keeps a solid border and ring). A provider's detail opens with its logo and name; each window or balance is
+  a soft card with its figure on the right, a full-width rounded meter, its reset, and where the figure came from in
+  quieter text; other providers are listed with their logos; a hairline separates the actions.
+- Provider logos: every monochrome mark in OpenCode's own provider sprite (76, up from 22), with regional and plan
+  variants pointing at their company's mark (`zai-coding-plan`, `minimax-cn`, `google-vertex` and so on). OpenCode's
+  generic placeholder shape is no longer shown as if it were a provider's logo (LM Studio and Synthetic had it): those
+  providers show their initial. Marks drawn in fixed colours, and three very large ones, are left out.
+- Provider names in the bar are shortened by dropping a plan or gateway suffix, then to the first word, instead of
+  being cut from the middle ("Z.AI Coding Plan" was "Z.AI Co…g Plan", now "Z.AI").
+- The context window stands apart from the allowances: it is last on the bar, after a divider (tokens, when on, sit
+  beside it inside that divider), and before the session's first step it shows "—" instead of disappearing, so the
+  bar keeps its shape. Two new switches in Widget options: **Context window percentage** (on) and **Context window
+  icon** (off; OpenCode's own context icon). A ring that holds an icon never holds one for the context window.
+- The "Last observed" line in a provider's detail has room above and below; a style rule had been removing its
+  margin.
 - An estimated figure (only ever another plugin's) carries "≈" in the bar and in the detail's list of other providers,
   and the detail tags estimated and calculated figures, so neither reads as a reported one.
 - Settings shows each usage source's state as a coloured tag (working, failing, not applicable, off).
 - A provider OpenCode has not named (such as one another plugin reports) is shown by a readable name ("Z.AI Coding
   Plan", "DeepSeek") instead of its raw id.
 
+### Defaults
+- Rings with the provider's logo, instead of slim bars with its name.
+- On by default: server and branch at the start; allowances, then the context window last, at the end. Model, tokens
+  and activity are off, in place: switched on, the model follows the branch and tokens sit beside the context window.
+- Providers that have not reported a figure are left out until they do.
+- Saved preferences are kept. A saved widget layout that is still exactly 0.1.x's default moves to the new one (it was
+  never arranged by hand); any other layout is left as it is. The other new defaults apply to a new installation and
+  to **Restore defaults**.
+
 ### Settings
-- A sample of the bar at the top of the page follows every choice as it is made, with fixed sample figures (a
-  normal share, a near-limit one and a balance), so the look can be judged without waiting for telemetry.
+- The bar itself is the preview: every choice applies to it at once, so the page has no separate sample. The settings
+  page has no session, so while it is open the bar fills the cells it has no live figure for with sample ones (branch,
+  model, context window, tokens, and sample allowances when no provider has reported any), shows a **Preview** tag,
+  and opens no detail view. Live figures always win; leaving the page ends the preview.
 - Four tabs: Appearance, Widgets, Providers and Advanced, as segmented buttons with arrow-key, Home and End
   navigation. Settings search still finds every row: inactive tabs stay laid out but clipped and inert, and the page
   opens the tab of the row search marks.

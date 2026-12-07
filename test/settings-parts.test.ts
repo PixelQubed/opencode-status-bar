@@ -4,7 +4,8 @@ import { DEFAULT_WIDGETS, moveTo } from "../src/core/prefs"
 import type { SourceHealth } from "../src/core/telemetry"
 import { i18n } from "../src/i18n"
 import { TABS } from "../src/gui/settings"
-import { sampleTone } from "../src/gui/preview"
+import { withPreview } from "../src/gui/preview"
+import type { Status } from "../src/gui/status"
 
 const source = (s: Partial<SourceHealth> & { id: string }): SourceHealth => ({ tier: "endpoint", state: "idle", reason: "pending", ...s }) as SourceHealth
 
@@ -55,15 +56,48 @@ describe("drag to reorder", () => {
 })
 
 describe("settings page", () => {
-  test("the preview colours shares as the bar does", () => {
-    expect(sampleTone(34, 80)).toBeUndefined()
-    expect(sampleTone(81, 80)).toBe("warning")
-    expect(sampleTone(96, 80)).toBe("danger")
-  })
   test("every tab and provider state has copy", () => {
     const en = i18n.en as Record<string, string>
     for (const tab of TABS) expect(en[`settings.tab.${tab}`]).toBeDefined()
     for (const state of ["reporting", "waiting", "unavailable", "error", "off"]) expect(en[`settings.provider.state.${state}`]).toBeDefined()
-    for (const key of ["settings.tabs", "settings.preview.label", "settings.preview.hidden", "settings.drag", "settings.provider.uncovered", "settings.provider.via"]) expect(en[key]).toBeDefined()
+    for (const key of ["settings.tabs", "settings.drag", "settings.provider.uncovered", "settings.provider.via"]) expect(en[key]).toBeDefined()
+  })
+})
+
+describe("the bar as its own preview", () => {
+  const live = {
+    now: () => 1_000_000,
+    session: () => undefined,
+    vcs: () => undefined,
+    tree: () => undefined,
+    directory: () => undefined,
+    model: () => undefined,
+    context: () => undefined,
+    tokens: () => undefined,
+    facts: () => undefined,
+    activity: () => undefined,
+    providers: () => [],
+  } as unknown as Status
+  test("sample figures only while the settings page is open, labelled as a preview", () => {
+    let on = false
+    const s = withPreview(live, () => on)
+    expect(s.previewing()).toBe(false)
+    expect(s.session()).toBeUndefined()
+    expect(s.providers()).toEqual([])
+    on = true
+    expect(s.previewing()).toBe(true)
+    expect(s.session()).toBeDefined()
+    expect(s.context()?.percent).toBe(42)
+    expect(s.model()?.name).toBe("Claude Sonnet")
+    expect(s.providers().map(p => p.providerID)).toEqual(["anthropic", "openrouter", "zai-coding-plan"])
+    expect(i18n.en["preview.tag" as keyof typeof i18n.en]).toBeDefined()
+  })
+  test("live figures win, and a routed session ends the preview", () => {
+    const real = { providerID: "openai", windows: [{}], balances: [] }
+    const s = withPreview({ ...live, providers: () => [real] } as unknown as Status, () => true)
+    expect(s.providers()).toEqual([real] as never)
+    const routed = withPreview({ ...live, session: () => ({ id: "s" }) } as unknown as Status, () => true)
+    expect(routed.previewing()).toBe(false)
+    expect(routed.context()).toBeUndefined()
   })
 })

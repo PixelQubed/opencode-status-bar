@@ -12,7 +12,7 @@ import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
 import type { Contributions } from "./contrib"
 import { ManagerRestart } from "./manager"
 import { toneOf, type Env } from "./env"
-import { Meter, Row } from "./parts"
+import { Meter, ProviderMark, Row } from "./parts"
 import type { ProviderView } from "./status"
 
 export interface DetailActions {
@@ -88,7 +88,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         <Show when={w().source === "acp-cooldown" && w().status}>
           <span class="osb-meta">{w().status}</span>
         </Show>
-        <span class="osb-meta">
+        <span class="osb-meta osb-prov">
           {[t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
             .filter(Boolean)
             .join(" · ")}
@@ -121,7 +121,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
           </Show>
           <span>{money(b().amount, b().currency, locale())}</span>
         </div>
-        <span class="osb-meta">{[t(`allowance.basis.${b().basis}`), t(`allowance.source.${b().source}`), t("allowance.seen", { age: age(status.now() - b().observedAt) })].join(" · ")}</span>
+        <span class="osb-meta osb-prov">{[t(`allowance.basis.${b().basis}`), t(`allowance.source.${b().source}`), t("allowance.seen", { age: age(status.now() - b().observedAt) })].join(" · ")}</span>
         <Show when={b().fields.length > 0}>
           <span class="osb-meta osb-mono" title={b().fields.join("\n")}>
             {middle(b().fields.join(", "), 90)}
@@ -214,19 +214,24 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     }
     return (
       <>
-        <h2>{d.provider.name}</h2>
-        <Show when={d.provider.account || d.provider.contributor}>
-          <p class="osb-meta">
-            {[d.provider.account ? t("allowance.account", { account: d.provider.account }) : "", d.provider.contributor ? t("allowance.contributor", { name: d.provider.contributor }) : ""].filter(Boolean).join(" · ")}
-          </p>
-        </Show>
+        <div class="osb-head">
+          <ProviderMark env={env} providerID={d.provider.providerID} name={d.provider.name} />
+          <div class="osb-head-text">
+            <h2>{d.provider.name}</h2>
+            <Show when={d.provider.account || d.provider.contributor}>
+              <p class="osb-meta">
+                {[d.provider.account ? t("allowance.account", { account: d.provider.account }) : "", d.provider.contributor ? t("allowance.contributor", { name: d.provider.contributor }) : ""].filter(Boolean).join(" · ")}
+              </p>
+            </Show>
+          </div>
+        </div>
         <Show
           when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
         >
           <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} />}</For>
           <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>
-          <p class="osb-meta">{refreshed()}</p>
+          <p class="osb-meta osb-refreshed">{refreshed()}</p>
         </Show>
         <Show when={d.provider.others > 0}>
           <p class="osb-meta">{tn("allowance.otherAccounts", d.provider.others)}</p>
@@ -258,7 +263,10 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                 const balance = () => (head() ? undefined : p.balances[0])
                 return (
                   <li data-tone={toneOf(balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))}>
-                    <span>{middle(p.name, 22)}</span>
+                    <span class="osb-other-name">
+                      <ProviderMark env={env} providerID={p.providerID} name={p.name} />
+                      <span title={p.name}>{p.name}</span>
+                    </span>
                     <span>
                       {head()?.usedPercent !== undefined ? `${basisOf(head()) === "estimated" ? "≈" : ""}${pct(env.shown(head()!.usedPercent!), locale())}` : balance() ? money(balance()!.amount, balance()!.currency, locale()) : t("na")}
                       {head()?.resetsAt && head()!.resetsAt! > status.now() ? ` · ${countdown(head()!.resetsAt! - status.now())}` : ""}

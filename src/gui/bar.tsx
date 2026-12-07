@@ -16,6 +16,7 @@ import { createDetails, type Detail } from "./details"
 import { createEnv, toneOf, type Env, type Priority, type Tone } from "./env"
 import { CLOSE_MS, LEAVE_MS, reducedMotion } from "./motion"
 import { Popover } from "./popover"
+import { withPreview } from "./preview"
 import { createWidgets } from "./widgets"
 import type { Status } from "./status"
 
@@ -30,7 +31,9 @@ const TIER_MEDIUM = 680
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
-export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions }) {
+type BarProps = { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions; previewing?: () => boolean }
+
+export function Bar(props: BarProps) {
   return (
     <Show when={props.prefs().visible}>
       <BarBody {...props} />
@@ -38,8 +41,9 @@ export function Bar(props: { ctx: Context; status: Status; prefs: () => Prefs; o
   )
 }
 
-function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions }) {
-  const { ctx, status } = props
+function BarBody(props: BarProps) {
+  const { ctx } = props
+  const status = withPreview(props.status, () => props.previewing?.() === true)
   const env: Env = createEnv(ctx, status, props.prefs)
   const { t } = env
   const ledger = props.diag.ledger("bar")
@@ -104,6 +108,8 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
   }
   const isOpen = (id: string) => open()?.id === id && !closing()
   const toggle = (id: string, el: HTMLElement) => {
+    // Sample figures have no detail to show.
+    if (status.previewing()) return
     const current = open()
     if (current?.id === id && !closing()) return close(false)
     if (closing()) finishClose()
@@ -113,6 +119,9 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
     if (id.startsWith("allowance:")) void status.reload()
   }
   // A tier change can remove the cell a detail view hangs from.
+  createEffect(() => {
+    if (status.previewing()) finishClose()
+  })
   createEffect(() => {
     tier()
     const current = open()
@@ -176,7 +185,7 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
   const Slot = (s: { id: string }) => {
     const on = () => props.prefs().widgets.find(w => w.id === s.id)?.on === true
     return (
-      <span class="osb-slot" data-leaving={leaving().has(s.id) && !on() ? "" : undefined}>
+      <span class="osb-slot" data-slot={s.id} data-leaving={leaving().has(s.id) && !on() ? "" : undefined}>
         <For each={widgets.cellIds(s.id)}>
           {cid => {
             const w = widgets.widgetFor(cid)
@@ -238,9 +247,17 @@ function BarBody(props: { ctx: Context; status: Status; prefs: () => Prefs; open
         data-weight={props.prefs().ringWeight}
         data-compact={props.prefs().compact ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
+        data-preview={status.previewing() ? "" : undefined}
         onKeyDown={onKeyDown}
       >
         <div class="osb-group" data-side="start">
+          <Show when={status.previewing()}>
+            <ctx.ui.Tooltip value={t("preview.tip")} placement="top">
+              <span class="osb-preview-tag" tabIndex={0} aria-label={t("preview.tip")}>
+                {t("preview.tag")}
+              </span>
+            </ctx.ui.Tooltip>
+          </Show>
           <For each={start()}>{id => <Slot id={id} />}</For>
         </div>
         <div class="osb-group" data-side="end">

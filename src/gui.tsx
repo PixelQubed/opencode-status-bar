@@ -4,6 +4,7 @@
  */
 import { Command, Plugin, SettingsPage, Slot, Store, Style, createKeyed } from "@opencode/plugin/gui"
 import { Schema } from "effect"
+import { createSignal } from "solid-js"
 import { Diagnostics } from "./core/ledger"
 import { DEFAULT_PREFS, normalise, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
@@ -29,6 +30,8 @@ const prefsSchema = Schema.Struct({
   density: optional(Schema.Literals(["compact", "detailed"])),
   hideUnavailable: optional(Schema.Boolean),
   hideHostContext: optional(Schema.Boolean),
+  contextIcon: optional(Schema.Boolean),
+  contextPercent: optional(Schema.Boolean),
   gitStatus: optional(Schema.Boolean),
   gitRefresh: optional(Schema.Literals(["activity", "1m", "5m"])),
   acpRefresh: optional(Schema.Literals(["off", "30s", "1m", "5m"])),
@@ -77,11 +80,13 @@ export default Plugin.define({
       },
     )
     const openSettings = () => ctx.layout.settings(PAGE)
+    // True while the Status bar settings page is open: the bar then previews itself with sample figures.
+    const [previewing, setPreviewing] = createSignal(false)
 
     ctx.add(Style, styles)
     ctx.add(Slot, {
       at: "window.bottom",
-      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} />,
+      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} previewing={previewing} />,
     })
     ctx.add(SettingsPage, (): SettingsPage => ({
       id: PAGE,
@@ -111,13 +116,15 @@ export default Plugin.define({
         { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold warning" },
         { id: "context-warn", title: ctx.t("settings.contextWarn"), keywords: "context threshold warning" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
+        { id: "context-icon", title: ctx.t("settings.contextIcon"), keywords: "status bar context window icon logo symbol" },
+        { id: "context-percent", title: ctx.t("settings.contextPercent"), keywords: "status bar context window percentage percent number figure" },
         { id: "git-status", title: ctx.t("settings.gitStatus"), keywords: "git working tree changes branch" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },
         { id: "acp-refresh", title: ctx.t("settings.acpRefresh"), keywords: "antigravity refresh interval cooldown" },
         { id: "usage-refresh", title: ctx.t("settings.usageRefresh"), keywords: "opencode go usage refresh" },
         { id: "diag-status", title: ctx.t("diag.status"), keywords: "diagnostics resources timers listeners" },
       ],
-      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(forget)} />,
+      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(forget)} onPreview={setPreviewing} />,
     }))
     ctx.add(Command, (): Command => ({
       id: "toggle",

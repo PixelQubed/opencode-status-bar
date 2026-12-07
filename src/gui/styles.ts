@@ -16,8 +16,10 @@ const warnText = "color-mix(in srgb, var(--v2-state-fg-warning) 55%, var(--v2-te
 const successText = "color-mix(in srgb, var(--v2-state-fg-success) 80%, var(--v2-text-text-base))"
 const dangerText = "var(--v2-state-fg-danger)"
 const focus = "2px solid var(--v2-border-border-focus, Highlight)"
-const rule = "linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--v2-text-text-base, #8a8a8a) 22%, transparent) 50%, transparent 100%)"
 /** A small tag: the tone's text colour on a faint wash of the same colour. */
+/** A hairline in the text colour at low strength: it separates without drawing the eye, on light and dark themes. */
+const hairline = (strength: number) => `color-mix(in srgb, var(--v2-text-text-base, #8a8a8a) ${strength}%, transparent)`
+const popShadow = "0 2px 6px rgb(0 0 0 / 0.07), 0 12px 32px rgb(0 0 0 / 0.14)"
 const wash = (selector: string, colour: string) => `${selector} { color: ${colour}; background: color-mix(in srgb, ${colour} 13%, transparent); }`
 
 export const styles = `
@@ -81,6 +83,32 @@ export const styles = `
   flex-shrink: 0;
 }
 .osb-group[data-side="end"] { margin-inline-start: auto; justify-content: flex-end; }
+/* While Status bar settings is open the bar previews itself with sample figures; the tag says so. */
+.osb-bar:not([data-sep]) .osb-slot[data-slot="tokens"]:not(:empty) + .osb-slot[data-slot="context"]::before { content: none; }
+.osb-preview-tag {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--v2-text-text-muted);
+  background: color-mix(in srgb, var(--v2-text-text-base, #8a8a8a) 8%, transparent);
+  outline-offset: 1px;
+}
+.osb-preview-tag:focus-visible { outline: ${focus}; }
+.osb-bar[data-preview] .osb-cell { cursor: default; }
+/* The session's own figures (tokens and the context window) stand apart from the allowances: a divider before the
+   first of them (when dividers are off; on, there is one already), none between them. */
+.osb-bar:not([data-sep]) .osb-group > .osb-slot:not(:empty) ~ .osb-slot[data-slot="context"]:not(:empty)::before,
+.osb-bar:not([data-sep]) .osb-group > .osb-slot:not(:empty) ~ .osb-slot[data-slot="tokens"]:not(:empty)::before {
+  content: "";
+  width: 1px;
+  height: 12px;
+  margin-inline: 2px var(--osb-gap);
+  background: var(--v2-border-border-muted);
+  flex-shrink: 0;
+}
 .osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
 
 .osb-cell {
@@ -131,7 +159,7 @@ export const styles = `
 }
 .osb-provider { opacity: 0.85; }
 /* A provider's mark: its monochrome logo (painted in the text colour); a provider with no logo shows its initial. */
-.osb-logo { width: 1.25em; height: 1.25em; flex-shrink: 0; color: var(--v2-text-text-base); opacity: 0.9; }
+.osb-logo { width: 1.25em; height: 1.25em; flex-shrink: 0; color: var(--v2-text-text-base); fill: currentColor; opacity: 0.9; }
 /* A provider mark never takes a usage colour, whatever the cell reports. */
 .osb-cell .osb-mark, .osb-cell .osb-mark * { color: var(--v2-text-text-base); }
 .osb-ring-glyph .osb-logo { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); }
@@ -196,11 +224,11 @@ export const styles = `
   max-width: min(380px, calc(100vw - 16px));
   max-height: min(70vh, 520px);
   overflow: auto;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 0.5px solid var(--v2-border-border-base);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid ${hairline(9)};
   background: var(--v2-background-bg-layer-01);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 10px 28px rgb(0 0 0 / 0.22);
+  box-shadow: ${popShadow};
   color: var(--v2-text-text-base);
   font-family: var(--v2-font-family-sans, system-ui, sans-serif);
   font-size: 12px;
@@ -208,8 +236,21 @@ export const styles = `
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
-.osb-pop:focus-visible { outline: ${focus}; outline-offset: -2px; }
-.osb-pop h2 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+/* The view takes focus when it opens; a soft ring says so without outshining its content (cells keep the full ring). */
+.osb-pop:focus { outline: none; }
+.osb-pop:focus-visible { box-shadow: 0 0 0 1px color-mix(in srgb, var(--v2-border-border-focus, Highlight) 45%, transparent), ${popShadow}; }
+@media (forced-colors: active) { .osb-pop { border-color: CanvasText; } .osb-pop:focus-visible { outline: 2px solid Highlight; } }
+.osb-pop h2 { margin: 0 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.osb-pop p.osb-meta { margin: 0; }
+.osb-head { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; min-width: 0; }
+.osb-head-text { display: grid; min-width: 0; }
+.osb-head h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osb-head .osb-logo { width: 20px; height: 20px; }
+.osb-head .osb-initial { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
+.osb-head .osb-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; }
+/* Under the cards, with room above and below so it reads as a footnote to them, not as part of the list after it. */
+.osb-pop p.osb-refreshed { margin: 10px 0 12px; padding-inline: 2px; }
+.osb-pop p.osb-refreshed ~ h3:first-of-type { margin-top: 0; }
 .osb-pop h3 {
   margin: 10px 0 4px;
   font-size: 10px;
@@ -236,21 +277,30 @@ export const styles = `
 .osb-list li[data-tone="warning"] { color: ${warnText}; }
 .osb-list li[data-tone="muted"] { color: var(--v2-text-text-faint); }
 .osb-others li, .osb-files li { justify-content: space-between; }
+.osb-others { gap: 0; }
+.osb-others li { gap: 12px; padding: 3px 0; }
+.osb-other-name { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; }
+.osb-other-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osb-others .osb-logo { width: 14px; height: 14px; }
+.osb-others .osb-initial { width: 16px; height: 16px; border-radius: 4px; font-size: 9px; }
 .osb-others li > span:last-child, .osb-files li > span:last-child { flex-shrink: 0; }
 .osb-files [data-kind="added"] { color: ${successText}; }
 .osb-files [data-kind="deleted"] { color: ${dangerText}; }
 
-.osb-win { position: relative; display: grid; gap: 3px; padding: 7px 0 6px; }
-.osb-win + .osb-win::before { content: ""; position: absolute; top: 0; inset-inline: 0; height: 1px; background: ${rule}; pointer-events: none; }
-.osb-win:first-of-type { padding-top: 2px; }
-.osb-win-head { display: flex; align-items: baseline; gap: 8px; }
+/* Each window or balance is a soft card: name and figure on top, a full-width meter, then when it resets and where the
+   figure comes from, quieter. */
+.osb-win { display: grid; gap: 4px; padding: 9px 10px; border-radius: 8px; background: ${hairline(4)}; }
+.osb-win + .osb-win { margin-top: 6px; }
+.osb-win-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .osb-win-head > b { font-weight: 600; }
-.osb-win-head > span { margin-inline-start: auto; }
-.osb-win .osb-meter { width: 100%; height: 5px; }
+.osb-win-head > span:last-child { margin-inline-start: auto; font-size: 13px; font-weight: 600; }
+.osb-win .osb-meter { width: 100%; height: 6px; border-radius: 3px; margin: 2px 0 1px; background: ${hairline(10)}; }
+.osb-win .osb-meter > span { border-radius: 3px; }
+.osb-win .osb-prov { color: var(--v2-text-text-faint, var(--v2-text-text-muted)); font-size: 10.5px; }
 .osb-win[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
 .osb-win[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
 .osb-win[data-tone="success"] { --osb-tone: var(--v2-text-text-base); }
-.osb-win .osb-meter { color: var(--osb-tone, var(--v2-text-text-faint)); }
+.osb-win .osb-meter { color: var(--osb-tone, var(--v2-text-text-muted)); }
 .osb-badge, .osb-tag {
   display: inline-block;
   padding: 0 5px;
@@ -267,7 +317,7 @@ ${wash('.osb-badge[data-tone="warning"], .osb-tag[data-tone="warning"]', warnTex
 ${wash('.osb-badge[data-tone="danger"], .osb-tag[data-tone="danger"]', dangerText)}
 ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-meta { color: var(--v2-text-text-muted); font-size: 11px; line-height: 15px; }
-.osb-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; }
+.osb-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; padding-top: 8px; border-top: 1px solid ${hairline(8)}; flex-wrap: wrap; }
 
 /* Overflow menu */
 .osb-menu { list-style: none; margin: -4px -6px; padding: 0; display: grid; gap: 1px; }
@@ -293,10 +343,6 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 /* Settings */
 .osb-order { display: inline-flex; align-items: center; gap: 4px; }
 /* Settings: a sample bar, segmented tabs, and drag-to-reorder marks. */
-.osb-preview { margin: 0; padding: 12px 0 2px; border-radius: 8px; border: 0.5px solid var(--v2-border-border-base, rgba(128,128,128,.25)); background: var(--v2-background-bg-layer-01, transparent); overflow: hidden; }
-.osb-preview .osb-bar { height: auto; min-height: var(--osb-h); flex-wrap: wrap; row-gap: 6px; padding-bottom: 10px; pointer-events: none; }
-.osb-preview .osb-group { overflow: visible; flex-wrap: wrap; row-gap: 6px; }
-.osb-preview-note { margin: 0; padding: 0 12px 10px; font-size: 12px; color: var(--v2-text-text-faint, var(--v2-text-text-muted)); }
 .osb-tabs { display: inline-flex; align-self: flex-start; width: max-content; max-width: 100%; overflow-x: auto; gap: 2px; padding: 2px; margin: 0 0 4px; border-radius: 8px; background: var(--v2-background-bg-layer-02, rgba(128,128,128,.12)); }
 .osb-tab { all: unset; box-sizing: border-box; padding: 4px 12px; border-radius: 6px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--v2-text-text-muted); cursor: pointer; }
 .osb-tab:hover { color: var(--v2-text-text-base); }

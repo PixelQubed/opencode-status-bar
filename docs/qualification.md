@@ -71,14 +71,26 @@ published Claude (34 % five-hour, 81 % weekly), OpenRouter ($12.48 balance) and 
 | Bar and details | PASS: warning tone at 81 %, balance as money with no meter, "≈" on the estimate, readable provider names, contributor named in the detail |
 | Keyboard | PASS: Escape closes a detail and returns focus to its cell; Left and Right move between cells; Enter opens the focused cell's detail with a visible focus ring |
 | Narrow window (760 px) | PASS: cells thin to icons and the lowest-priority widget moves into the "…" menu; names return when widened |
-| Light theme | PASS: bar, preview, tabs and warning text legible; the selected tab keeps its contrast |
+| Light theme | PASS: bar, tabs and warning text legible; the selected tab keeps its contrast |
 | Reduced motion | PASS (code path): the host sets `data-motion="reduce"` on the root, which the bar's styles and `reducedMotion()` read. Animation timing was not filmed |
-| Settings tabs, preview, search | PASS: four tabs with arrow-key navigation; the preview follows every choice; searching "divider" from the Providers tab opened Appearance at the Dividers row |
-| Drag to reorder | PASS: dragging Server's grip below Activity showed a drop line, moved it in the bar and the preview; its reset button restored it |
+| Settings tabs, search | PASS: four tabs with arrow-key navigation; searching "divider" from the Providers tab opened Appearance at the Dividers row |
+| Drag to reorder | PASS: dragging Server's grip below Activity showed a drop line, moved it in the bar; its reset button restored it |
 | Provider explanations | PASS: three providers "Reporting" with count, contributor and age; OpenCode "Unavailable: OpenCode is not signed in to this provider" |
 | OpenCode's context ring | PASS: hidden while the context widget is on; shown again with the setting off, and when the plugin's UI is switched off |
 | Disable and re-enable | PASS: switching the plugin's UI off in Extensions removed the bar and its styles at once; switching it on restored both. Found and fixed: a bar re-enabled from Settings kept an icon-only fit until the window was resized (the fit now also follows the cells' content) |
 | Active session | NOT RUN: no model credentials in the isolated profile, and the bar must not cause model requests |
+
+Defaults, preview and detail view revision (`0.2.0-rc.2`), same day and profile, after **Restore defaults**:
+
+| Check | Result |
+| --- | --- |
+| `bun test`, `bun run check` | PASS: 178 tests, 0 failures; TypeScript clean; `dist/gui-experimental.cjs` 276.16 kB (gzip 85.68 kB), the increase being the 76 bundled provider marks |
+| Settings | PASS: no separate sample; tabs directly under the page description; defaults read Provider mark "Icon", Usage gauges "Ring"; Widgets lists Model and Tokens off, Tokens between Allowances and Context |
+| Bar as preview | PASS: on the Status bar settings page the bar showed a "Preview" tag, a sample branch and model and the context window (42 %) last; the demo allowances stayed live; clicking a cell opened nothing; leaving the page ended the preview |
+| Default bar in a session | PASS: Local and the branch at the start; three allowances, each a logo and ring with no name, then a divider and the context window last, showing "—" with no step yet; no model or tokens cell |
+| Context window switches | PASS: percentage off left the ring alone; icon on put OpenCode's context icon beside the ring (never inside it); Tokens switched on appeared beside the context window, inside the divider |
+| Allowance detail | PASS: soft border, logo and name header, windows as cards with rounded meters, provenance in quieter text, "Last observed" with room above and below, other providers with logos and full names |
+| A live context figure | NOT SEEN: needs a model step, which this profile cannot make; the sample in the preview uses the same cell |
 
 Idle resource use, `scripts/measure-idle.ps1 -Seconds 60`, session page open, nothing running:
 

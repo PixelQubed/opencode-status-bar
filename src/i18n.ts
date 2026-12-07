@@ -176,9 +176,6 @@ const en = {
   "settings.tab.widgets": "Widgets",
   "settings.tab.providers": "Providers",
   "settings.tab.advanced": "Advanced",
-  "settings.preview.label": "Preview of the status bar with sample figures",
-  "settings.preview.hidden": "The bar is hidden; this is how it would look.",
-  "preview.title": "Fix the login form",
   "settings.side.start": "Left",
   "settings.side.end": "Right",
   "settings.side": "Position of {{widget}}",
@@ -216,6 +213,10 @@ const en = {
   "settings.provider.state.off": "Off",
   "settings.provider.empty": "No providers yet",
   "settings.provider.empty.description": "Providers appear here once a model is routed or an allowance is reported.",
+  "settings.contextIcon": "Context window icon",
+  "settings.contextIcon.description": "Show OpenCode's context icon beside the context window's gauge. Off by default: the context window is the last figure on the bar, after a divider.",
+  "settings.contextPercent": "Context window percentage",
+  "settings.contextPercent.description": "Show how full the context window is as a number beside its gauge. The tooltip and the detail view always give it.",
   "settings.gitStatus": "Working-tree changes",
   "settings.gitStatus.description": "Show changed files beside the branch. OpenCode reads Git locally; nothing leaves your machine.",
   "settings.gitRefresh": "Read the working tree",
@@ -509,6 +510,8 @@ const en = {
   "source.name.tool:antigravity": "Antigravity CLI usage",
 
   na: "—",
+  "preview.tag": "Preview",
+  "preview.tip": "Sample figures while Status bar settings is open, where the bar has no live ones. Leave the page to see your own.",
 }
 
 export const i18n = { en }
