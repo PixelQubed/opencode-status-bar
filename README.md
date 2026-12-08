@@ -1,5 +1,7 @@
 # OpenCode Status Bar
 
+[![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
+
 A compact, configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later). It sits under the window content and
 shows what you otherwise have to go and look for: how much of each provider's plan you have used and when it resets,
 how full the session's context window is, the Git branch and the server's state, with more widgets to switch on. It
@@ -229,6 +231,13 @@ icon sprite by `scripts/provider-icons.mjs`.
 - [Telemetry sources](docs/telemetry.md) · [Performance](docs/performance.md) · [Security](docs/security.md)
 - [Qualification](docs/qualification.md) · [Release](docs/release.md) · [Changelog](CHANGELOG.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Support
+
+If you've found this project useful and fancy buying me a brew, you can support my work on Ko-fi. Contributions are
+always appreciated, but never expected. ☕
+
+[Buy me a brew](https://ko-fi.com/pixelqubed)
 
 ## Licence
 
