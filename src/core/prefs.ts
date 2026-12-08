@@ -12,6 +12,7 @@
  * choices, so an earlier version reading the store keeps the nearest look.
  */
 
+import { GAUGE_STYLES, type GaugeStyle } from "./gauge"
 import { normaliseOptions, optionOf, type WidgetOptions } from "./widget-options"
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
@@ -47,8 +48,9 @@ export const GIT_REFRESH = ["activity", "1m", "5m"] as const
 export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
 /** OpenCode's own usage route: every five minutes while a window is open (one window for all), or only when its detail opens. */
 export const USAGE_REFRESH = ["auto", "open"] as const
-export const GAUGES = ["bar", "ring"] as const
-export type Gauge = (typeof GAUGES)[number]
+/** The bar-wide gauge style, which every gauge follows until its widget is given its own (see core/gauge.ts). */
+export const GAUGES = GAUGE_STYLES
+export type Gauge = GaugeStyle
 /** How the bar looks. `host` matches the surrounding app (its sans-serif type and sentence-case labels). */
 export const TYPEFACES = ["host", "mono"] as const
 /** Before 1.1.0 size, spacing and ring weight were a few fixed steps; they are now percentages (see `barMetrics`). */

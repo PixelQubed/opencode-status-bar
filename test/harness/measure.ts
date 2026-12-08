@@ -35,10 +35,10 @@ export function measure() {
   const cells = [...bar.querySelectorAll<HTMLElement>(".osb-cell")].filter(c => c.offsetParent !== null)
   const out = cells.map(c => {
     const cb = box(c)
-    const parts = [...c.querySelectorAll<HTMLElement>(".osb-value, .osb-sub, .osb-label, .osb-dot, .osb-ring, .osb-meter, .osb-mark, svg[data-slot='icon-svg'], .osb-figure, .osb-git > *")]
+    const parts = [...c.querySelectorAll<HTMLElement>(".osb-value, .osb-sub, .osb-label, .osb-dot, .osb-g, .osb-meter, .osb-mark, svg[data-slot='icon-svg'], .osb-figure, .osb-git > *")]
       .filter(p => p.offsetParent !== null || p instanceof SVGElement)
       .map(p => {
-        const kind = p.classList.contains("osb-ring") ? "ring" : p.classList.contains("osb-meter") ? "meter" : p.classList.contains("osb-dot") ? "dot" : p instanceof SVGElement ? (p.classList.contains("osb-logo") ? "logo" : "icon") : p.className.toString().split(" ")[0]!.replace("osb-", "")
+        const kind = p.classList.contains("osb-g") ? "gauge" : p.classList.contains("osb-meter") ? "meter" : p.classList.contains("osb-dot") ? "dot" : p instanceof SVGElement ? (p.classList.contains("osb-logo") ? "logo" : "icon") : p.className.toString().split(" ")[0]!.replace("osb-", "")
         const pb = box(p)
         const text = /value|sub|label|figure/.test(kind) ? textBox(p) : undefined
         const clipped = p instanceof HTMLElement && /value|sub|label|figure/.test(kind) && p.scrollWidth > p.clientWidth + 0.5

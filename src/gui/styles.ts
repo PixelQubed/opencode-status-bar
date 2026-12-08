@@ -203,17 +203,32 @@ export const styles = `
 }
 .osb-meter > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: currentColor; opacity: 0.9; }
 .osb-meter[data-tone="muted"] > span { opacity: 0.35; }
-.osb-ring[data-tone="warning"], .osb-meter[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
-.osb-ring[data-tone="danger"], .osb-meter[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
-.osb-ring { position: relative; display: inline-grid; place-items: center; width: var(--osb-ring); height: var(--osb-ring); flex-shrink: 0; color: var(--osb-tone, currentColor); }
-.osb-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.osb-ring circle { fill: none; stroke-width: calc(var(--osb-ring-px) * 14 / var(--osb-ring-n)); }
+.osb-meter[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
+.osb-meter[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
 .osb-ring-centre { position: relative; color: var(--v2-text-text-muted); font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .osb-ring-glyph { display: inline-flex; font-size: 0; }
 .osb-ring-glyph [data-slot="icon-svg"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
-.osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
-.osb-ring-arc { stroke: currentColor; stroke-linecap: round; opacity: 0.9; }
-.osb-ring[data-tone="muted"] .osb-ring-arc { opacity: 0.35; }
+/* Gauges (gui/gauges.tsx): measured in pixels by core/gauge.ts, drawn here with one track, fill and tone each. */
+.osb-g { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; --osb-g-fill: currentColor; --osb-g-track: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
+.osb-g[data-colour="accent"] { --osb-g-fill: var(--v2-text-text-accent, var(--v2-border-border-focus, Highlight)); }
+.osb-g[data-colour="success"] { --osb-g-fill: var(--v2-state-fg-success); }
+.osb-g[data-tone="warning"], .osb-g [data-tone="warning"] { --osb-g-fill: var(--v2-state-fg-warning); }
+.osb-g[data-tone="danger"], .osb-g [data-tone="danger"] { --osb-g-fill: var(--v2-state-fg-danger); }
+.osb-g > svg { position: absolute; inset: 0; overflow: visible; }
+.osb-g-track { fill: none; stroke: var(--osb-g-track); }
+.osb-g-arc { fill: none; stroke: var(--osb-g-fill); opacity: 0.9; }
+.osb-g-row { display: flex; align-items: center; }
+.osb-g-grid { display: grid; }
+.osb-g-box { position: relative; display: block; overflow: hidden; flex: none; background: var(--osb-g-track); }
+.osb-g-stacked { position: absolute; left: 0; }
+.osb-g-level { position: absolute; left: 0; bottom: 0; display: block; background: var(--osb-g-fill); opacity: 0.9; border-radius: inherit; }
+/* A stale share is faded; an estimated one has a dotted track (round styles) or a hatched fill (straight ones). */
+.osb-g[data-tone="muted"] .osb-g-arc, .osb-g [data-tone="muted"] .osb-g-arc, .osb-g[data-tone="muted"] .osb-g-level, .osb-g-level[data-tone="muted"] { opacity: 0.35; }
+.osb-g[data-estimated] .osb-g-track, .osb-g [data-estimated] .osb-g-track { stroke-dasharray: 3 3; }
+.osb-g[data-estimated] .osb-g-arc, .osb-g [data-estimated] .osb-g-arc { opacity: 0.6; }
+.osb-g[data-estimated] .osb-g-level, .osb-g-level[data-estimated] { background: repeating-linear-gradient(135deg, var(--osb-g-fill) 0 1.5px, transparent 1.5px 3px); opacity: 1; }
+/* More windows than a group has room for: counted, and named in the tooltip. */
+.osb-more { font-size: 0.82em; line-height: 1; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .osb-stale { font-style: italic; }
 
 /* Detail view */
@@ -437,7 +452,8 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-opt-reset[data-hidden] { visibility: hidden; }
 @media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before { background: Highlight; } }
 @media (prefers-reduced-motion: reduce) { .osb-layout, .osb-layout * { transition: none !important; } }
-:root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout * { transition: none !important; }.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
+:root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout * { transition: none !important; }
+.osb-g[data-motion="off"] *, :root[data-motion="reduce"] .osb-g * { transition: none !important; }.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
 .osb-provider-controls > .osb-source-state { flex: 0 0 auto; }
 .osb-provider-controls > :nth-child(2) { flex: 0 1 150px; width: 150px; min-width: 0; }
 .osb-provider-controls > :nth-child(2) input { width: 100%; min-width: 0; box-sizing: border-box; }
@@ -452,7 +468,8 @@ ${wash('.osb-source-error', dangerText)}
 
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
-  .osb-ring-arc { transition: stroke-dasharray 200ms ease-out, opacity 200ms ease-out; }
+  .osb-g-arc { transition: stroke-dasharray 240ms ease-out, opacity 200ms ease-out, stroke 200ms ease-out; }
+  .osb-g-level { transition: width 240ms ease-out, height 240ms ease-out, opacity 200ms ease-out, background-color 200ms ease-out; }
   .osb-cell { transition: color 160ms ease-out, background-color 160ms ease-out; }
   .osb-badge, .osb-tag, .osb-source-state { transition: color 160ms ease, background-color 200ms ease; }
   .osb-dot { transition: background-color 200ms ease-out; }

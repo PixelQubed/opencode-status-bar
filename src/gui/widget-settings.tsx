@@ -13,7 +13,7 @@ import { Slider } from "./slider"
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
-const GROUPS = ["show", "judge", "layout"] as const
+const GROUPS = ["show", "gauge", "judge", "layout"] as const
 
 /** Whether this package has copy for a key (English is the source of every key). */
 const has = (key: string) => key in (i18n.en as Record<string, string>)
@@ -54,7 +54,10 @@ export function WidgetOptions(props: {
   const Control = (c: { def: OptionDef }): JSX.Element => {
     const label = () => optionCopy(t, family(), c.def.key)
     const value = () => optionOf(props.prefs(), target(), c.def.key)!
-    if (c.def.kind === "range") return <Slider label={label()} value={Number(value())} range={c.def.range!} onChange={v => set(c.def.key, v)} />
+    if (c.def.kind === "range") {
+      const format = (v: number) => (c.def.unit === "px" ? t("layout.px", { count: v }) : c.def.unit === "count" ? String(v) : `${v} %`)
+      return <Slider label={label()} value={Number(value())} range={c.def.range!} format={format} onChange={v => set(c.def.key, v)} />
+    }
     return (
       <Show
         when={c.def.kind === "choice"}
@@ -102,7 +105,8 @@ export function WidgetOptions(props: {
           </div>
         </Show>
         <div class="osb-opts-grid">
-          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g))}>
+          {/* Only the options that apply as the others stand: a gauge's shape lists only what its style uses. */}
+          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g && (!d.when || d.when(key => optionOf(props.prefs(), target(), key)))))}>
             {def => {
               const label = () => optionCopy(t, family(), def.key)
               return (

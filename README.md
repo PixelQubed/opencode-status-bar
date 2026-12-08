@@ -44,13 +44,21 @@ provider it cannot read. Model, tokens, activity and seven more widgets are off 
 
 ## Allowances: gauges, logos and names
 
-An allowance is drawn as a small ring (the default) or a slim bar, and its provider is shown by its logo (the
-default), its name, or both. The logos are OpenCode's own monochrome provider marks, so a provider looks the same in the
+An allowance is drawn as a small ring (the default), a semicircular arc, a slim bar, a segmented bar, a vertical
+meter or a dot matrix, one per window; as stacked bars (a row per window) or concentric rings (a ring per window) in
+one gauge; or as figures only. A group draws as many windows as its size leaves room for and counts the rest ("+1"),
+which the tooltip names; shares of different windows are never added together. Each style has only the options that
+apply to it (length, size, thickness, segments, spacing, rounding, colour, animation), and every provider can have its
+own style over the one for every provider. A stale share is faded, an estimated one has a dotted track or a hatched
+fill. Its provider is shown by its logo (the default), its name, or both, before the gauge, after the figures or
+inside a ring. The logos are OpenCode's own monochrome provider marks, so a provider looks the same in the
 bar as in OpenCode's provider list; a provider OpenCode has no mark for shows its initial. When a name is shown and is
 too long for the cell, its plan or gateway suffix goes first ("Z.AI Coding Plan" becomes "Z.AI"), then all but its
 first word; it is never cut from the middle. Settings, Providers lets you rename any provider or pick another mark.
 
-The warning colour touches the gauge only, never the text or the mark beside it.
+The warning and alert colours touch the gauge only, never the text or the mark beside it, and each window's gauge
+takes its own: both levels are set per widget or provider and judged on the share used, whether the gauge shows used
+or left.
 
 | | |
 | --- | --- |
@@ -142,7 +150,7 @@ bottom edge, below the page, exactly where the main window has it.
 Four tabs (arrow keys move between them; settings search opens the right tab and row):
 
 - **Appearance**, only what applies to the whole bar: show or hide it; presentation (compact or detailed); usage
-  gauges (ring or bar); what a ring holds (nothing, its percentage or a small icon); ring thickness, size and spacing
+  gauges (any style, for every widget that has not chosen its own); what a ring holds (nothing, its percentage or a small icon); ring thickness, size and spacing
   as percentage sliders; type; label style.
 - **Widgets**: a layout editor with three containers, Left, Centre and Right, holding the bar's widgets, dividers and
   spacers in order. Drag an item by its grip (the eight dots at its left) within a container or to another, an empty

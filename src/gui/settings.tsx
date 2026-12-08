@@ -292,7 +292,7 @@ export function SettingsView(props: {
               />
             </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="ring-weight" title={t("settings.ringWeight")} description={t("settings.ringWeight.description")}>
-              <Slider label={t("settings.ringWeight")} value={p().ringWeight} range={RING_WEIGHT_RANGE} disabled={p().gauge !== "ring"} onChange={ringWeight => save({ ringWeight })} />
+              <Slider label={t("settings.ringWeight")} value={p().ringWeight} range={RING_WEIGHT_RANGE} disabled={!["ring", "arc", "concentric"].includes(p().gauge)} onChange={ringWeight => save({ ringWeight })} />
             </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
 

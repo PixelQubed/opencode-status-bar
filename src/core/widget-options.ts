@@ -11,6 +11,7 @@
  * telemetry the bar already has; nothing here makes a widget fetch anything more, except where an option says so
  * (the branch's commits ahead and behind, off by default).
  */
+import { COLOURS, GAUGE_STYLES, SINGLE_STYLES, singleOf } from "./gauge"
 import type { Keep, Yield } from "./layout"
 import { PROVIDER_STYLES, type Prefs } from "./prefs"
 
@@ -29,27 +30,33 @@ export interface OptionDef {
   /** A switch, one of a few choices, or a percentage on a slider. */
   readonly kind: "bool" | "choice" | "range"
   readonly choices?: readonly OptionValue[]
-  /** For a slider: its range and step, in percent. */
+  /** For a slider: its range and step. */
   readonly range?: { readonly min: number; readonly max: number; readonly step: number }
+  /** What a slider's figure counts: a percentage (the default), pixels, or a number of things. */
+  readonly unit?: "%" | "px" | "count"
+  /** Whether the option applies, given the widget's other options (a gauge's shape, say); settings list only those. */
+  readonly when?: (option: (key: string) => OptionValue | undefined) => boolean
   /** The value while the user has not chosen one: usually read from the global settings. */
   default(prefs: Prefs): OptionValue
   /** Whether that default is one of the bar's own settings (else a fixed value). */
   readonly follows: boolean
   /** The settings group it is listed under. */
-  readonly group: "show" | "layout" | "judge"
+  readonly group: "show" | "gauge" | "layout" | "judge"
 }
 
-const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean)): OptionDef => ({
+const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean), when?: OptionDef["when"]): OptionDef => ({
   key,
   kind: "bool",
+  when,
   group,
   default: typeof d === "function" ? d : () => d,
   follows: typeof d === "function",
 })
 /** `choices` may be a function, read when used: prefs.ts imports this module, so its lists are not there yet at load. */
-const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], choices: readonly T[] | (() => readonly T[]), d: T | ((p: Prefs) => T)): OptionDef => ({
+const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], choices: readonly T[] | (() => readonly T[]), d: T | ((p: Prefs) => T), when?: OptionDef["when"]): OptionDef => ({
   key,
   kind: "choice",
+  when,
   get choices() {
     return typeof choices === "function" ? choices() : choices
   },
@@ -66,17 +73,41 @@ export const LAYOUT_OPTIONS: readonly OptionDef[] = [
   choice("keep", "layout", KEEPS, "auto"),
 ]
 
-/** A percentage on a slider, with a fixed default. */
-const range = (key: string, group: OptionDef["group"], min: number, max: number, step: number, d: number): OptionDef => ({
+/** A figure on a slider, with a fixed default: a percentage unless `unit` says otherwise. */
+const range = (key: string, group: OptionDef["group"], min: number, max: number, step: number, d: number, unit?: OptionDef["unit"], when?: OptionDef["when"]): OptionDef => ({
   key,
   kind: "range",
   range: { min, max, step },
+  unit,
+  when,
   group,
   default: () => d,
   follows: false,
 })
 
-const GAUGE_KINDS = ["bar", "ring", "none"] as const
+/** The gauge styles an option applies to. */
+const drawnAs =
+  (...styles: string[]) =>
+  (o: (key: string) => OptionValue | undefined) =>
+    styles.includes(String(o("gauge")))
+const drawn = (o: (key: string) => OptionValue | undefined) => o("gauge") !== "none"
+
+/**
+ * A gauge's shape, listed only for the styles it applies to. Every default draws what the bar drew before there was a
+ * choice: a 22 px bar 4 px high with round ends, a ring of the bar's ring size and line.
+ */
+const GAUGE_LOOK: readonly OptionDef[] = [
+  range("gaugeLength", "gauge", 8, 64, 1, 22, "px", drawnAs("bar", "segments", "stack")),
+  range("gaugeSize", "gauge", 50, 100, 5, 100, "%", drawnAs("ring", "arc", "vertical", "stack", "concentric")),
+  range("thickness", "gauge", 50, 200, 10, 100, "%", drawn),
+  range("segments", "gauge", 3, 24, 1, 10, "count", drawnAs("segments", "dots")),
+  range("segmentGap", "gauge", 0, 4, 1, 1, "px", drawnAs("segments", "dots")),
+  range("rows", "gauge", 1, 3, 1, 2, "count", drawnAs("dots")),
+  range("rowGap", "gauge", 0, 4, 1, 1, "px", drawnAs("stack", "concentric", "dots")),
+  range("rounding", "gauge", 0, 100, 25, 100, "%", drawn),
+  choice("colour", "gauge", COLOURS, "text", drawn),
+  choice("motion", "gauge", ["auto", "off"] as const, "auto", drawn),
+]
 
 /** The options of each built-in widget, beyond the layout ones. Order is the order in settings. */
 export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
@@ -95,7 +126,9 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
   model: [choice("provider", "show", ["none", "name", "logo", "both"] as const, "name"), bool("name", "show", true), bool("variant", "show", true), choice("source", "show", ["auto", "selected", "observed"] as const, "auto")],
   context: [
     bool("icon", "show", false),
-    choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
+    // One figure: the styles that draw one share. A bar-wide group style is its single counterpart here.
+    choice("gauge", "gauge", SINGLE_STYLES, p => singleOf(p.gauge)),
+    ...GAUGE_LOOK,
     bool("percent", "show", true),
     bool("used", "show", true),
     bool("limit", "show", true),
@@ -103,6 +136,7 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
     bool("hideHost", "show", true),
     // The alert colour is from 95 %, so the warning starts below it.
     range("warnAt", "judge", 50, 94, 1, 80),
+    range("alertAt", "judge", 60, 100, 1, 95),
   ],
   tokens: [
     bool("total", "show", true),
@@ -116,13 +150,20 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
   ],
   allowance: [
     choice("mark", "show", () => PROVIDER_STYLES, "icon"),
+    // Where the provider's mark sits: before the gauge, after it, or inside a ring.
+    choice("iconAt", "show", ["start", "end", "inside"] as const, "start", o => o("mark") !== "name"),
     choice("windows", "show", ["auto", "headline", "two", "all"] as const, "auto"),
-    choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
+    choice("gauge", "gauge", GAUGE_STYLES, p => p.gauge),
+    ...GAUGE_LOOK,
     bool("percent", "show", true),
+    // Window names ("5h", "wk") before each share when a cell shows several.
+    bool("labels", "show", true, o => o("windows") !== "headline"),
     bool("reset", "show", true),
     bool("balance", "show", true),
     choice("display", "judge", ["used", "left"] as const, "used"),
     range("warnAt", "judge", 50, 99, 1, 80),
+    // The alert colour from this share; at 100 % only an exhausted window takes it, as before.
+    range("alertAt", "judge", 50, 100, 1, 100),
   ],
   directory: [bool("icon", "show", true), choice("path", "show", ["leaf", "parent"] as const, "leaf")],
   title: [bool("icon", "show", true), choice("length", "show", [20, 32, 48] as const, 32)],

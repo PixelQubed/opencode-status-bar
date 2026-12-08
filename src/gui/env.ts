@@ -7,7 +7,8 @@ import { classify, type AllowanceState, type AllowanceWindow } from "../core/all
 import { pct } from "../core/format"
 import { shedRank, type Priority, type Stage, type Yield } from "../core/layout"
 import { optionOf } from "../core/widget-options"
-import type { Prefs } from "../core/prefs"
+import { barMetrics, type Prefs } from "../core/prefs"
+import { DEFAULT_LOOK, type GaugeBase, type GaugeColour, type GaugeLook, type GaugeStyle } from "../core/gauge"
 import { basisOf } from "../core/provenance"
 import type { Status } from "./status"
 
@@ -77,7 +78,41 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
     if (w.kind === "minute" && w.unit) return `${base} · ${t(`unit.${w.unit}`)}`
     return base
   }
-  return { ctx, status, prefs, t, tn, locale, opts, detailed, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowName, basisOf }
+  /**
+   * A window's tone: its state's, and the alert colour from the widget's alert level (on the share used, whichever of
+   * used or left the gauge shows), so the colour always tells the same thing.
+   */
+  const windowTone = (w: AllowanceWindow | undefined, id = "allowance"): Tone => {
+    const state = stateOf(w, id)
+    if ((state === "ok" || state === "warning") && w?.usedPercent !== undefined && w.usedPercent >= Number(opt(id, "alertAt"))) return "danger"
+    return toneOf(state)
+  }
+  /** A widget's gauge, as its options shape it (core/gauge.ts). */
+  const look = (id: string): GaugeLook => {
+    const n = (key: string, d: number) => {
+      const v = opt(id, key)
+      return typeof v === "number" ? v : d
+    }
+    return {
+      style: (opt(id, "gauge") ?? prefs().gauge) as GaugeStyle,
+      length: n("gaugeLength", DEFAULT_LOOK.length),
+      size: n("gaugeSize", DEFAULT_LOOK.size),
+      thickness: n("thickness", DEFAULT_LOOK.thickness),
+      segments: n("segments", DEFAULT_LOOK.segments),
+      segmentGap: n("segmentGap", DEFAULT_LOOK.segmentGap),
+      rows: n("rows", DEFAULT_LOOK.rows),
+      rowGap: n("rowGap", DEFAULT_LOOK.rowGap),
+      rounding: n("rounding", DEFAULT_LOOK.rounding),
+      colour: (opt(id, "colour") ?? DEFAULT_LOOK.colour) as GaugeColour,
+      animate: opt(id, "motion") !== "off",
+    }
+  }
+  /** The bar's ring size and line, which every gauge is measured against. */
+  const gaugeBase = (): GaugeBase => {
+    const m = barMetrics(prefs())
+    return { ring: Number(m["--osb-ring-n"]), line: Number(m["--osb-ring-px"]) }
+  }
+  return { ctx, status, prefs, t, tn, locale, opts, detailed, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf }
 }
 
 export interface Sheddable {

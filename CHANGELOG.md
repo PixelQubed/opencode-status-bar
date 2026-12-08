@@ -88,6 +88,32 @@
   Places and sides are not touched by these resets.
 - The Widgets tab ends with "Widget options", which resets every widget's options at once.
 
+### Gauges
+- Nine gauge styles: ring, semicircular arc, bar, segmented bar, vertical meter, stacked bars, concentric rings, dot
+  matrix, and figures only. Every style is a choice for the whole bar (Appearance), for every allowance, for one
+  provider and for the context window, so providers can draw in different styles at once. Stores keep their gauge:
+  "bar", "ring" and "none" mean what they did, and an earlier version reading a newer style falls back to its default.
+- Stacked bars give each window a row in one gauge and concentric rings a ring each, for any number of windows of any
+  kind. A group draws as many as its size and thickness leave room for, in the provider's order, and counts the rest
+  ("+1"); in a narrow window it gives way to the headline as the other styles do. The tooltip names every window the
+  cell shows with its own share. Shares of different windows are never combined. The context window, one figure,
+  draws a bar-wide group style as a bar or a ring.
+- Each style has its own options, and Settings lists only those of the style chosen: length, size, thickness,
+  segments, horizontal and vertical spacing, rows of dots, corner rounding, colour (the text colour, the accent or the
+  success green below the warning level) and animation. The provider's mark can sit before the gauge, after the
+  figures or inside a ring, and window names ("5h", "wk") can be left out of the figures. Sliders read in their own
+  units (px, a count or %). Every default draws exactly what the bar drew before; the harness checks the cells of the
+  default, tight, large and centred bars are where they were.
+- Warning states are each window's own: a window below its warning level keeps the normal colour in a cell another
+  window turns to warning (every gauge in the cell took the warning colour). An alert level sets when the alert colour
+  starts (allowances: 100 %, only an exhausted window, as before; context window: 95 %, as before), and both levels are
+  judged on the share used whether the gauge shows used or left.
+- A stale share stays faded; an estimated one (only ever a contributor's) now has a dotted track or a hatched fill as
+  well as its "≈", so it reads as an estimate with the percentage switched off too. An unknown share has no gauge.
+- Values move with a short transition (240 ms), never when the system asks for reduced motion or the widget's
+  animation option is off. Gauges are measured in pixels from the bar's own ring size and line, so each fits the cell
+  height at every size and thickness and stays centred on its line.
+
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and
   removed lines, dividers between them, and commits ahead of and behind the upstream. Working-tree changes and commits

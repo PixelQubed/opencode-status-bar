@@ -15,7 +15,9 @@ import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
 import type { Stage } from "../core/layout"
 import { shortProviderName } from "../core/provider-logo"
-import { Gauge, ProviderMark, Tick } from "./parts"
+import { ProviderMark, Tick } from "./parts"
+import { Gauge, GroupGauge, type Share } from "./gauges"
+import { capacity, isGroup, singleOf } from "../core/gauge"
 import type { ProviderView } from "./status"
 
 export interface CellHooks {
@@ -375,7 +377,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   const contextTone = (): Tone => {
     const c = status.context()
     if (!c || c.percent === undefined) return undefined
-    return c.percent >= 95 ? "danger" : c.percent >= Number(env.opt("context", "warnAt")) ? "warning" : undefined
+    return c.percent >= Number(env.opt("context", "alertAt")) ? "danger" : c.percent >= Number(env.opt("context", "warnAt")) ? "warning" : undefined
   }
   const context: Widget = {
     id: "context",
@@ -425,7 +427,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             >
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} reserve />}>
                 <Show when={gauge() !== "none"}>
-                  <Gauge kind={gauge() as "bar" | "ring"} value={c().percent!} tone={contextTone()} center={contextCentre()} />
+                  <Gauge look={env.look("context")} base={env.gaugeBase()} share={{ value: c().percent!, tone: contextTone() }} centre={contextCentre()} />
                 </Show>
                 {/* Without a gauge the percentage is the figure, so it stays. */}
                 <Show when={gauge() === "none" || (env.flag("context", "percent") && !percentGone())}>
@@ -629,6 +631,8 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     /** Shown only when the provider reports money left and no limit window, and the balance option is on. */
     const balance = () => (head() || o("balance") !== true ? undefined : provider()?.balances[0])
     const state = () => (balance() ? classifyBalance(balance(), env.opts(id)) : env.stateOf(head(), id))
+    /** The cell's tone: the headline's, with the alert level; a balance's from its state. */
+    const cellTone = () => (balance() ? toneOf(state()) : env.windowTone(head(), id))
     const reset = () => {
       const r = head()?.resetsAt
       return r !== undefined && r > status.now() ? countdown(r - status.now()) : undefined
@@ -655,7 +659,10 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent, id))
       if (reset()) parts.push(t("allowance.resets", { time: reset()! }))
       parts.push(t(`allowance.basis.${state() === "stale" ? "stale" : env.basisOf(h)}`))
-      return parts.join(" · ")
+      // Every other window the cell shows, each with its own share (never added together).
+      const others = meters().filter(w => w !== h)
+      const lines = others.map(w => `${env.windowName(w)} · ${env.shownText(w.usedPercent!, id)}${env.basisOf(w) === "estimated" ? " ≈" : ""}`)
+      return [parts.join(" · "), ...lines].join("; ")
     }
     // Registered when the cell renders (inside `cell`), so they leave with it.
     let resetGone = () => false
@@ -673,12 +680,31 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       const which = o("windows")
       if (which === "headline" || metersGone()) return one
       if (which === "all") return withShare.slice(0, 6)
+      // A group (stacked bars, concentric rings) draws every window it has room for and counts the rest.
+      if (which === "auto" && isGroup(look().style)) return withShare.slice(0, 6)
       return withShare.length <= 2 ? withShare : [withShare[0]!, withShare[withShare.length - 1]!]
     }
     /** How the provider is named in the cell: the user's own name as typed, else OpenCode's, shortened. */
     const label = () => prefs().providerNames[providerID] ?? shortProviderName(name())
     const style = () => (nameGone() ? "icon" : (o("mark") as ProviderStyle))
     const gauge = () => o("gauge")
+    const look = () => env.look(id)
+    const group = () => isGroup(look().style) && meters().length > 1
+    /** The windows a group draws (as many as it has room for, in order) and how many it counts instead. */
+    const drawn = () => (group() ? meters().slice(0, capacity(look(), env.gaugeBase())) : meters())
+    const more = () => meters().length - drawn().length
+    const shareOf = (w: AllowanceWindow): Share => ({ value: env.shown(w.usedPercent!, id), tone: env.windowTone(w, id), estimated: env.basisOf(w) === "estimated" })
+    /** Where the provider's mark sits: before the gauge, after everything, or inside a single ring. */
+    const markAt = () => {
+      const at = o("iconAt")
+      if (at === "inside") return singleOf(look().style) === "ring" && !group() && gauge() !== "none" ? "inside" : "start"
+      return at === "end" ? "end" : "start"
+    }
+    /** What a ring holds: the mark when it sits inside (the first ring), else the bar's ring centre as before. */
+    const centreOf = (i: number) => {
+      if (markAt() === "inside" && style() !== "name") return i === 0 ? "icon" : prefs().ringCenter === "icon" ? "none" : prefs().ringCenter
+      return style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter
+    }
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {
       id: `allowance:${providerID}`,
@@ -689,7 +715,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         const h = head()
         return [label(), h || balance() ? value() : t("allowance.unknown"), reset()].filter(Boolean).join(" · ")
       },
-      tone: () => toneOf(state()),
+      tone: cellTone,
       cell: () => (
         // A provider with no windows and its balance switched off has nothing to show.
         <Show when={provider() && (provider()!.windows.length > 0 || balance() || provider()!.balances.length === 0)}>
@@ -702,15 +728,23 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             metersGone = () => (o("windows") === "all" ? env.shedKeys().has(`${id}:meters`) : metersShed())
             nameGone = part(id, "name", 3, ALLOWANCE_PRIORITY)
             return (
-          <Cell id={id} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
-            <Show when={style() !== "name"}>
+          <Cell id={id} priority={ALLOWANCE_PRIORITY} tone={cellTone()} tip={tip()}>
+            <Show when={style() !== "name" && markAt() === "start"}>
               <Glyph providerID={providerID} name={name()} />
             </Show>
             <Show when={style() !== "icon"}>
               <span class="osb-label osb-provider">{label()}</span>
             </Show>
-            <Show when={gauge() !== "none"}>
-              <For each={meters()}>{w => <Gauge kind={gauge() as "bar" | "ring"} value={env.shown(w.usedPercent!, id)} tone={toneOf(env.stateOf(w, id)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
+            <Show when={gauge() !== "none" && meters().length > 0}>
+              <Show
+                when={group()}
+                fallback={<For each={meters()}>{(w, i) => <Gauge look={look()} base={env.gaugeBase()} share={shareOf(w)} centre={centreOf(i())} icon={<Glyph providerID={providerID} name={name()} />} />}</For>}
+              >
+                <GroupGauge look={look()} base={env.gaugeBase()} shares={drawn().map(shareOf)} />
+                <Show when={more() > 0}>
+                  <span class="osb-more">+{more()}</span>
+                </Show>
+              </Show>
             </Show>
             {/* The figure: optional beside a gauge, always without one (and always for a balance). */}
             <Show when={o("percent") === true || gauge() === "none" || meters().length === 0}>
@@ -720,7 +754,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
               >
                 <Tick
                   value={meters()
-                    .map(w => `${short(w)} ${pct(env.shown(w.usedPercent!, id), locale())}`)
+                    .map(w => `${o("labels") === false ? "" : `${short(w)} `}${pct(env.shown(w.usedPercent!, id), locale())}`)
                     .join(" · ")}
                   stale={state() === "stale"}
                 />
@@ -728,6 +762,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             </Show>
             <Show when={o("reset") === true && reset() && state() !== "stale" && !resetGone()}>
               <Tick class="osb-sub" value={reset()!} reserve />
+            </Show>
+            <Show when={style() !== "name" && markAt() === "end"}>
+              <Glyph providerID={providerID} name={name()} />
             </Show>
           </Cell>
             )

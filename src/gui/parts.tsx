@@ -18,35 +18,6 @@ export const Meter = (m: { value: number; tone?: Tone }) => (
   </span>
 )
 
-/** The same share as a small ring (12 o'clock start); the number beside it is the exact figure. */
-export const Ring = (m: { value: number; tone?: Tone; center?: "none" | "percent" | "icon"; icon?: JSX.Element }) => {
-  const r = 5.5
-  const c = 2 * Math.PI * r
-  const v = () => Math.max(0, Math.min(100, m.value))
-  return (
-    <span class="osb-ring" data-tone={m.tone} aria-hidden="true">
-      <svg viewBox="0 0 14 14">
-        <circle class="osb-ring-track" cx="7" cy="7" r={r} />
-        <circle class="osb-ring-arc" cx="7" cy="7" r={r} stroke-dasharray={`${(c * v()) / 100} ${c}`} transform="rotate(-90 7 7)" />
-      </svg>
-      <Show when={m.center === "percent"}>
-        <span class="osb-ring-centre">{Math.round(v())}</span>
-      </Show>
-      <Show when={m.center === "icon" && m.icon}>
-        <span class="osb-ring-centre osb-ring-glyph">{m.icon}</span>
-      </Show>
-    </span>
-  )
-}
-
-/** A meter drawn as a bar or a ring, as the user chose; a ring can hold its percentage or an icon. */
-export const Gauge = (m: { value: number; tone?: Tone; kind: "bar" | "ring"; center?: "none" | "percent" | "icon"; icon?: JSX.Element }) => (
-  // `Show` keeps the choice reactive: the cell is not rebuilt when the preference changes.
-  <Show when={m.kind === "ring"} fallback={<Meter value={m.value} tone={m.tone} />}>
-    <Ring value={m.value} tone={m.tone} center={m.center} icon={m.icon} />
-  </Show>
-)
-
 export const Row = (r: { k: string; children: JSX.Element }) => (
   <>
     <dt>{r.k}</dt>
