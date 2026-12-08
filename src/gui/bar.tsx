@@ -11,6 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
+import type { Placement } from "../core/placement"
 import { anyCentred, barMetrics, fontStack, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
@@ -29,7 +30,18 @@ interface Open {
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
-type BarProps = { ctx: Context; status: Status; prefs: () => Prefs; openSettings: () => void; diag: Diagnostics; contrib: Contributions; previewing?: () => boolean }
+type BarProps = {
+  ctx: Context
+  status: Status
+  /** The preferences this bar draws with: the shared ones with its own over them (core/placement.ts prefsFor). */
+  prefs: () => Prefs
+  /** Where the bar sits; the bottom unless the host has another slot (gui/placements.ts). */
+  placement?: Placement
+  openSettings: () => void
+  diag: Diagnostics
+  contrib: Contributions
+  previewing?: () => boolean
+}
 
 export function Bar(props: BarProps) {
   return (
@@ -340,6 +352,7 @@ function BarBody(props: BarProps) {
       <div
         ref={bar}
         class="osb-bar"
+        data-placement={props.placement ?? "bottom"}
         role="toolbar"
         aria-label={t("bar")}
         data-shed={fitState().shed || undefined}

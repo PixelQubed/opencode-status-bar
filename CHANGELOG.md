@@ -163,6 +163,15 @@
   cleaned to letters, digits, spaces, dashes, dots and underscores; earlier versions read the type as OpenCode's.
 - An option's description in its tooltip now falls back to the shared one (the gauge's shape options had none shown).
 
+### Placement
+- The bar stays at the bottom of the window, the only window-level slot OpenCode 2.4.5 gives plugins; there is no top
+  slot, and the timeline's title row (the nearest supported place) is per session and collapses with the title, so it
+  cannot hold the bar. No setting for a top bar is shown, and nothing imitates a slot with CSS, moved elements or host
+  patches. The bar's code is ready for more than one bar: each placement names the slot it needs, each bar draws with
+  the shared preferences and its own layout and look over them, and every bar reads the one status. The build checks
+  the supported placements against the SDK's slots and fails once a `window.top` slot appears, so it is wired up then.
+  See docs/decisions/0002-bar-placement.md; a draft request for `window.top` is in docs/upstream-window-top.md.
+
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and
   removed lines, dividers between them, and commits ahead of and behind the upstream. Working-tree changes and commits

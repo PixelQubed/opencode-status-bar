@@ -6,9 +6,11 @@ import { Command, Plugin, SettingsPage, Slot, Store, Style, createKeyed } from "
 import { Schema } from "effect"
 import { createSignal } from "solid-js"
 import { Diagnostics } from "./core/ledger"
+import { prefsFor } from "./core/placement"
 import { DEFAULT_PREFS, normalise, stored, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
 import { Bar } from "./gui/bar"
+import { HOST_PLACEMENTS } from "./gui/placements"
 import { createContributions } from "./gui/contrib"
 import { PAGE, SettingsView, type PrefsStore } from "./gui/settings"
 import { createStatus } from "./gui/status"
@@ -116,10 +118,13 @@ export default Plugin.define({
     const [previewing, setPreviewing] = createSignal(false)
 
     ctx.add(Style, styles)
-    ctx.add(Slot, {
-      at: "window.bottom",
-      render: () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} previewing={previewing} />,
-    })
+    // A bar at every placement the host has a slot for (the bottom only, in OpenCode 2.4.5: gui/placements.ts). Every
+    // bar draws from the one status, so another bar would add no request of its own.
+    for (const { placement, at } of HOST_PLACEMENTS)
+      ctx.add(Slot, {
+        at,
+        render: () => <Bar ctx={ctx} status={status} prefs={() => prefsFor(prefs(), placement)} placement={placement} openSettings={openSettings} diag={diagnostics} contrib={contrib} previewing={previewing} />,
+      })
     ctx.add(SettingsPage, (): SettingsPage => ({
       id: PAGE,
       title: ctx.t("title"),
@@ -133,7 +138,7 @@ export default Plugin.define({
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar density spacing padding compact dense tight loose height slider" },
         { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed every widget defaults enforce lock override gap label style uppercase padding divider line opacity thickness height spacer shrink" },
+        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed every widget defaults enforce lock override gap label style uppercase padding divider line opacity thickness height spacer give way shrink" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },

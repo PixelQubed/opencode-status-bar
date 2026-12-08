@@ -228,6 +228,9 @@ settings. Its stored state (preferences and the figures it has seen) stays in Op
   the light theme, the settings tabs and search, the preview, and disabling and re-enabling the plugin. Not verified
   on screen: a live session's model, tokens and context figures (the qualification profile has no model credentials),
   and reduced-motion animation timing.
+- The bar sits at the bottom of the window only. OpenCode gives plugins no slot at the top of the window, and the bar
+  does not move itself there by other means; a top bar will follow if OpenCode adds one
+  ([docs/decisions/0002-bar-placement.md](docs/decisions/0002-bar-placement.md)).
 - ChatGPT and Claude plan reads rely on interfaces their vendors do not publish for plugins; they may change.
 - Ahead/behind counts are shown as not reported, because OpenCode does not provide them.
 

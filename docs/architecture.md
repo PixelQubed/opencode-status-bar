@@ -25,7 +25,10 @@ src/server.ts                                          src/gui.tsx
 - **`src/server.ts`** wires the service to the host: hooks, the event subscription, OpenCode's provider and
   integration lists, storage and the `status-bar` RPC. It never reads bodies, changes a request or throws into the
   host.
-- **`src/gui.tsx`** registers the bar in `window.bottom`, the settings page, two commands and the stylesheet.
+- **`src/gui.tsx`** registers a bar at every placement the host has a slot for (`window.bottom` only, in 2.4.5), the
+  settings page, two commands and the stylesheet. `src/core/placement.ts` names the placements and gives each bar its
+  preferences; `src/gui/placements.ts` checks the supported ones against the SDK's slots when the plugin is built. See
+  [decisions/0002-bar-placement.md](decisions/0002-bar-placement.md).
 - **`src/gui/status.ts`** derives everything the bar shows from the service's state and data the host has already
   synced, and reports the two readings only a window can make (OpenCode's usage route, the Antigravity cooldown).
 
