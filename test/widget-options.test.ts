@@ -7,15 +7,17 @@ const withOptions = (widgetOptions: Prefs["widgetOptions"], extra: Partial<Prefs
 
 describe("defaults follow the global settings", () => {
   test("a 1.0 store has no options and keeps its look", () => {
-    const stored = { ...DEFAULT_PREFS, gauge: "bar", contextIcon: true, providerStyle: "both" } as Partial<Prefs>
+    // As 1.0 wrote it: the steps, the widget settings as global fields, no widget options and no revision.
+    const stored = { ...DEFAULT_PREFS, size: "medium", spacing: "normal", ringWeight: "normal", gauge: "bar", contextIcon: true, providerStyle: "both" } as never as Parameters<typeof normalise>[0]
     delete (stored as { widgetOptions?: unknown }).widgetOptions
     const p = normalise(stored)
-    expect(p.widgetOptions).toEqual({})
+    // Only what differs from a widget's own default becomes its option; the gauge still follows the bar.
+    expect(p.widgetOptions).toEqual({ context: { icon: true }, allowance: { mark: "both" } })
     expect(optionOf(p, "context", "gauge")).toBe("bar")
     expect(optionOf(p, "context", "icon")).toBe(true)
     expect(optionOf(p, "allowance:anthropic", "mark")).toBe("both")
     expect(optionOf(p, "branch", "status")).toBe(true)
-    expect(optionOf(normalise({ ...stored, gitStatus: false }), "branch", "status")).toBe(false)
+    expect(optionOf(normalise({ ...(stored as object), gitStatus: false } as never), "branch", "status")).toBe(false)
     expect(optionOf(p, "server", "presentation")).toBe("inherit")
   })
   test("a default changes with the global setting until the widget has its own choice", () => {

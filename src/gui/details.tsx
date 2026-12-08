@@ -70,7 +70,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   // ---- Allowances
   const WindowDetail = (d: { window: AllowanceWindow; display: string; period?: Period }) => {
     const w = () => d.window
-    const state = () => env.stateOf(w())
+    const state = () => env.stateOf(w(), d.display)
     const tone = () => (state() === "exhausted" ? "danger" : state() === "warning" ? "warning" : state() === "ok" ? "success" : undefined)
     // The moment the pointer is on in the graph: the window's figure shows the share then.
     const [point, setPoint] = createSignal<ChartPoint | undefined>()
@@ -553,7 +553,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               {c().percent !== undefined ? ` · ${pct(c().percent!, locale())}` : ""}
             </h2>
             <Show when={c().percent !== undefined}>
-              <div class="osb-win" data-tone={c().percent! >= 95 ? "danger" : c().percent! >= prefs().contextWarnAt ? "warning" : "success"}>
+              <div class="osb-win" data-tone={c().percent! >= 95 ? "danger" : c().percent! >= Number(env.opt("context", "warnAt")) ? "warning" : "success"}>
                 <Meter value={c().percent!} />
               </div>
             </Show>

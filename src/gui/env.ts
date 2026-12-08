@@ -19,21 +19,19 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   /** A message with a plural form: `key.one` for 1, `key.other` otherwise, with `count` filled in. */
   const tn = (key: string, count: number, params: Record<string, string | number> = {}) => t(`${key}.${count === 1 ? "one" : "other"}`, { ...params, count })
   const locale = () => ctx.locale.locale()
-  const opts = () => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: prefs().warnAt })
-  const detailed = () => prefs().density === "detailed"
   /** One option of one widget: its own choice, else the global setting it defaults to (core/widget-options.ts). */
   const opt = (id: string, key: string) => optionOf(prefs(), id, key)
+  /** How an allowance is judged: its warning level is the allowance's option (one provider's, else every provider's). */
+  const opts = (id = "allowance") => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: Number(opt(id, "warnAt")) })
+  const detailed = () => prefs().density === "detailed"
   const flag = (id: string, key: string) => opt(id, key) === true
   /** Whether a widget says more (labels, secondary figures): its own presentation, else the global density. */
   const detailedFor = (id: string) => {
     const p = opt(id, "presentation")
     return p === "detailed" || (p !== "compact" && detailed())
   }
-  /** Whether a widget is compact (one gauge, no countdowns): its own presentation, else the global compact mode. */
-  const compactFor = (id: string) => {
-    const p = opt(id, "presentation")
-    return p === "compact" || (p !== "detailed" && prefs().compact)
-  }
+  /** Whether a widget is compact (one gauge, no countdowns): its own presentation. */
+  const compactFor = (id: string) => opt(id, "presentation") === "compact"
   // ---- Fitting the window (see core/layout.ts). Cells register the parts that can give way; the bar measures and
   // decides which parts are hidden and which cells move to the overflow menu.
   const [shedKeys, setShedKeys] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
@@ -66,11 +64,11 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
       return { key, cell: e.cell, rank: shedRank({ priority: shared ? "low" : e.priority, yield: shared ? "normal" : yieldOf(e.cell) }, e.stage) }
     })
   const isOut = (cell: string) => outCells().has(cell)
-  /** Used or left: an allowance's own choice (`allowance:<provider>`, then every allowance), else the global setting. */
-  const leftFor = (id?: string) => (id ? opt(id, "display") : prefs().allowanceDisplay) === "left"
+  /** Used or left: an allowance's own choice (`allowance:<provider>`, then every allowance), else used. */
+  const leftFor = (id?: string) => opt(id ?? "allowance", "display") === "left"
   const shown = (p: number, id?: string) => (leftFor(id) ? 100 - p : p)
   const shownText = (p: number, id?: string) => t(leftFor(id) ? "allowance.left" : "allowance.used", { value: pct(shown(p, id), locale()) })
-  const stateOf = (w: AllowanceWindow | undefined): AllowanceState => classify(w, opts())
+  const stateOf = (w: AllowanceWindow | undefined, id?: string): AllowanceState => classify(w, opts(id))
   const windowName = (w: AllowanceWindow) => {
     const base = t(`kind.${w.kind}`)
     // The provider's wording after the length (`7d_fable` → "Fable", `7d_sonnet_4` → "Sonnet 4"), as a name.

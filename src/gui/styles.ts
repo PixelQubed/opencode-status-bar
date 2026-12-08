@@ -60,19 +60,12 @@ export const styles = `
   overflow: hidden;
 }
 .osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
-.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-ring-n: 12; --osb-size-cell: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
-.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-ring-n: 18; --osb-size-cell: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
-/* Compact: a shorter bar, slimmer cells and closer marks, but still a gap between cells so each hover area reads as
-   its own (an explicit spacing choice below still wins). */
-.osb-bar[data-compact] { --osb-trim: 4px; --osb-gap: 2px; --osb-padx: 5px; --osb-inner: 4px; }
-/* A ring that holds something is larger, and the bar grows with it. */
-.osb-bar[data-center="percent"], .osb-bar[data-center="icon"] { --osb-ring-n: 18; }
-.osb-bar[data-center="percent"][data-size="small"], .osb-bar[data-center="icon"][data-size="small"] { --osb-ring-n: 16; }
-.osb-bar[data-center="percent"][data-size="large"], .osb-bar[data-center="icon"][data-size="large"] { --osb-ring-n: 24; }
-.osb-bar[data-space="tight"] { --osb-gap: 0px; --osb-padx: 3px; --osb-inner: 3px; }
-.osb-bar[data-space="loose"] { --osb-gap: 10px; --osb-padx: 12px; --osb-inner: 8px; }
-.osb-bar[data-weight="thin"] { --osb-ring-px: 1; }
-.osb-bar[data-weight="bold"] { --osb-ring-px: 2.25; }
+/* Size, spacing and ring weight are set on the bar itself from their percentages (core/prefs.ts barMetrics), a ring
+   that holds something larger. */
+/* With a centre group the bar is three columns: the centre group is centred in the bar whatever the sides hold, and
+   takes the room it needs first; each side has half of what is left, and the fit gives way within it. */
+.osb-bar[data-centred] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, 1fr); }
+.osb-group[data-side="centre"] { justify-self: center; max-width: 100%; }
 /* The groups clip only as a last resort (a single cell wider than the window); the bar's fit keeps them whole. */
 .osb-group { display: flex; align-items: center; min-width: 0; overflow: hidden; }
 /* The gap between widgets is a leading margin on every non-empty item after another, not a flex gap: a widget with
@@ -114,12 +107,6 @@ export const styles = `
   background: var(--v2-border-border-muted);
   flex-shrink: 0;
 }
-/* A divider the user placed among the widgets shows only with a widget before and after it in its group. */
-.osb-slot[data-divider] { display: none; }
-.osb-group > .osb-slot:not(:empty):not([data-divider]) ~ .osb-slot[data-divider]:has(~ .osb-slot:not(:empty):not([data-divider])) { display: inline-flex; }
-/* With dividers between every widget (Appearance), placed ones would double them. */
-.osb-bar[data-sep] .osb-slot[data-divider] { display: none !important; }
-.osb-divider { width: 1px; height: 12px; background: var(--v2-border-border-muted); flex-shrink: 0; }
 /* A divider sits in its slot, so the group's gap is on its one side and the slot's gap (the same) on the other: every
    divider is centred between its cells, and every gap between cells is the same. */
 .osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
@@ -392,6 +379,14 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-grip { width: 10px; height: 18px; margin-inline-end: 2px; cursor: grab; border-radius: 3px; opacity: .55; background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 1px / 5px 5px; color: var(--v2-text-text-muted); }
 .osb-grip:hover { opacity: 1; }
 .osb-order[data-dragging] { opacity: .5; }
+/* A percentage slider: a native range in the host's colours, its value beside it at a fixed width so it never moves. */
+.osb-slider { display: inline-flex; align-items: center; gap: 8px; }
+.osb-slider input { width: 148px; margin: 0; accent-color: var(--v2-text-text-base); cursor: pointer; }
+.osb-slider input:focus-visible { outline: ${focus}; outline-offset: 3px; border-radius: 2px; }
+.osb-slider output { min-width: 4.2em; text-align: end; font-variant-numeric: tabular-nums; color: var(--v2-text-text-muted); font-size: 12px; }
+.osb-slider[data-disabled] { opacity: .5; }
+.osb-slider[data-disabled] input { cursor: default; }
+.osb-opt .osb-slider input { width: 112px; }
 /* A widget's options button: a dot at its corner while the widget has options of its own. */
 .osb-configure { position: relative; display: inline-flex; }
 .osb-configure[data-own]::after {

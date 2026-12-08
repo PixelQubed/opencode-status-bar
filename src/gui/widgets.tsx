@@ -625,10 +625,10 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     /** This provider's option: its own choice, then every allowance's, then the global setting. */
     const o = (key: string) => env.opt(id, key)
     const provider = (): ProviderView | undefined => providerList().find(p => p.providerID === providerID)
-    const head = () => headline(provider()?.windows ?? [], env.opts())
+    const head = () => headline(provider()?.windows ?? [], env.opts(id))
     /** Shown only when the provider reports money left and no limit window, and the balance option is on. */
     const balance = () => (head() || o("balance") !== true ? undefined : provider()?.balances[0])
-    const state = () => (balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))
+    const state = () => (balance() ? classifyBalance(balance(), env.opts(id)) : env.stateOf(head(), id))
     const reset = () => {
       const r = head()?.resetsAt
       return r !== undefined && r > status.now() ? countdown(r - status.now()) : undefined
@@ -706,7 +706,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
               <span class="osb-label osb-provider">{label()}</span>
             </Show>
             <Show when={gauge() !== "none"}>
-              <For each={meters()}>{w => <Gauge kind={gauge() as "bar" | "ring"} value={env.shown(w.usedPercent!, id)} tone={toneOf(env.stateOf(w)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
+              <For each={meters()}>{w => <Gauge kind={gauge() as "bar" | "ring"} value={env.shown(w.usedPercent!, id)} tone={toneOf(env.stateOf(w, id)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
             </Show>
             {/* The figure: optional beside a gauge, always without one (and always for a balance). */}
             <Show when={o("percent") === true || gauge() === "none" || meters().length === 0}>

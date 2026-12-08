@@ -6,7 +6,7 @@ import { Command, Plugin, SettingsPage, Slot, Store, Style, createKeyed } from "
 import { Schema } from "effect"
 import { createSignal } from "solid-js"
 import { Diagnostics } from "./core/ledger"
-import { DEFAULT_PREFS, normalise, type Prefs } from "./core/prefs"
+import { DEFAULT_PREFS, normalise, stored, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
 import { Bar } from "./gui/bar"
 import { createContributions } from "./gui/contrib"
@@ -19,7 +19,8 @@ import { styles } from "./gui/styles"
 const optional = <S extends Schema.Constraint>(schema: S) => Schema.optionalKey(schema)
 const prefsSchema = Schema.Struct({
   visible: Schema.Boolean,
-  widgets: Schema.Array(Schema.Struct({ id: Schema.String, on: Schema.Boolean, side: Schema.Literals(["start", "end"]) })),
+  // A centred widget (1.1.0) is stored as the end side with `centre: true`: versions before it read the end side.
+  widgets: Schema.Array(Schema.Struct({ id: Schema.String, on: Schema.Boolean, side: Schema.Literals(["start", "end"]), centre: optional(Schema.Boolean) })),
   warnAt: Schema.Number,
   staleMinutes: Schema.Number,
   allowanceDisplay: Schema.Literals(["used", "left"]),
@@ -51,23 +52,29 @@ const prefsSchema = Schema.Struct({
   providerIcons: optional(Schema.Record(Schema.String, Schema.String)),
   // Each widget's own options (1.1.0): an optional key, so 1.0.x stores load unchanged and keep their look.
   widgetOptions: optional(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])))),
+  // Revision 2 (1.1.0): widget-specific settings moved into widget options, and size, spacing and ring weight became
+  // percentages. The earlier fields above are still written, from the current choices, for earlier versions.
+  revision: optional(Schema.Number),
+  sizePct: optional(Schema.Number),
+  spacingPct: optional(Schema.Number),
+  ringWeightPct: optional(Schema.Number),
 })
 
 export default Plugin.define({
   i18n,
   stores: {
-    prefs: Store.global(prefsSchema, DEFAULT_PREFS as typeof prefsSchema.Type),
+    prefs: Store.global(prefsSchema, stored(DEFAULT_PREFS) as typeof prefsSchema.Type),
     // 0.1.x kept readings here; its contents go to the server part once, and it then stays empty.
     usage: Store.global(Schema.Array(Schema.Unknown), [] as readonly unknown[]),
   },
   setup(ctx) {
     const store = ctx.stores.prefs
-    const prefs = (): Prefs => normalise(store.value as Prefs)
+    const prefs = (): Prefs => normalise(store.value as Parameters<typeof normalise>[0])
     const prefsStore: PrefsStore = {
       get value() {
         return prefs()
       },
-      set: next => store.set(next as typeof prefsSchema.Type),
+      set: next => store.set(stored(next) as typeof prefsSchema.Type),
     }
     const diagnostics = new Diagnostics()
     const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, clear: () => ctx.stores.usage.set([]) })
@@ -98,29 +105,19 @@ export default Plugin.define({
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
         { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
-        { id: "compact", title: ctx.t("settings.compact"), keywords: "status bar compact dense small short minimal" },
-        { id: "provider-style", title: ctx.t("settings.providerStyle"), keywords: "status bar provider name icon logo label" },
         { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native" },
         { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
-        { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose" },
+        { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose compact dense slider" },
         { id: "separators", title: ctx.t("settings.separators"), keywords: "status bar divider separator line" },
         { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
         { id: "ring-center", title: ctx.t("settings.ringCenter"), keywords: "status bar ring wheel centre center icon percent" },
         { id: "ring-weight", title: ctx.t("settings.ringWeight"), keywords: "status bar ring thickness stroke" },
         { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
-        { id: "tools", title: ctx.t("settings.tools"), keywords: "status bar codex antigravity local tool cli usage limits" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "hide-host-context", title: ctx.t("settings.hideHostContext"), keywords: "status bar context window ring header duplicate opencode built-in" },
-        { id: "widget-server", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets order reorder drag move side left right on off" },
+        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets add remove order reorder drag move side left centre center right options context branch git allowance warning" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
-        { id: "display", title: ctx.t("settings.display"), keywords: "quota allowance used left" },
-        { id: "warn", title: ctx.t("settings.warn"), keywords: "quota allowance threshold warning" },
-        { id: "context-warn", title: ctx.t("settings.contextWarn"), keywords: "context threshold warning" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
-        { id: "context-icon", title: ctx.t("settings.contextIcon"), keywords: "status bar context window icon logo symbol" },
-        { id: "context-percent", title: ctx.t("settings.contextPercent"), keywords: "status bar context window percentage percent number figure" },
-        { id: "git-status", title: ctx.t("settings.gitStatus"), keywords: "git working tree changes branch" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },
         { id: "acp-refresh", title: ctx.t("settings.acpRefresh"), keywords: "antigravity refresh interval cooldown" },
         { id: "usage-refresh", title: ctx.t("settings.usageRefresh"), keywords: "opencode go usage refresh" },

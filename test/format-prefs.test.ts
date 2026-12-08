@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { age, compact, countdown, middle, money, pct, usd } from "../src/core/format"
 import { DEFAULT_PREFS, WIDGETS, hideHostContext, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
+import { optionOf, optionsOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
 describe("format", () => {
@@ -51,9 +52,9 @@ describe("preferences", () => {
       widgets: [{ id: "tokens", on: false, side: "start" }, { id: "Not valid", on: true, side: "end" }, { id: "tokens", on: true, side: "end" }],
     })
     expect(p.visible).toBe(false)
-    expect(p.warnAt).toBe(80)
+    expect(optionOf(p, "allowance", "warnAt")).toBe(80)
     expect(p.staleMinutes).toBe(60)
-    expect(p.allowanceDisplay).toBe("used")
+    expect(optionOf(p, "allowance", "display")).toBe("used")
     expect(p.widgets[0]).toEqual({ id: "tokens", on: false, side: "start" })
     expect(p.widgets).toHaveLength(WIDGETS.length)
   })
@@ -73,14 +74,15 @@ describe("preferences", () => {
     expect(p.providerHidden).toEqual(["openai"])
     expect(p.gitRefresh).toBe("activity")
     expect(p.acpRefresh).toBe("1m")
-    expect(p.contextWarnAt).toBe(80)
+    expect(optionOf(p, "context", "warnAt")).toBe(80)
     expect(p.usageRefresh).toBe("open")
   })
   test("resetting one widget restores its default place without touching the others", () => {
     const moved = move(move(DEFAULT_PREFS.widgets, "allowance", -1), "allowance", -1).map(w => (w.id === "allowance" ? { ...w, on: false, side: "start" as const } : w))
     const reset = resetWidget(moved, "allowance")
     expect(reset.map(w => w.id)).toEqual(DEFAULT_PREFS.widgets.map(w => w.id))
-    expect(reset.find(w => w.id === "allowance")).toEqual({ id: "allowance", on: true, side: "end" })
+    // Its place and side; whether it is in the bar stays as it was.
+    expect(reset.find(w => w.id === "allowance")).toEqual({ id: "allowance", on: false, side: "end" })
     expect(resetWidget(DEFAULT_PREFS.widgets, "acme.build").at(-1)).toEqual({ id: "acme.build", on: true, side: "end" })
   })
   test("sides and moves", () => {
@@ -109,10 +111,10 @@ test("every widget and window kind has copy", () => {
 
 describe("OpenCode's context ring", () => {
   test("gives way only while the preference, the bar and the context widget are all on", () => {
-    expect(normalise(undefined).hideHostContext).toBe(true)
-    expect(normalise({ hideHostContext: false }).hideHostContext).toBe(false)
+    expect(hideHostContext(normalise(undefined))).toBe(true)
+    expect(hideHostContext(normalise({ hideHostContext: false } as never))).toBe(false)
     expect(hideHostContext(DEFAULT_PREFS)).toBe(true)
-    expect(hideHostContext({ ...DEFAULT_PREFS, hideHostContext: false })).toBe(false)
+    expect(hideHostContext({ ...DEFAULT_PREFS, widgetOptions: { context: { hideHost: false } } })).toBe(false)
     expect(hideHostContext({ ...DEFAULT_PREFS, visible: false })).toBe(false)
     expect(hideHostContext({ ...DEFAULT_PREFS, widgets: DEFAULT_PREFS.widgets.map(w => (w.id === "context" ? { ...w, on: false } : w)) })).toBe(false)
   })
@@ -120,8 +122,9 @@ describe("OpenCode's context ring", () => {
 
 describe("gauge and 0.1.x migration", () => {
   test("defaults are rings, automatic OpenCode meters and no unreadable providers; bad values are repaired", () => {
-    expect(normalise(undefined)).toMatchObject({ gauge: "ring", usageRefresh: "auto", hideUnavailable: true, contextIcon: false, contextPercent: true })
-    expect(normalise({ contextIcon: true, contextPercent: false })).toMatchObject({ contextIcon: true, contextPercent: false })
+    expect(normalise(undefined)).toMatchObject({ gauge: "ring", usageRefresh: "auto", hideUnavailable: true })
+    expect(optionsOf(normalise(undefined), "context")).toMatchObject({ icon: false, percent: true })
+    expect(optionsOf(normalise({ contextIcon: true, contextPercent: false } as never), "context")).toMatchObject({ icon: true, percent: false })
     expect(normalise({ gauge: "donut" as never })).toMatchObject({ gauge: "ring" })
     expect(normalise({ gauge: "bar", hideUnavailable: false })).toMatchObject({ gauge: "bar", hideUnavailable: false })
   })
@@ -136,9 +139,9 @@ describe("gauge and 0.1.x migration", () => {
 
 describe("look and extra widgets", () => {
   test("defaults match the host, and unknown choices fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: "medium", spacing: "normal", separators: false, labelCase: "sentence", ringCenter: "none", ringWeight: "normal" })
-    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono", separators: true })).toMatchObject({ size: "large", ringCenter: "icon", typeface: "mono", separators: true })
-    expect(normalise({ size: "huge" as never, ringCenter: "emoji" as never, spacing: 3 as never })).toMatchObject({ size: "medium", ringCenter: "none", spacing: "normal" })
+    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: 100, spacing: 100, separators: false, labelCase: "sentence", ringCenter: "none", ringWeight: 100 })
+    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono", separators: true } as never)).toMatchObject({ size: 110, ringCenter: "icon", typeface: "mono", separators: true })
+    expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3" } as never)).toMatchObject({ size: 100, ringCenter: "none", spacing: 100 })
   })
   test("the extra widgets are added to an older saved bar switched off, after what was saved", () => {
     const saved = [{ id: "server", on: true, side: "start" as const }]
@@ -151,9 +154,14 @@ describe("look and extra widgets", () => {
 
 describe("compact mode and provider marks", () => {
   test("defaults, and unknown values fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ compact: false, providerStyle: "icon", providerNames: {}, providerIcons: {} })
-    expect(normalise({ compact: true, providerStyle: "both" })).toMatchObject({ compact: true, providerStyle: "both" })
-    expect(normalise({ compact: "yes" as never, providerStyle: "logo" as never })).toMatchObject({ compact: false, providerStyle: "icon" })
+    expect(normalise(undefined)).toMatchObject({ spacing: 100, providerNames: {}, providerIcons: {} })
+    expect(optionOf(normalise(undefined), "allowance", "mark")).toBe("icon")
+    const compact = normalise({ compact: true, providerStyle: "both" } as never)
+    expect(compact.spacing).toBe(50)
+    expect(optionsOf(compact, "allowance")).toMatchObject({ presentation: "compact", mark: "both" })
+    const bad = normalise({ compact: "yes", providerStyle: "logo" } as never)
+    expect(bad.spacing).toBe(100)
+    expect(optionsOf(bad, "allowance")).toMatchObject({ presentation: "inherit", mark: "icon" })
   })
   test("custom names are cleaned and bounded; icons must be from the host list", () => {
     const prefs = normalise({

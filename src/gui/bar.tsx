@@ -1,5 +1,5 @@
 /**
- * The bar shell: two groups of widget cells, an overflow menu for what a narrow window cannot hold, and one detail
+ * The bar shell: up to three groups of widget cells (start, centre and end; the centre group is centred in the bar), an overflow menu for what a narrow window cannot hold, and one detail
  * view at a time. Which widgets show, where, and how much they say is the user's preference; what a cell contains is
  * in `widgets.tsx`, what a detail view contains in `details.tsx`.
  *
@@ -11,7 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
-import { hideHostContext, isDivider, side, type Prefs } from "../core/prefs"
+import { barMetrics, hideHostContext, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
@@ -155,7 +155,7 @@ function BarBody(props: BarProps) {
   const widgets = createWidgets(env, { isOpen, toggle, overflowed }, props.contrib)
   const details = createDetails(env, { close, openSettings: props.openSettings }, props.contrib)
 
-  const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "end")], [], { equals: sameList })
+  const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "centre"), ...side(props.prefs(), "end")], [], { equals: sameList })
   /** Every cell in the bar, left to right. */
   const cellOrder = () => enabledIds().flatMap(id => widgets.cellIds(id))
   const overflowItems = createMemo(() => {
@@ -202,20 +202,14 @@ function BarBody(props: BarProps) {
     setLeaving(set => new Set([...set, ...off]))
     ledger.timeout(() => setLeaving(set => new Set([...set].filter(id => !off.includes(id)))), LEAVE_MS)
   })
-  const idsOf = (which: "start" | "end") =>
+  const idsOf = (which: "start" | "centre" | "end") =>
     createMemo(() => props.prefs().widgets.filter(w => w.side === which && (w.on || leaving().has(w.id))).map(w => w.id), [], { equals: sameList })
   const start = idsOf("start")
+  const centre = idsOf("centre")
   const end = idsOf("end")
 
   const Slot = (s: { id: string }) => {
     const on = () => props.prefs().widgets.find(w => w.id === s.id)?.on === true
-    // A divider the user placed: drawn only between two widgets that show (styles.ts), never at an edge or alone.
-    if (isDivider(s.id))
-      return (
-        <span class="osb-slot" data-slot={s.id} data-divider="" aria-hidden="true">
-          <span class="osb-divider" />
-        </span>
-      )
     return (
       <span class="osb-slot" data-slot={s.id} data-leaving={leaving().has(s.id) && !on() ? "" : undefined}>
         <For each={widgets.cellIds(s.id)}>
@@ -272,13 +266,12 @@ function BarBody(props: BarProps) {
         data-shed={fitState().shed || undefined}
         data-out={fitState().out || undefined}
         data-type={props.prefs().typeface}
-        data-size={props.prefs().size}
-        data-space={props.prefs().spacing}
+        // Size, spacing and ring weight are percentages: their measurements are computed (core/prefs.ts barMetrics).
+        style={barMetrics(props.prefs())}
         data-sep={props.prefs().separators ? "" : undefined}
         data-case={props.prefs().labelCase}
         data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
-        data-weight={props.prefs().ringWeight}
-        data-compact={props.prefs().compact ? "" : undefined}
+        data-centred={centre().length > 0 ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}
         onKeyDown={onKeyDown}
@@ -296,6 +289,11 @@ function BarBody(props: BarProps) {
           </Show>
           <For each={start()}>{id => <Slot id={id} />}</For>
         </div>
+        <Show when={centre().length > 0}>
+          <div class="osb-group" data-side="centre">
+            <For each={centre()}>{id => <Slot id={id} />}</For>
+          </div>
+        </Show>
         <div class="osb-group" data-side="end">
           <For each={end()}>{id => <Slot id={id} />}</For>
           <Show when={overflowItems().length > 0}>

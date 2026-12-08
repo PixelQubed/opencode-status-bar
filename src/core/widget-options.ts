@@ -1,6 +1,7 @@
 /**
- * Each widget's own options. The global appearance settings stay the defaults; a widget's options override them only
- * where the user chose to, and those choices are stored sparsely (`Prefs.widgetOptions`: widget id → option → value),
+ * Each widget's own options: everything about what one widget shows and how it judges its figures lives here, not in
+ * the bar-wide settings, which keep only what applies to the whole bar (its size, spacing, density, gauge and type).
+ * A widget's options override those bar-wide defaults only where the user chose to, and those choices are stored sparsely (`Prefs.widgetOptions`: widget id → option → value),
  * so a saved layout without any keeps exactly the look it had. An option's default is read from the global settings
  * every time (`gauge` follows the global gauge until the widget is given its own), and resetting an option, a widget
  * or every widget removes the stored choice rather than storing the default.
@@ -11,12 +12,13 @@
  * (the branch's commits ahead and behind, off by default).
  */
 import type { Keep, Yield } from "./layout"
-import { CONTEXT_WARN_CHOICES, PROVIDER_STYLES, type Prefs } from "./prefs"
+import { PROVIDER_STYLES, type Prefs } from "./prefs"
 
 export type OptionValue = string | number | boolean
 export type WidgetOptions = Readonly<Record<string, OptionValue>>
 
-/** How much a widget says: as the global density and compact settings say, or always one of them. */
+/** How much a widget says: as the bar's density says, or always one of them (compact also drops an allowance's extra
+ * gauges and countdowns). */
 export const PRESENTATIONS = ["inherit", "compact", "detailed"] as const
 export type Presentation = (typeof PRESENTATIONS)[number]
 export const YIELDS = ["normal", "early", "late", "never"] as const satisfies readonly Yield[]
@@ -24,9 +26,11 @@ export const KEEPS = ["auto", "pinned", "high", "medium", "low"] as const satisf
 
 export interface OptionDef {
   readonly key: string
-  /** A switch, or one of a few choices. */
-  readonly kind: "bool" | "choice"
+  /** A switch, one of a few choices, or a percentage on a slider. */
+  readonly kind: "bool" | "choice" | "range"
   readonly choices?: readonly OptionValue[]
+  /** For a slider: its range and step, in percent. */
+  readonly range?: { readonly min: number; readonly max: number; readonly step: number }
   /** The value while the user has not chosen one: usually read from the global settings. */
   default(prefs: Prefs): OptionValue
   /** Whether that default is one of the bar's own settings (else a fixed value). */
@@ -62,6 +66,16 @@ export const LAYOUT_OPTIONS: readonly OptionDef[] = [
   choice("keep", "layout", KEEPS, "auto"),
 ]
 
+/** A percentage on a slider, with a fixed default. */
+const range = (key: string, group: OptionDef["group"], min: number, max: number, step: number, d: number): OptionDef => ({
+  key,
+  kind: "range",
+  range: { min, max, step },
+  group,
+  default: () => d,
+  follows: false,
+})
+
 const GAUGE_KINDS = ["bar", "ring", "none"] as const
 
 /** The options of each built-in widget, beyond the layout ones. Order is the order in settings. */
@@ -70,7 +84,7 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
   branch: [
     bool("icon", "show", true),
     bool("name", "show", true),
-    bool("status", "show", p => p.gitStatus),
+    bool("status", "show", true),
     bool("files", "show", true),
     bool("lines", "show", true),
     // Commits ahead of and behind the upstream: one extra local Git read, paced with the working tree. Off by default.
@@ -80,12 +94,15 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
   sessions: [bool("agent", "show", true), bool("state", "show", true), bool("elapsed", "show", false), bool("subagents", "show", true), bool("running", "show", true)],
   model: [choice("provider", "show", ["none", "name", "logo", "both"] as const, "name"), bool("name", "show", true), bool("variant", "show", true), choice("source", "show", ["auto", "selected", "observed"] as const, "auto")],
   context: [
-    bool("icon", "show", p => p.contextIcon),
+    bool("icon", "show", false),
     choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
-    bool("percent", "show", p => p.contextPercent),
+    bool("percent", "show", true),
     bool("used", "show", true),
     bool("limit", "show", true),
-    choice("warnAt", "judge", () => CONTEXT_WARN_CHOICES, p => p.contextWarnAt),
+    // OpenCode's own context ring in the session header, which says the same, gives way while this widget is in the bar.
+    bool("hideHost", "show", true),
+    // The alert colour is from 95 %, so the warning starts below it.
+    range("warnAt", "judge", 50, 94, 1, 80),
   ],
   tokens: [
     bool("total", "show", true),
@@ -98,13 +115,14 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
     choice("scope", "show", ["tree", "session"] as const, "tree"),
   ],
   allowance: [
-    choice("mark", "show", () => PROVIDER_STYLES, p => p.providerStyle),
+    choice("mark", "show", () => PROVIDER_STYLES, "icon"),
     choice("windows", "show", ["auto", "headline", "two", "all"] as const, "auto"),
     choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
     bool("percent", "show", true),
     bool("reset", "show", true),
     bool("balance", "show", true),
-    choice("display", "judge", ["used", "left"] as const, p => p.allowanceDisplay),
+    choice("display", "judge", ["used", "left"] as const, "used"),
+    range("warnAt", "judge", 50, 99, 1, 80),
   ],
   directory: [bool("icon", "show", true), choice("path", "show", ["leaf", "parent"] as const, "leaf")],
   title: [bool("icon", "show", true), choice("length", "show", [20, 32, 48] as const, 32)],
@@ -122,7 +140,14 @@ export function definitionsFor(id: string): readonly OptionDef[] {
 }
 const definition = (id: string, key: string) => definitionsFor(id).find(d => d.key === key)
 
-const valid = (def: OptionDef, value: unknown): value is OptionValue => (def.kind === "bool" ? typeof value === "boolean" : (def.choices ?? []).includes(value as OptionValue))
+const valid = (def: OptionDef, value: unknown): value is OptionValue => {
+  if (def.kind === "bool") return typeof value === "boolean"
+  if (def.kind === "range") {
+    const r = def.range!
+    return typeof value === "number" && Number.isInteger(value) && value >= r.min && value <= r.max && (value - r.min) % r.step === 0
+  }
+  return (def.choices ?? []).includes(value as OptionValue)
+}
 
 /**
  * The value of one option for one widget: the widget's own choice, else (for one provider's allowance) the choice for

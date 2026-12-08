@@ -1,17 +1,26 @@
 /**
- * The bar's preferences: which widgets show, on which side, in what order, how much they say, and how allowances are
- * judged and refreshed. Stored by the host as the plugin's global window store; `normalise` repairs anything saved by
- * an older or newer version, including widgets contributed by other plugins (kept by id so their place survives a
- * restart in which the contributor loads late).
+ * The bar's preferences: which widgets are in the bar, on which side (start, centre or end), in what order, how the
+ * whole bar looks, and how allowances are listed and refreshed. What one widget shows and how it judges its figures
+ * are that widget's own options (widget-options.ts). Stored by the host as the plugin's global window store;
+ * `normalise` repairs anything saved by an older or newer version, including widgets contributed by other plugins
+ * (kept by id so their place survives a restart in which the contributor loads late), and `stored` writes it back.
+ *
+ * Revision 2 (1.1.0) moved the widget-specific settings (the context window's icon, percentage, warning level and
+ * OpenCode's own ring; the branch's working-tree status; the allowances' provider mark, used-or-left and warning level;
+ * compact mode) into the widgets' own options, and made size, spacing and ring weight percentages. A store without the
+ * revision is migrated once, to exactly the look it had; `stored` still writes the earlier fields, from the current
+ * choices, so an earlier version reading the store keeps the nearest look.
  */
 
-import { normaliseOptions, type WidgetOptions } from "./widget-options"
+import { normaliseOptions, optionOf, type WidgetOptions } from "./widget-options"
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
-export type Side = "start" | "end"
+export type Side = "start" | "centre" | "end"
+export const SIDES = ["start", "centre", "end"] as const satisfies readonly Side[]
 export type Density = "compact" | "detailed"
 
+/** A widget's place. `on: false` is a widget not in the bar (offered in the Add widget menu); it keeps its place. */
 export interface WidgetPref {
   readonly id: string
   readonly on: boolean
@@ -26,11 +35,27 @@ export const GAUGES = ["bar", "ring"] as const
 export type Gauge = (typeof GAUGES)[number]
 /** How the bar looks. `host` matches the surrounding app (its sans-serif type and sentence-case labels). */
 export const TYPEFACES = ["host", "mono"] as const
+/** Before 1.1.0 size, spacing and ring weight were a few fixed steps; they are now percentages (see `barMetrics`). */
 export const SIZES = ["small", "medium", "large"] as const
 export const SPACINGS = ["tight", "normal", "loose"] as const
+export const RING_WEIGHTS = ["thin", "normal", "bold"] as const
+export interface Range {
+  readonly min: number
+  readonly max: number
+  readonly step: number
+}
+/** The sliders' ranges, in percent: 100 % is the medium size, the normal spacing and the normal ring weight. */
+export const SIZE_RANGE: Range = { min: 80, max: 130, step: 1 }
+export const SPACING_RANGE: Range = { min: 0, max: 200, step: 5 }
+export const RING_WEIGHT_RANGE: Range = { min: 50, max: 200, step: 5 }
+/** Where the earlier fixed steps sit on the sliders. */
+const SIZE_STEP: Record<(typeof SIZES)[number], number> = { small: 90, medium: 100, large: 110 }
+const SPACING_STEP: Record<(typeof SPACINGS)[number], number> = { tight: 0, normal: 100, loose: 200 }
+/** Compact mode's spacing (it also hid each allowance's extra gauges and countdowns; that is now the allowance's own option). */
+const COMPACT_SPACING = 50
+const RING_WEIGHT_STEP: Record<(typeof RING_WEIGHTS)[number], number> = { thin: 65, normal: 100, bold: 150 }
 export const LABEL_CASES = ["sentence", "upper"] as const
 export const RING_CENTERS = ["none", "percent", "icon"] as const
-export const RING_WEIGHTS = ["thin", "normal", "bold"] as const
 export const PROVIDER_STYLES = ["name", "icon", "both"] as const
 export type ProviderStyle = (typeof PROVIDER_STYLES)[number]
 /** Host icons a provider can be given; any other value is ignored. An unset provider shows its own logo, else its initial. */
@@ -40,26 +65,20 @@ export type ProviderIcon = (typeof PROVIDER_ICONS)[number] | "initial" | `logo:$
 const LOGO_CHOICE = /^logo:[a-z0-9-]{1,40}$/
 export const MAX_PROVIDER_NAME = 24
 export type Typeface = (typeof TYPEFACES)[number]
-export type Size = (typeof SIZES)[number]
-export type Spacing = (typeof SPACINGS)[number]
 export type LabelCase = (typeof LABEL_CASES)[number]
 export type RingCenter = (typeof RING_CENTERS)[number]
-export type RingWeight = (typeof RING_WEIGHTS)[number]
 export type GitRefresh = (typeof GIT_REFRESH)[number]
 export type AcpRefresh = (typeof ACP_REFRESH)[number]
 export type UsageRefresh = (typeof USAGE_REFRESH)[number]
 
+/** The store's revision this version writes; see the module comment. */
+export const REVISION = 2
+
 export interface Prefs {
   readonly visible: boolean
   readonly widgets: readonly WidgetPref[]
-  /** Percentage used at which an allowance turns to the warning tone. */
-  readonly warnAt: number
-  /** Percentage of the context window at which the context widget turns to the warning tone. */
-  readonly contextWarnAt: number
   /** Minutes after which an observed allowance is shown as stale. */
   readonly staleMinutes: number
-  /** Whether allowance chips show the share used or the share left. */
-  readonly allowanceDisplay: "used" | "left"
   /** Allowances of the routed session's provider only, or of every provider with telemetry. */
   readonly allowanceScope: "active" | "all"
   /** Providers the user switched off, whatever the scope. */
@@ -68,14 +87,6 @@ export interface Prefs {
   readonly density: Density
   /** Leave out allowances with nothing reported, instead of showing them as unknown. */
   readonly hideUnavailable: boolean
-  /** Hide OpenCode's own context ring in the session header while the bar's context widget is on. */
-  readonly hideHostContext: boolean
-  /** The context window's icon beside its gauge (off by default: the divider and its place at the end identify it). */
-  readonly contextIcon: boolean
-  /** The context window's percentage beside its gauge. */
-  readonly contextPercent: boolean
-  /** Working-tree changes beside the branch. */
-  readonly gitStatus: boolean
   /** When the working tree is read again: after session activity only, or also on a bounded timer. */
   readonly gitRefresh: GitRefresh
   /** How often the Antigravity plugin's local state is read while one of its models is routed. */
@@ -85,20 +96,17 @@ export interface Prefs {
   /** When OpenCode's own usage route is read: automatically (every 5 minutes, one window for all) or on opening its detail. */
   readonly usageRefresh: UsageRefresh
   readonly typeface: Typeface
-  /** Type size, ring size and bar height together. */
-  readonly size: Size
-  /** Space between and inside the cells. */
-  readonly spacing: Spacing
+  /** Type size, ring size and bar height together, in percent of the medium size. */
+  readonly size: number
+  /** Space between and inside the cells, in percent of the normal spacing (0 is the tightest). */
+  readonly spacing: number
   /** A thin divider between widgets. */
   readonly separators: boolean
   readonly labelCase: LabelCase
   /** What a ring holds: nothing, its percentage, or a small icon for what it measures. */
   readonly ringCenter: RingCenter
-  readonly ringWeight: RingWeight
-  /** One gauge per provider, no countdowns, tighter spacing and a shorter bar. */
-  readonly compact: boolean
-  /** How a provider is identified in the bar: its name, an icon, or both. */
-  readonly providerStyle: ProviderStyle
+  /** The weight of a ring's line, in percent of the normal weight. */
+  readonly ringWeight: number
   /** Names the user gave providers, by provider id. */
   readonly providerNames: Readonly<Record<string, string>>
   /** Icons the user gave providers, by provider id. */
@@ -110,13 +118,13 @@ export interface Prefs {
 export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
   { id: "server", on: true, side: "start" },
   { id: "branch", on: true, side: "start" },
-  // Model and tokens are off by default, in place: switched on, the model follows the branch and tokens sit beside the
-  // context window.
+  // Model and tokens are not in the bar by default, but have their place: added, the model follows the branch and
+  // tokens sit beside the context window.
   { id: "model", on: false, side: "start" },
   { id: "allowance", on: true, side: "end" },
   { id: "tokens", on: false, side: "end" },
   { id: "context", on: true, side: "end" },
-  // Extra OpenCode information, off until the user asks for it.
+  // Extra OpenCode information, not in the bar until the user adds it.
   { id: "sessions", on: false, side: "start" },
   { id: "directory", on: false, side: "start" },
   { id: "title", on: false, side: "start" },
@@ -130,36 +138,28 @@ export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
 export const DEFAULT_PREFS: Prefs = {
   visible: true,
   widgets: DEFAULT_WIDGETS,
-  warnAt: 80,
-  contextWarnAt: 80,
   staleMinutes: 30,
-  allowanceDisplay: "used",
   allowanceScope: "all",
   providerHidden: [],
   density: "compact",
   hideUnavailable: true,
-  hideHostContext: true,
-  contextIcon: false,
-  contextPercent: true,
-  gitStatus: true,
   gitRefresh: "activity",
   acpRefresh: "30s",
   usageRefresh: "auto",
   gauge: "ring",
   typeface: "host",
-  size: "medium",
-  spacing: "normal",
+  size: 100,
+  spacing: 100,
   separators: false,
   labelCase: "sentence",
   ringCenter: "none",
-  ringWeight: "normal",
-  compact: false,
-  providerStyle: "icon",
+  ringWeight: 100,
   providerNames: {},
   providerIcons: {},
   widgetOptions: {},
 }
 
+/** The levels the warning choices offered before 1.1.0; an earlier version reading the store accepts only these. */
 export const WARN_CHOICES = [50, 70, 80, 90, 95] as const
 export const CONTEXT_WARN_CHOICES = [60, 70, 80, 90] as const
 export const STALE_CHOICES = [5, 15, 30, 60, 180, 720] as const
@@ -168,25 +168,14 @@ export const ACP_SECONDS: Record<AcpRefresh, number> = { off: 0, "30s": 30, "1m"
 export const GIT_SECONDS: Record<GitRefresh, number> = { activity: 0, "1m": 60, "5m": 300 }
 
 const isBuiltin = (id: string): id is WidgetId => (WIDGETS as readonly string[]).includes(id)
-/** A divider the user placed among the widgets: `divider:<n>`. It has a place and a side, and no options. */
-export const DIVIDER_ID = /^divider:\d{1,3}$/
-export const isDivider = (id: string) => DIVIDER_ID.test(id)
-export const MAX_DIVIDERS = 12
 
-/** A new divider at the end of the list, on the given side; the list unchanged when there are already as many as allowed. */
-export function addDivider(widgets: readonly WidgetPref[], side: Side = "start"): WidgetPref[] {
-  const taken = widgets.filter(w => isDivider(w.id)).map(w => Number(w.id.slice("divider:".length)))
-  if (taken.length >= MAX_DIVIDERS) return [...widgets]
-  let n = 1
-  while (taken.includes(n)) n++
-  return [...widgets, { id: `divider:${n}`, on: true, side }]
-}
-/** The list without one item (a divider, or a contribution that is gone). */
+/** The list without one item (a contribution that is gone). */
 export const removeWidget = (widgets: readonly WidgetPref[], id: string): WidgetPref[] => widgets.filter(w => w.id !== id)
 
 /** Ids other plugins may contribute: lower case, namespaced with a dot, colon, dash or underscore. */
 export const CONTRIBUTED_ID = /^[a-z0-9][a-z0-9._:-]{0,47}$/
-const isKnownId = (id: string) => isBuiltin(id) || CONTRIBUTED_ID.test(id)
+/** Placed dividers existed only in 1.1.0 candidates; widgets now own their places, and any saved one is dropped. */
+const isKnownId = (id: string) => isBuiltin(id) || (CONTRIBUTED_ID.test(id) && !id.startsWith("divider:"))
 
 /**
  * The built-in layout 0.1.x shipped as its default, as `id:side:on` in order. A saved layout that is still exactly this
@@ -199,28 +188,82 @@ const PREVIOUS_DEFAULT_LAYOUT = [
 ].join(",")
 const layoutOf = (widgets: readonly WidgetPref[]) => widgets.filter(w => isBuiltin(w.id)).map(w => `${w.id}:${w.side}:${w.on ? 1 : 0}`).join(",")
 
+/** A saved place: `side` as written, or (revision 2) the end side with `centre: true`, which earlier versions read as the end. */
+type SavedWidget = { id?: unknown; on?: unknown; side?: unknown; centre?: unknown }
+
 /** Widgets in the saved order, each once, with any built-in widget added since appended with its default. */
-export function normaliseWidgets(saved: readonly WidgetPref[] | undefined): WidgetPref[] {
-  const out = normaliseSaved(saved)
+export function normaliseWidgets(saved: readonly SavedWidget[] | readonly WidgetPref[] | undefined): WidgetPref[] {
+  const out = normaliseSaved(saved as readonly SavedWidget[] | undefined)
   if (layoutOf(out) !== PREVIOUS_DEFAULT_LAYOUT) return out
   return [...DEFAULT_WIDGETS.map(w => ({ ...w })), ...out.filter(w => !isBuiltin(w.id))]
 }
 
-function normaliseSaved(saved: readonly WidgetPref[] | undefined): WidgetPref[] {
+const sideOf = (item: SavedWidget): Side => (item.centre === true || item.side === "centre" ? "centre" : item.side === "start" ? "start" : "end")
+
+function normaliseSaved(saved: readonly SavedWidget[] | undefined): WidgetPref[] {
   const seen = new Set<string>()
   const out: WidgetPref[] = []
   for (const item of saved ?? []) {
     if (!item || typeof item.id !== "string" || !isKnownId(item.id) || seen.has(item.id)) continue
-    if (isDivider(item.id) && out.filter(w => isDivider(w.id)).length >= MAX_DIVIDERS) continue
     seen.add(item.id)
-    out.push({ id: item.id, on: item.on !== false, side: item.side === "start" ? "start" : "end" })
+    out.push({ id: item.id, on: item.on !== false, side: sideOf(item) })
   }
   for (const item of DEFAULT_WIDGETS) if (!seen.has(item.id)) out.push({ ...item })
   return out
 }
 
-/** Saved values, including fields of earlier versions that are migrated: `labels` (0.1.0-rc.1), `globalUsage` (0.1.x). */
-type Saved = Partial<Prefs> & { labels?: boolean; globalUsage?: boolean }
+/** Fields of earlier versions that are migrated: `labels` (0.1.0-rc.1), `globalUsage` (0.1.x), and those revision 2 moved. */
+type Legacy = {
+  labels?: boolean
+  globalUsage?: boolean
+  revision?: number
+  warnAt?: unknown
+  contextWarnAt?: unknown
+  allowanceDisplay?: unknown
+  hideHostContext?: unknown
+  contextIcon?: unknown
+  contextPercent?: unknown
+  gitStatus?: unknown
+  providerStyle?: unknown
+  compact?: unknown
+  size?: unknown
+  spacing?: unknown
+  ringWeight?: unknown
+  widgets?: readonly SavedWidget[]
+}
+type Saved = Omit<Partial<Prefs>, "size" | "spacing" | "ringWeight" | "widgets"> & Legacy
+
+/**
+ * The settings revision 2 moved into widget options: the earlier field, the widget and option it became, and the value
+ * the option has by default. A store from before migrates a value only where it differs from that default, so the
+ * widget keeps its look and most installs gain no options at all.
+ */
+const MOVED: readonly { field: keyof Legacy; widget: string; key: string; valid(v: unknown): boolean; fallback: unknown }[] = [
+  { field: "contextIcon", widget: "context", key: "icon", valid: v => typeof v === "boolean", fallback: false },
+  { field: "contextPercent", widget: "context", key: "percent", valid: v => typeof v === "boolean", fallback: true },
+  { field: "contextWarnAt", widget: "context", key: "warnAt", valid: v => (CONTEXT_WARN_CHOICES as readonly unknown[]).includes(v), fallback: 80 },
+  { field: "hideHostContext", widget: "context", key: "hideHost", valid: v => typeof v === "boolean", fallback: true },
+  { field: "gitStatus", widget: "branch", key: "status", valid: v => typeof v === "boolean", fallback: true },
+  { field: "providerStyle", widget: "allowance", key: "mark", valid: v => (PROVIDER_STYLES as readonly unknown[]).includes(v), fallback: "icon" },
+  { field: "allowanceDisplay", widget: "allowance", key: "display", valid: v => v === "used" || v === "left", fallback: "used" },
+  { field: "warnAt", widget: "allowance", key: "warnAt", valid: v => (WARN_CHOICES as readonly unknown[]).includes(v), fallback: 80 },
+]
+
+/** A widget's options with the earlier global settings folded in, where the widget has no choice of its own already. */
+function migrateOptions(s: Saved, options: Record<string, WidgetOptions>): Record<string, WidgetOptions> {
+  const out: Record<string, Record<string, unknown>> = Object.fromEntries(Object.entries(options).map(([id, o]) => [id, { ...o }]))
+  const put = (widget: string, key: string, value: unknown) => {
+    const own = (out[widget] ??= {})
+    if (own[key] === undefined) own[key] = value
+  }
+  for (const m of MOVED) {
+    const value = s[m.field]
+    if (m.valid(value) && value !== m.fallback) put(m.widget, m.key, value)
+  }
+  // Compact mode showed one gauge per provider and no countdowns: the allowance's compact presentation.
+  if (s.compact === true) put("allowance", "presentation", "compact")
+  return normaliseOptions(out)
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 const validID = (id: string) => id.length > 0 && id.length <= 80
@@ -242,53 +285,102 @@ function cleanIcons(value: unknown): Record<string, ProviderIcon> {
   return out
 }
 
-export function normalise(saved: Saved | undefined): Prefs {
-  const s = saved ?? {}
+/** A percentage within a slider's range, on its steps; anything else is the fallback. */
+export function inRange(value: unknown, range: Range, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback
+  const stepped = range.min + Math.round((value - range.min) / range.step) * range.step
+  return Math.min(range.max, Math.max(range.min, stepped))
+}
+
+/** Revision 2 stores the percentages under their own keys; an earlier store has only the steps. */
+type StoredScales = { sizePct?: unknown; spacingPct?: unknown; ringWeightPct?: unknown }
+
+export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Prefs {
+  const s = (saved ?? {}) as Saved & StoredScales
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
+  // Revision 2 in memory (a Prefs) has numbers in size/spacing/ringWeight; in the store, under the *Pct keys.
+  const current = s.revision === REVISION || typeof s.size === "number"
+  const step = <K extends string>(value: unknown, steps: Record<K, number>, fallback: number) => (typeof value === "string" && value in steps ? steps[value as K] : fallback)
+  const size = typeof s.size === "number" ? s.size : s.sizePct !== undefined ? s.sizePct : step(s.size, SIZE_STEP, 100)
+  const spacing =
+    typeof s.spacing === "number"
+      ? s.spacing
+      : s.spacingPct !== undefined
+        ? s.spacingPct
+        : s.compact === true && (s.spacing === undefined || s.spacing === "normal")
+          ? COMPACT_SPACING
+          : step(s.spacing, SPACING_STEP, 100)
+  const ringWeight = typeof s.ringWeight === "number" ? s.ringWeight : s.ringWeightPct !== undefined ? s.ringWeightPct : step(s.ringWeight, RING_WEIGHT_STEP, 100)
+  const options = normaliseOptions(s.widgetOptions)
   return {
     visible: s.visible !== false,
     widgets: normaliseWidgets(s.widgets),
-    warnAt: pick(s.warnAt, WARN_CHOICES, DEFAULT_PREFS.warnAt),
-    contextWarnAt: pick(s.contextWarnAt, CONTEXT_WARN_CHOICES, DEFAULT_PREFS.contextWarnAt),
     staleMinutes: pick(s.staleMinutes, STALE_CHOICES, DEFAULT_PREFS.staleMinutes),
-    allowanceDisplay: pick(s.allowanceDisplay, ["used", "left"] as const, "used"),
     // 0.1.x "global usage monitoring" listed every provider; the server part now keeps every figure, so it is the "all" scope.
     allowanceScope: s.globalUsage === true ? "all" : pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
     providerHidden: Array.isArray(s.providerHidden) ? [...new Set(s.providerHidden.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))].slice(0, 64) : [],
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
     density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
     hideUnavailable: s.hideUnavailable !== false,
-    hideHostContext: s.hideHostContext !== false,
-    contextIcon: s.contextIcon === true,
-    contextPercent: s.contextPercent !== false,
-    gitStatus: s.gitStatus !== false,
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
     // 0.1.x "manual" (its default) becomes automatic: reading OpenCode's own usage route costs nothing.
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
     gauge: pick(s.gauge, GAUGES, DEFAULT_PREFS.gauge),
     typeface: pick(s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
-    size: pick(s.size, SIZES, DEFAULT_PREFS.size),
-    spacing: pick(s.spacing, SPACINGS, DEFAULT_PREFS.spacing),
+    size: inRange(size, SIZE_RANGE, 100),
+    spacing: inRange(spacing, SPACING_RANGE, 100),
     separators: s.separators === true,
     labelCase: pick(s.labelCase, LABEL_CASES, DEFAULT_PREFS.labelCase),
     ringCenter: pick(s.ringCenter, RING_CENTERS, DEFAULT_PREFS.ringCenter),
-    ringWeight: pick(s.ringWeight, RING_WEIGHTS, DEFAULT_PREFS.ringWeight),
-    compact: s.compact === true,
-    providerStyle: pick(s.providerStyle, PROVIDER_STYLES, DEFAULT_PREFS.providerStyle),
+    ringWeight: inRange(ringWeight, RING_WEIGHT_RANGE, 100),
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
-    widgetOptions: normaliseOptions(s.widgetOptions),
+    widgetOptions: current ? options : migrateOptions(s, options),
   }
 }
 
-/** Whether OpenCode's own context ring in the session header gives way to the bar's context widget: the preference is on,
- * the bar shows, and the context widget is enabled. */
-export function hideHostContext(prefs: Prefs): boolean {
-  return prefs.hideHostContext && prefs.visible && prefs.widgets.some(w => w.id === "context" && w.on)
+const nearest = <K extends string>(value: number, steps: Record<K, number>): K =>
+  (Object.entries(steps) as [K, number][]).reduce((best, entry) => (Math.abs(entry[1] - value) < Math.abs(steps[best] - value) ? entry[0] : best), Object.keys(steps)[0] as K)
+const nearestOf = (value: number, choices: readonly number[]) => choices.reduce((best, c) => (Math.abs(c - value) < Math.abs(best - value) ? c : best), choices[0]!)
+
+/**
+ * The record written to the store: revision 2's own fields, with a centred widget written as the end side plus
+ * `centre: true`, and the earlier fields filled from the current choices, so a version before 1.1.0 reading it keeps
+ * the nearest look instead of failing to read the store.
+ */
+export function stored(prefs: Prefs) {
+  const opt = (id: string, key: string) => optionOf(prefs, id, key)
+  const { size, spacing, ringWeight, ...rest } = prefs
+  return {
+    ...rest,
+    revision: REVISION,
+    widgets: prefs.widgets.map(w => (w.side === "centre" ? { id: w.id, on: w.on, side: "end" as const, centre: true } : { id: w.id, on: w.on, side: w.side as "start" | "end" })),
+    sizePct: size,
+    spacingPct: spacing,
+    ringWeightPct: ringWeight,
+    size: nearest(size, SIZE_STEP),
+    spacing: nearest(spacing, SPACING_STEP),
+    ringWeight: nearest(ringWeight, RING_WEIGHT_STEP),
+    compact: false,
+    warnAt: nearestOf(Number(opt("allowance", "warnAt")), WARN_CHOICES),
+    contextWarnAt: nearestOf(Number(opt("context", "warnAt")), CONTEXT_WARN_CHOICES),
+    allowanceDisplay: opt("allowance", "display") === "left" ? ("left" as const) : ("used" as const),
+    providerStyle: opt("allowance", "mark") as ProviderStyle,
+    hideHostContext: opt("context", "hideHost") === true,
+    contextIcon: opt("context", "icon") === true,
+    contextPercent: opt("context", "percent") === true,
+    gitStatus: opt("branch", "status") === true,
+  }
 }
 
-/** The enabled widgets of one side, in order. */
+/** Whether OpenCode's own context ring in the session header gives way to the bar's context widget: the context widget
+ * is in the bar, the bar shows, and the widget's option says so. */
+export function hideHostContext(prefs: Prefs): boolean {
+  return prefs.visible && prefs.widgets.some(w => w.id === "context" && w.on) && optionOf(prefs, "context", "hideHost") === true
+}
+
+/** The widgets in the bar on one side, in order. */
 export function side(prefs: Prefs, which: Side): string[] {
   return prefs.widgets.filter(w => w.on && w.side === which).map(w => w.id)
 }
@@ -304,6 +396,18 @@ export function move(widgets: readonly WidgetPref[], id: string, by: -1 | 1): Wi
   return list
 }
 
+/**
+ * Moves a widget one place among the widgets in the bar (those not in it keep their places in between): the list the
+ * Widgets tab shows. Unchanged at either end.
+ */
+export function moveShown(widgets: readonly WidgetPref[], id: string, by: -1 | 1): WidgetPref[] {
+  const shown = widgets.filter(w => w.on)
+  const at = shown.findIndex(w => w.id === id)
+  const target = shown[at + by]
+  if (at < 0 || !target) return [...widgets]
+  return moveTo(widgets, id, target.id, by === 1)
+}
+
 /** Moves a widget to just before or after another (a drop); returns the list unchanged for an unknown id or itself. */
 export function moveTo(widgets: readonly WidgetPref[], id: string, target: string, after: boolean): WidgetPref[] {
   const list = [...widgets]
@@ -315,18 +419,69 @@ export function moveTo(widgets: readonly WidgetPref[], id: string, target: strin
   return list
 }
 
+/** Puts a widget in the bar: at the end of its side, after every widget shown there. */
+export function addWidget(widgets: readonly WidgetPref[], id: string): WidgetPref[] {
+  const item = widgets.find(w => w.id === id)
+  if (!item) return [...widgets]
+  const without = widgets.filter(w => w.id !== id)
+  const lastOnSide = without.map(w => w.on && w.side === item.side).lastIndexOf(true)
+  const at = lastOnSide < 0 ? without.length : lastOnSide + 1
+  return [...without.slice(0, at), { ...item, on: true }, ...without.slice(at)]
+}
+
 /** One widget back to its default place and state; a contributed widget returns to the end of the bar. */
 export function resetWidget(widgets: readonly WidgetPref[], id: string): WidgetPref[] {
   const defaults = DEFAULT_WIDGETS.findIndex(w => w.id === id)
   const without = widgets.filter(w => w.id !== id)
-  if (defaults < 0) return [...without, { id, on: true, side: "end" }]
-  // Put it after the widget that precedes it in the defaults, if that one is still present.
+  const current = widgets.find(w => w.id === id)
+  if (defaults < 0) return [...without, { id, on: current?.on ?? true, side: "end" }]
+  // Put it after the widget that precedes it in the defaults, if that one is still present. It stays in the bar (or
+  // out of it): resetting a place does not add or remove a widget.
   const item = DEFAULT_WIDGETS[defaults]!
   const before = DEFAULT_WIDGETS.slice(0, defaults).reverse().find(d => without.some(w => w.id === d.id))
   const at = before ? without.findIndex(w => w.id === before.id) + 1 : 0
-  return [...without.slice(0, at), { ...item }, ...without.slice(at)]
+  return [...without.slice(0, at), { ...item, on: current?.on ?? item.on }, ...without.slice(at)]
 }
 
 /** Which providers' allowances are listed. */
 export const scopeOf = (prefs: Prefs): Prefs["allowanceScope"] => prefs.allowanceScope
 export const providerShown = (prefs: Prefs, providerID: string) => !prefs.providerHidden.includes(providerID)
+
+// ---- The bar's measurements, from the size, spacing and ring-weight percentages.
+
+type Anchor = readonly [at: number, value: number]
+/** A value read off a line through the anchors, continued past the ends at the slope of the end segment. */
+function along(x: number, anchors: readonly Anchor[]): number {
+  let i = 0
+  while (i < anchors.length - 2 && x > anchors[i + 1]![0]) i++
+  const [x0, y0] = anchors[i]!
+  const [x1, y1] = anchors[i + 1]!
+  return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
+}
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * The bar's CSS measurements. The earlier steps are anchors on each line, so a store migrated from them looks exactly
+ * as it did: size 90/100/110 % are small/medium/large; spacing 0/50/100/200 % are the tightest, compact mode's,
+ * normal and loose spacing (the tightest keeps 1 px between cells and room inside them, so each hover area reads as
+ * its own); ring weight 100 % is a 1.5 px line.
+ */
+export function barMetrics(prefs: Pick<Prefs, "size" | "spacing" | "ringWeight" | "ringCenter" | "gauge">): Record<string, string> {
+  const s = prefs.size
+  const sp = prefs.spacing
+  const centred = prefs.gauge === "ring" && prefs.ringCenter !== "none"
+  const px = (n: number) => `${r2(Math.max(0, n))}px`
+  return {
+    "--osb-fs": px(along(s, [[90, 10], [100, 11], [110, 12]])),
+    "--osb-size-cell": px(along(s, [[90, 16], [100, 18], [110, 22]])),
+    "--osb-ring-n": String(r2(centred ? along(s, [[90, 16], [100, 18], [110, 24]]) : along(s, [[90, 12], [100, 14], [110, 18]]))),
+    "--osb-ring-font": px(along(s, [[90, 5.5], [100, 6.5], [110, 8]])),
+    "--osb-ring-glyph": px(along(s, [[90, 7], [100, 8], [110, 10]])),
+    "--osb-gap": px(along(sp, [[0, 1], [50, 2], [100, 4], [200, 10]])),
+    "--osb-padx": px(along(sp, [[0, 3], [50, 5], [100, 8], [200, 12]])),
+    "--osb-inner": px(along(sp, [[0, 3], [50, 4], [100, 5], [200, 8]])),
+    // Below the normal spacing the bar is also shorter, as compact mode's was.
+    "--osb-trim": px(Math.min(4, Math.max(0, along(sp, [[50, 4], [100, 0]])))),
+    "--osb-ring-px": String(r2((1.5 * prefs.ringWeight) / 100)),
+  }
+}

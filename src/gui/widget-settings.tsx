@@ -9,6 +9,7 @@ import type { Context } from "@opencode/plugin/gui"
 import type { Prefs } from "../core/prefs"
 import { definitionsFor, familyOf, hasOverrides, optionOf, resetOptions, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
 import { i18n } from "../i18n"
+import { Slider } from "./slider"
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
@@ -52,6 +53,7 @@ export function WidgetOptions(props: {
   const Control = (c: { def: OptionDef }): JSX.Element => {
     const label = () => optionCopy(t, family(), c.def.key)
     const value = () => optionOf(props.prefs(), target(), c.def.key)!
+    if (c.def.kind === "range") return <Slider label={label()} value={Number(value())} range={c.def.range!} onChange={v => set(c.def.key, v)} />
     return (
       <Show
         when={c.def.kind === "choice"}

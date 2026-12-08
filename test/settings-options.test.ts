@@ -1,31 +1,107 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_PREFS, MAX_DIVIDERS, addDivider, isDivider, normalise, removeWidget } from "../src/core/prefs"
-import { WIDGET_OPTIONS, LAYOUT_OPTIONS } from "../src/core/widget-options"
+import { DEFAULT_PREFS, addWidget, barMetrics, hideHostContext, moveShown, normalise, resetWidget, side, stored } from "../src/core/prefs"
+import { WIDGET_OPTIONS, LAYOUT_OPTIONS, optionOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
-describe("placed dividers", () => {
-  test("added at the end with the next free number, removed, and kept through normalising", () => {
-    let widgets = addDivider(DEFAULT_PREFS.widgets)
-    expect(widgets.at(-1)).toEqual({ id: "divider:1", on: true, side: "start" })
-    widgets = addDivider(widgets, "end")
-    expect(widgets.at(-1)).toEqual({ id: "divider:2", on: true, side: "end" })
+describe("widgets in the bar", () => {
+  test("added at the end of their side, removed by leaving the bar, moved among those shown", () => {
+    let widgets = addWidget(DEFAULT_PREFS.widgets, "model")
     const p = normalise({ ...DEFAULT_PREFS, widgets })
-    expect(p.widgets.filter(w => isDivider(w.id)).map(w => w.id)).toEqual(["divider:1", "divider:2"])
-    widgets = removeWidget(widgets, "divider:1")
-    expect(widgets.some(w => w.id === "divider:1")).toBe(false)
-    expect(addDivider(widgets).at(-1)!.id).toBe("divider:1")
+    expect(side(p, "start")).toEqual(["server", "branch", "model"])
+    widgets = moveShown(widgets, "model", -1)
+    expect(side(normalise({ ...DEFAULT_PREFS, widgets }), "start")).toEqual(["server", "model", "branch"])
+    // Moving past the first shown widget changes nothing.
+    expect(moveShown(widgets, "server", -1)).toEqual(widgets)
+    // Resetting a place keeps the widget in (or out of) the bar.
+    expect(resetWidget(widgets, "model").find(w => w.id === "model")!.on).toBe(true)
+    expect(resetWidget(DEFAULT_PREFS.widgets, "clock").find(w => w.id === "clock")!.on).toBe(false)
   })
-  test("at most the allowed number, also in a hand-edited store", () => {
-    let widgets = DEFAULT_PREFS.widgets
-    for (let i = 0; i < MAX_DIVIDERS + 3; i++) widgets = addDivider(widgets)
-    expect(widgets.filter(w => isDivider(w.id)).length).toBe(MAX_DIVIDERS)
-    const flood = [...DEFAULT_PREFS.widgets, ...Array.from({ length: 40 }, (_, i) => ({ id: `divider:${i + 1}`, on: true, side: "start" as const }))]
-    expect(normalise({ ...DEFAULT_PREFS, widgets: flood }).widgets.filter(w => isDivider(w.id)).length).toBe(MAX_DIVIDERS)
-    expect(isDivider("divider:x")).toBe(false)
-    expect(isDivider("divider:1234")).toBe(false)
+  test("a centred widget is stored as the end side with centre, which earlier versions read as the end", () => {
+    const widgets = DEFAULT_PREFS.widgets.map(w => (w.id === "branch" ? { ...w, side: "centre" as const } : w))
+    const out = stored(normalise({ ...DEFAULT_PREFS, widgets }))
+    expect(out.widgets.find(w => w.id === "branch")).toEqual({ id: "branch", on: true, side: "end", centre: true })
+    const back = normalise(out as Parameters<typeof normalise>[0])
+    expect(side(back, "centre")).toEqual(["branch"])
+    expect(side(back, "start")).toEqual(["server"])
+  })
+  test("placed dividers from 1.1.0 candidates are dropped", () => {
+    const widgets = [...DEFAULT_PREFS.widgets, { id: "divider:1", on: true, side: "start" as const }]
+    expect(normalise({ ...DEFAULT_PREFS, widgets }).widgets.some(w => w.id.startsWith("divider:"))).toBe(false)
   })
 })
 
+describe("revision 2 migration", () => {
+  // A 1.0 store as it was written: every field, no revision.
+  const v10 = {
+    visible: true,
+    widgets: DEFAULT_PREFS.widgets,
+    warnAt: 80,
+    staleMinutes: 30,
+    allowanceDisplay: "used",
+    allowanceScope: "all",
+    contextWarnAt: 80,
+    contextIcon: false,
+    contextPercent: true,
+    hideHostContext: true,
+    gitStatus: true,
+    providerStyle: "icon",
+    size: "medium",
+    spacing: "normal",
+    ringWeight: "normal",
+    compact: false,
+  } as const
+  test("a default store gains no widget options and keeps every measurement", () => {
+    const p = normalise(v10 as never)
+    expect(p.widgetOptions).toEqual({})
+    expect([p.size, p.spacing, p.ringWeight]).toEqual([100, 100, 100])
+    expect(barMetrics(p)).toEqual(barMetrics(DEFAULT_PREFS))
+  })
+  test("changed widget settings become the widgets' own options", () => {
+    const p = normalise({ ...v10, warnAt: 90, allowanceDisplay: "left", contextWarnAt: 70, contextIcon: true, contextPercent: false, hideHostContext: false, gitStatus: false, providerStyle: "both" } as never)
+    expect(p.widgetOptions).toEqual({
+      context: { icon: true, percent: false, warnAt: 70, hideHost: false },
+      branch: { status: false },
+      allowance: { mark: "both", display: "left", warnAt: 90 },
+    })
+    expect(hideHostContext(p)).toBe(false)
+  })
+  test("a widget's own choice is kept over the earlier global setting", () => {
+    const p = normalise({ ...v10, contextIcon: true, widgetOptions: { context: { icon: false } } } as never)
+    expect(optionOf(p, "context", "icon")).toBe(false)
+  })
+  test("steps become percentages that draw the same measurements", () => {
+    const small = normalise({ ...v10, size: "small", spacing: "loose", ringWeight: "bold" } as never)
+    expect([small.size, small.spacing, small.ringWeight]).toEqual([90, 200, 150])
+    const m = barMetrics(small)
+    expect([m["--osb-fs"], m["--osb-size-cell"], m["--osb-ring-n"], m["--osb-gap"], m["--osb-padx"], m["--osb-inner"], m["--osb-ring-px"]]).toEqual(["10px", "16px", "12", "10px", "12px", "8px", "2.25"])
+    const large = barMetrics(normalise({ ...v10, size: "large", ringCenter: "percent" } as never))
+    expect([large["--osb-fs"], large["--osb-size-cell"], large["--osb-ring-n"]]).toEqual(["12px", "22px", "24"])
+  })
+  test("compact mode becomes compact spacing (a shorter bar) and the allowance's compact presentation", () => {
+    const p = normalise({ ...v10, compact: true } as never)
+    expect(p.spacing).toBe(50)
+    expect(p.widgetOptions).toEqual({ allowance: { presentation: "compact" } })
+    const m = barMetrics(p)
+    expect([m["--osb-gap"], m["--osb-padx"], m["--osb-inner"], m["--osb-trim"]]).toEqual(["2px", "5px", "4px", "4px"])
+  })
+  test("the tightest spacing keeps a gap between cells and room inside them", () => {
+    const m = barMetrics(normalise({ ...v10, spacing: "tight" } as never))
+    expect([m["--osb-gap"], m["--osb-padx"], m["--osb-inner"]]).toEqual(["1px", "3px", "3px"])
+  })
+  test("once stored at revision 2, nothing migrates again (a reset option stays reset)", () => {
+    const p = normalise({ ...v10, contextIcon: true } as never)
+    const reset = { ...p, widgetOptions: {} }
+    const again = normalise(stored(reset) as never)
+    expect(again.widgetOptions).toEqual({})
+    // ...while the earlier fields are still written for an earlier version, from the current choices.
+    expect(stored(p).contextIcon).toBe(true)
+    expect(stored(reset).contextIcon).toBe(false)
+  })
+  test("percentages are kept within their ranges and on their steps", () => {
+    const p = normalise({ ...DEFAULT_PREFS, size: 500, spacing: 33, ringWeight: -4 })
+    expect([p.size, p.spacing, p.ringWeight]).toEqual([130, 35, 50])
+  })
+})
 describe("option copy", () => {
   const en = i18n.en as Record<string, string>
   const copy = (family: string, key: string, suffix = "") => en[`opt.${family}.${key}${suffix}`] ?? en[`opt.${key}${suffix}`]

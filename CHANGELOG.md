@@ -20,24 +20,47 @@
   widgets were cut off.
 - Gaps between widgets are even: a divider now sits centred between its neighbours (it had the gap on one side and
   twice the gap on the other), and a widget with nothing to show, or moved to the menu, no longer leaves a double gap.
-- Compact mode keeps a small gap between widgets and slightly more room inside each, so every hover area reads as its
-  own; it is 26 px tall (was 25 px). Small is 24 px (was 25 px), large 32 px (was 33 px), and a ring that holds its
-  figure makes the bar 30 px (was 29 px). Medium stays 28 px.
+- Small is 24 px tall (was 25 px), large 32 px (was 33 px), and a ring that holds its figure makes the bar 30 px (was
+  29 px). Medium stays 28 px.
+
+### Arranging the bar
+- Widgets are added from an "Add widget" menu in the Widgets tab and removed from their row, instead of being switched
+  on and off; the tab lists only the widgets in the bar. A removed widget keeps its place, side and options, and an
+  added one goes back at the end of the side it was last on. Stores from 1.0 need no change: a widget that was off is
+  simply not in the bar.
+- A widget can be on the left, in the centre or on the right. The centre group is centred in the bar whatever the
+  sides hold and takes the room it needs first; each side has half of what is left and gives way within it. A bar
+  with nothing in the centre is laid out exactly as before. A centred widget is stored as the right side plus
+  `centre: true`, so an earlier version reading the store puts it on the right instead of failing to read it.
+- Size, spacing and ring thickness are sliders, in percent: size from 80 % to 130 % of the medium size, spacing from
+  0 % to 200 % of the normal spacing, ring thickness from 50 % to 200 % of the normal line. The earlier steps sit on
+  the sliders and draw exactly what they drew (small, medium and large at 90, 100 and 110 %; loose spacing at 200 %).
+- Compact mode is gone: its spacing is 50 % on the spacing slider (below 100 % the bar is also shorter, as compact
+  mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
+  with compact mode on loads as exactly that, with the same 26 px bar.
+- The tightest spacing (0 %, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
+  area reads as its own; Tight had none between them. Below 50 % the bar is the shorter compact height.
 
 ### Each widget's own options
-- Every widget can now have options of its own over the global appearance settings, which stay the defaults: a widget
-  follows the global gauge, density, provider style and so on until it is given its own choice, and a choice can be
-  reset to follow the global setting again. Allowances have options for every provider and per provider. Choices are
-  stored sparsely in a new optional `widgetOptions` key, so stores from 1.0 load unchanged and look exactly as before;
-  unknown or invalid entries are dropped when read.
+- Everything about what one widget shows and how it judges its figures is now that widget's own option; the
+  Appearance tab keeps only what applies to the whole bar (visibility, density, gauge, ring centre and thickness, type,
+  size, spacing, dividers and label case). The context window's icon, percentage, warning level and OpenCode's own
+  context ring, the branch's working-tree changes, and the allowances' provider mark, used-or-left and warning level
+  moved there from the global settings. The warning levels are sliders (context 50 to 94 %, allowances 50 to 99 %),
+  and an allowance's can differ per provider.
+- A widget follows the bar-wide gauge and density until it is given its own choice, and a choice can be reset to
+  follow them again. Allowances have options for every provider and per provider. Choices are stored sparsely in a
+  new optional `widgetOptions` key; unknown or invalid entries are dropped when read.
+- Stores from 1.0 are migrated once (marked by a new `revision` key) to exactly the look they had: a moved setting
+  becomes the widget's own option only where it differs from that option's default, so most installs gain no options
+  at all, and a widget's own choice is never replaced. The earlier fields are still written, from the current
+  choices, so 1.0 reading the store keeps the nearest look.
 - Each row in the Widgets tab has an options button that opens that widget's options beside it. Every change applies
   to the bar at once. Each option says whether it follows the bar's setting, has its own default, or is set for this
   widget (or, for one provider's allowance, for every provider), and can be returned to its default on its own. A
   widget's options, one provider's, or every widget's can be reset together. A dot on the button marks a widget with
   options of its own. Places, sides and switches are not touched by these resets.
-- Dividers can be placed among the widgets from the Widgets tab ("Add a divider"), moved and switched like a widget,
-  and removed; up to 12. A divider shows only between two widgets that have something to show.
-- The global settings section of the Widgets tab is now "Every widget": the defaults each widget follows.
+- The Widgets tab ends with "Widget options", which resets every widget's options at once.
 
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and
@@ -56,17 +79,18 @@
 - Model: provider as a name, a logo, both or neither; model name; reasoning variant; which model (the latest step's,
   the one selected for the next prompt, or the first while there is no step yet). The tooltip names the next model
   when it differs from the latest step's.
-- Context: icon, gauge (bar, ring or none), percentage, tokens in the window, its size, and its own warning level.
+- Context: icon, gauge (bar, ring or none), percentage, tokens in the window, its size, OpenCode's own context ring,
+  and its warning level.
 - Tokens: total, input, output, reasoning, cache reads, cache writes and cost, for the session and its subagents or
   the routed session alone (from figures OpenCode already holds).
 - Allowances, for every provider and per provider: mark (name, logo or both), which windows (the headline, two, or
-  all), gauge (bar, ring or none), percentage, reset countdown, balance, and used or left.
+  all), gauge (bar, ring or none), percentage, reset countdown, balance, used or left, and the warning level.
 - Project folder (the folder or its parent too), session title (length), time (turn, session or either), clock (12 or
   24 hours, date), MCP (only when a server needs attention), cost and requests (icon).
 - The project folder is now found with either path separator.
 
 ### Each widget in a narrow window
-- Presentation: as the global density and compact settings say, or always compact, or always detailed.
+- Presentation: as the bar's density says, or always compact, or always detailed.
 - Details: give way earlier than other widgets, as usual, later, or not at all (they then leave only with the widget).
 - Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
 - These choices are read each time the bar fits itself, so changing one applies at once.

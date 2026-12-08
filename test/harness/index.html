@@ -25,6 +25,10 @@
       .osb-h-title { font-size: 13px; }
       .osb-h-desc { font-size: 12px; color: var(--v2-text-text-muted); margin-top: 2px; }
       .osb-h-control { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+      .osb-h-menu { position: relative; display: inline-flex; }
+      .osb-h-menu-list { position: absolute; right: 0; top: 100%; z-index: 10; display: grid; min-width: 160px; padding: 4px; background: var(--v2-background-bg-layer-01, #222); border: 1px solid var(--v2-border-border-muted); border-radius: 8px; }
+      .osb-h-menu-list button { all: unset; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+      .osb-h-menu-list button:hover { background: var(--v2-background-bg-layer-02); }
       .osb-h-select, .osb-h-input { height: 28px; background: var(--v2-background-bg-layer-02); color: inherit; border: 1px solid var(--v2-border-border-muted); border-radius: 6px; padding: 0 8px; font: inherit; }
       [data-component="icon-button-v2"], [data-component="button-v2"] { all: unset; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--v2-text-text-muted); cursor: pointer; }
       [data-component="icon-button-v2"]:hover, [data-component="button-v2"]:hover { background: var(--v2-background-bg-layer-02); }

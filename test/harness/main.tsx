@@ -9,7 +9,7 @@
 import { For, Show, createRoot, createSignal, type JSX } from "solid-js"
 import { render } from "solid-js/web"
 import { Diagnostics } from "../../src/core/ledger"
-import { DEFAULT_PREFS, normalise, type Prefs } from "../../src/core/prefs"
+import { DEFAULT_PREFS, normalise, stored as toStored, type Prefs } from "../../src/core/prefs"
 import { i18n } from "../../src/i18n"
 import { Bar } from "../../src/gui/bar"
 import { createContributions } from "../../src/gui/contrib"
@@ -72,6 +72,28 @@ const Switch = (p: { checked: boolean; onChange: (v: boolean) => void; label: st
 const TextInput = (p: { value: string; onInput: (v: string) => void; label: string; placeholder?: string; onSubmit?: (v: string) => void; class?: string; invalid?: boolean }) => (
   <input class={`osb-h-input ${p.class ?? ""}`} aria-label={p.label} placeholder={p.placeholder} value={p.value} aria-invalid={p.invalid} onInput={e => p.onInput(e.currentTarget.value)} onKeyDown={e => e.key === "Enter" && p.onSubmit?.(e.currentTarget.value)} />
 )
+/** The host menu: a button and, while open, a list of actions (enough to choose from it in a headless browser). */
+const Menu = (p: { label: string; items: readonly { label: string; onSelect: () => void; disabled?: boolean }[]; trigger?: string; icon?: string; disabled?: boolean }) => {
+  const [open, setOpen] = createSignal(false)
+  return (
+    <span class="osb-h-menu">
+      <Button icon={p.icon} disabled={p.disabled} onClick={() => setOpen(o => !o)}>
+        {p.label}
+      </Button>
+      <Show when={open()}>
+        <div role="menu" class="osb-h-menu-list">
+          <For each={p.items}>
+            {item => (
+              <button type="button" role="menuitem" disabled={item.disabled} onClick={() => (setOpen(false), item.onSelect())}>
+                {item.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+    </span>
+  )
+}
 const SettingsLayout = (p: { title: string; description?: string; actions?: JSX.Element; children: JSX.Element }) => (
   <div class="osb-h-page" data-component="settings-layout">
     <div class="osb-h-head">
@@ -107,16 +129,17 @@ const SettingsRow = (p: { title: JSX.Element; description?: JSX.Element; id?: st
   </div>
 )
 
-const ui = { Icon, Tooltip, Button, IconButton, Select, Switch, TextInput, SettingsLayout, SettingsSection, SettingsRow }
+const ui = { Icon, Tooltip, Button, IconButton, Select, Switch, TextInput, Menu, SettingsLayout, SettingsSection, SettingsRow }
 
-// ---- Preferences, persisted only in memory.
-const [stored, setStored] = createSignal<Prefs>(DEFAULT_PREFS)
-const prefs = () => normalise(stored() as Prefs)
+// ---- Preferences, persisted only in memory, written and read as the plugin writes its store (core/prefs.ts stored).
+const [stored, setStored] = createSignal<unknown>(toStored(DEFAULT_PREFS))
+const prefs = () => normalise(stored() as never)
+const save = (next: Prefs) => setStored(toStored(next))
 const prefsStore = {
   get value() {
     return prefs()
   },
-  set: (next: Prefs) => setStored(next),
+  set: save,
 }
 
 const ctx = {
@@ -161,8 +184,11 @@ render(
 
 window.osb = {
   prefs: () => prefs(),
-  setPrefs: (patch: Partial<Prefs>) => setStored(normalise({ ...prefs(), ...patch })),
-  resetPrefs: () => setStored(DEFAULT_PREFS),
+  setPrefs: (patch: Partial<Prefs>) => save(normalise({ ...prefs(), ...patch })),
+  /** Loads a store as an earlier version wrote it (for migration checks). */
+  load: (raw: unknown) => setStored(raw),
+  stored: () => stored(),
+  resetPrefs: () => save(DEFAULT_PREFS),
   set: (patch: Partial<Scene>) => data.set(patch),
   now: (ms: number) => data.setNow(ms),
   page: (p: "session" | "settings") => setPage(p),
