@@ -14,7 +14,7 @@ import { ManagerRestart } from "./manager"
 import type { Env } from "./env"
 import type { Period } from "../core/history"
 import { Meter, ProviderMark, Row } from "./parts"
-import { ChartKey, UsageChart } from "./usage-chart"
+import { ChartKey, UsageChart, type ChartPoint } from "./usage-chart"
 import type { ProviderView } from "./status"
 
 export interface DetailActions {
@@ -72,6 +72,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     const w = () => d.window
     const state = () => env.stateOf(w())
     const tone = () => (state() === "exhausted" ? "danger" : state() === "warning" ? "warning" : state() === "ok" ? "success" : undefined)
+    // The moment the pointer is on in the graph: the window's figure shows the share then.
+    const [point, setPoint] = createSignal<ChartPoint | undefined>()
     const provenance = () =>
       [t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
         .filter(Boolean)
@@ -88,7 +90,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               {t(`allowance.state.${state()}`)}
             </span>
           </Show>
-          <span>{w().usedPercent !== undefined ? env.shownText(w().usedPercent!, d.display) : ""}</span>
+          <span data-point={point() ? (point()!.projected ? "projected" : "recorded") : undefined}>
+            {point() ? env.shownText(Math.round(point()!.used * 10) / 10, d.display) : w().usedPercent !== undefined ? env.shownText(w().usedPercent!, d.display) : ""}
+          </span>
         </div>
         <Show
           when={d.period && w().usedPercent !== undefined && w().resetsAt !== undefined && w().resetsAt! > status.now() && state() !== "stale"}
@@ -98,7 +102,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             </Show>
           }
         >
-          <UsageChart env={env} period={d.period!} used={w().usedPercent!} observedAt={w().observedAt} left={env.opt(d.display, "display") === "left"} tone={tone()} />
+          <UsageChart env={env} period={d.period!} used={w().usedPercent!} observedAt={w().observedAt} tone={tone()} onPoint={setPoint} />
         </Show>
         <Show when={w().remaining !== undefined && w().limit !== undefined}>
           <span class="osb-meta">

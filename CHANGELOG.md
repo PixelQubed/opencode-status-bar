@@ -72,10 +72,13 @@
 - These choices are read each time the bar fits itself, so changing one applies at once.
 
 ### Allowance details
-- Each window in a provider's detail now has a graph of its current period: the share used as recorded locally, the
-  even pace that would use it all exactly at the reset, and a projection to the reset from the pace so far (the share
-  used since the window began, as a straight line). The line under it says where that pace leads ("At this pace, 61 %
-  used by the reset", or when it runs out). Graphs follow the provider's used-or-left choice and its warning colour.
+- Each window in a provider's detail now has a graph of its current period, read left to right: the share left as
+  recorded locally (a solid line falling from 100 % at the period's start), the even pace that would use it all
+  exactly at the reset (dotted), and a faint dashed projection from the pace so far (the share used since the window
+  began, as a straight line). The line under it says where that pace leads ("At this pace, 39 % left at the reset",
+  or when it runs out). Pointing at the graph shows the share at that moment in the window's own figure, in the
+  provider's used-or-left choice, recorded before now and projected after it, with its time under the graph. Graphs
+  take the provider's warning colour. The detail is compact enough that three windows fit without scrolling.
 - The history behind them is kept by this plugin's server part from the figures it already records, with no request
   of any kind: up to 240 samples per window (a run of equal values keeps only its ends), the current period only,
   stored with the figures and dropped with them. A server part from before 1.1.0 has none; the detail then shows the
