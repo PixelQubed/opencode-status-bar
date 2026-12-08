@@ -170,7 +170,7 @@
   patches. The bar's code is ready for more than one bar: each placement names the slot it needs, each bar draws with
   the shared preferences and its own layout and look over them, and every bar reads the one status. The build checks
   the supported placements against the SDK's slots and fails once a `window.top` slot appears, so it is wired up then.
-  See docs/decisions/0002-bar-placement.md; a draft request for `window.top` is in docs/upstream-window-top.md.
+  See docs/decisions/0002-bar-placement.md; `window.top` is requested upstream as anomalyco/opencode#69210.
 
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and

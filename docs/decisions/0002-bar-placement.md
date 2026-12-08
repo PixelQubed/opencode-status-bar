@@ -52,8 +52,9 @@ the top bar.
    build then fails until the top bar is wired up and offered, so the new slot cannot go unnoticed. This was checked
    by adding `window.top` to `SlotMap` in a scratch type-check: it failed with `Type 'false' is not assignable to
    type 'true'` at `SUPPORTED`.
-5. **Ask upstream.** [../upstream-window-top.md](../upstream-window-top.md) is a draft feature request for a
-   `window.top` slot with the same lifecycle and layout behaviour as `window.bottom`.
+5. **Ask upstream.** Filed as [anomalyco/opencode#69210](https://github.com/anomalyco/opencode/issues/69210): a
+   `window.top` slot with the same lifecycle and layout behaviour as `window.bottom`
+   ([../upstream-window-top.md](../upstream-window-top.md) has the fuller draft).
 
 ## When `window.top` arrives
 

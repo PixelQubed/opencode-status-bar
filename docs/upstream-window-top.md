@@ -1,6 +1,8 @@
-# Feature request draft: a `window.top` slot for GUI plugins
+# Feature request: a `window.top` slot for GUI plugins
 
-Draft for the OpenCode issue tracker. Not filed; the owner decides whether and where to file it.
+Filed 8 December 2026 as [anomalyco/opencode#69210](https://github.com/anomalyco/opencode/issues/69210), shortened to
+fit the repository's feature-request template (which asks for brief issues). The fuller draft it was condensed from
+follows.
 
 ---
 
