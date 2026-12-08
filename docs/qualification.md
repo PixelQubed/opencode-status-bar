@@ -78,7 +78,22 @@ tests. Not run against a live Desktop window: that needs the owner's approval.
 | Manual refresh | PASS (unit, `test/service.test.ts`): documented endpoints read again on refresh, not within a minute of the last read; a provider with only passive figures has no source to ask |
 | Light theme | PASS: bar, detail graphs and settings legible |
 | Reduced motion | PASS: with `prefers-reduced-motion: reduce` the refresh icon runs no animation while busy; with no preference it turns |
-| Live Desktop, real provider history, idle resource use | NOT RUN: needs a live Desktop window or the owner's approval |
+| Live Desktop, real provider history | See the isolated Desktop run below |
+
+Isolated Desktop, same day, OpenCode Desktop 2.4.5, worktree profile `.qualification` on port 28967, started minimised
+(the owner's Desktop and service untouched). The profile has no model credentials; a qualification-only contributor
+plugin (`.qualification/projects/osb-test-contributor`, git-ignored) publishes Anthropic five-hour, weekly and weekly
+Fable shares rising every 20 s, and an OpenRouter balance, through the telemetry contract.
+
+| Check | Result |
+| --- | --- |
+| Load | PASS: `GET /api/plugin` lists `status-bar` (server, rpc, gui; source local) and the contributor; no plugin errors in the service or Desktop logs |
+| State over RPC | PASS: `POST /api/rpc/status-bar/state` shows both providers current, the contributor `ok` |
+| History over RPC | PASS: `history` for Anthropic returned the three windows with their period start and reset and one sample per publish (34.6, 35.2, 35.8, 36.4, 37 % five-hour) |
+| Git sync over RPC | PASS: the demo repository without an upstream answers `no-upstream` |
+| Idle, 60 s, window minimised | Service 0.26 % of one core, 386.5 MB (the contributor publishing every 20 s included); Desktop main 0.05 %, renderer 0.03 % (minimised, so throttled: not representative of a visible window) |
+| Rendered bar, options popover, graphs in the real window | NOT CHECKED here: the packaged Desktop ignores remote debugging (only unpackaged and beta builds honour it), and screen control would interfere with the owner's desktop. Left running, minimised, for the owner to inspect |
+| Updater | The fresh profile downloaded Desktop 2.4.6 into its own updater folder within a minute (`autoInstallOnAppQuit: false`); the downloaded installer was deleted so its restart-to-update cannot run an installer that closes every Desktop |
 
 ## 1.0.0, 2026-12-07
 
