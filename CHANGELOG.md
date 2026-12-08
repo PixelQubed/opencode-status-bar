@@ -50,9 +50,10 @@
   sides hold and takes the room it needs first; each side has half of what is left and gives way within it. A bar
   with nothing in the centre is laid out exactly as before. A centred widget is stored as the right side plus
   `centre: true`, so an earlier version reading the store puts it on the right instead of failing to read it.
-- Size, spacing and ring thickness are sliders, in percent: size from 80 % to 130 % of the medium size, spacing from
-  0 % to 200 % of the normal spacing, ring thickness from 50 % to 200 % of the normal line. The earlier steps sit on
-  the sliders and draw exactly what they drew (small, medium and large at 90, 100 and 110 %; loose spacing at 200 %).
+- Size and spacing are sliders, in percent: size from 80 % to 130 % of the medium size, spacing from 0 % to 200 % of
+  the normal spacing. The earlier steps sit on the sliders and draw exactly what they drew (small, medium and large at
+  90, 100 and 110 %; loose spacing at 200 %). The ring weight is each widget's gauge thickness now (see Gauges), and
+  thin and bold become 65 % and 150 % there.
 - Compact mode is gone: its spacing is 50 % on the spacing slider (below 100 % the bar is also shorter, as compact
   mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
   with compact mode on loads as exactly that, with the same 26 px bar.
@@ -64,19 +65,30 @@
   positions match the main window's bar for default, tight, large and centred layouts.
 
 ### Each widget's own options
-- Everything about what one widget shows and how it judges its figures is now that widget's own option; the
-  Appearance tab keeps only what applies to the whole bar (visibility, density, gauge, ring centre and thickness, type,
-  size, spacing and label case). The context window's icon, percentage, warning level and OpenCode's own
+- Everything about what one widget shows, how much it says, how its gauge is drawn and how it judges its figures is
+  now that widget's own option, in its box on the Widgets tab; the Appearance tab keeps only what applies to the whole
+  bar (visibility, type, size, spacing and label case). The bar-wide presentation (density), gauge style, ring centre
+  and ring thickness are gone: each is every widget's own presentation, gauge, ring centre and thickness. The context window's icon, percentage, warning level and OpenCode's own
   context ring, the branch's working-tree changes, and the allowances' provider mark, used-or-left and warning level
   moved there from the global settings. The warning levels are sliders (context 50 to 94 %, allowances 50 to 99 %),
   and an allowance's can differ per provider.
-- A widget follows the bar-wide gauge and density until it is given its own choice, and a choice can be reset to
-  follow them again. Allowances have options for every provider and per provider. Choices are stored sparsely in a
+- Options are contextual: a widget's box lists only those that apply as its other options stand. A gauge's shape
+  lists only what its style uses; a ring's centre and needle only for a ring (or the needle for a semicircle); where
+  an allowance's icon sits only while a ring is not holding it; the details the widget's presentation leaves out
+  (window names, file and line counts, the token breakdown beside the total, the context window's token counts, the
+  countdown in the compact presentation) only with a presentation that shows them; the percentage only beside a
+  gauge, without which it is always shown. Presentation is listed first, as it decides what the rest are.
+- Allowances have options for every provider and per provider. Choices are stored sparsely in a
   new optional `widgetOptions` key; unknown or invalid entries are dropped when read.
-- Stores from 1.0 are migrated once (marked by a new `revision` key) to exactly the look they had: a moved setting
-  becomes the widget's own option only where it differs from that option's default, so most installs gain no options
-  at all, and a widget's own choice is never replaced. The earlier fields are still written, from the current
-  choices, so 1.0 reading the store keeps the nearest look.
+- Stores from 1.0, and 1.1.0 candidates', are migrated once (marked by a new `revision` key, now 4) to exactly the
+  look they had. The density becomes every widget's presentation where it was detailed (a widget that followed it shows
+  what it showed); the gauge style becomes the allowances' (and the context window's single counterpart of it); the
+  ring centre and weight go to each widget, and each provider with a style of its own, drawn as a ring (the weight
+  also to semicircles and concentric rings), only where they differ from its default. Every moved setting
+  becomes the widget's own option only where it differs from that option's default, so most installs gain few options
+  or none, and a widget's own choice is never replaced. The earlier fields are still written, from the current
+  choices (the allowances' for the bar-wide gauge, ring centre and weight), so 1.0 reading the store keeps the nearest
+  look.
 - Each widget's box in the layout editor shows its name and a one-line description of what it shows; clicking it
   opens the box onto that widget's options, a compact grid of names and controls, with a short animation (none when
   reduced motion is asked for). Closed, its options are out of the tab order too; a box moved to another container
@@ -90,18 +102,26 @@
 
 ### Gauges
 - Nine gauge styles: ring, semicircular arc, bar, segmented bar, vertical meter, stacked bars, concentric rings, dot
-  matrix, and figures only. Every style is a choice for the whole bar (Appearance), for every allowance, for one
-  provider and for the context window, so providers can draw in different styles at once. Stores keep their gauge:
-  "bar", "ring" and "none" mean what they did, and an earlier version reading a newer style falls back to its default.
+  matrix, and figures only. Every style is a choice for every allowance, for one provider and for the context window,
+  so providers can draw in different styles at once. Stores keep their gauge:
+  "bar", "ring" and "none" mean what they did; the bar-wide style earlier versions read is written as the nearest of
+  bar or ring (the field's earlier schema accepts only those), so they never fail to read the store.
 - Stacked bars give each window a row in one gauge and concentric rings a ring each, for any number of windows of any
   kind. A group draws as many as its size and thickness leave room for, in the provider's order, and counts the rest
   ("+1"); in a narrow window it gives way to the headline as the other styles do. The tooltip names every window the
   cell shows with its own share. Shares of different windows are never combined. The context window, one figure,
-  draws a bar-wide group style as a bar or a ring.
+  offers the styles that draw one share.
 - Each style has its own options, and Settings lists only those of the style chosen: length, size, thickness,
   segments, horizontal and vertical spacing, rows of dots, corner rounding, colour (the text colour, the accent or the
-  success green below the warning level) and animation. The provider's mark can sit before the gauge, after the
-  figures or inside a ring, and window names ("5h", "wk") can be left out of the figures. Sliders read in their own
+  success green below the warning level) and animation. The provider's mark can sit before the gauge or after the
+  figures, and window names ("5h", "wk") can be left out of the figures.
+- A ring can hold its percentage or the widget's icon (Ring Centre). With the icon, the provider's mark moves from
+  before the gauge into the first ring, and the context window's icon into its ring; the Icon centre showed nothing
+  before when the mark was shown beside the ring. A ring that holds something is drawn larger, and the bar's cells grow
+  with it, as before; now only that widget's rings are larger.
+- Rings and semicircles can have a needle pointing at the share (off by default): from the centre of a ring, or part-way
+  out when the ring holds something, so it never covers it; from a hub at the base of a semicircle. It turns with the
+  share, under the same animation rules as the fill. Sliders read in their own
   units (px, a count or %). Every default draws exactly what the bar drew before; the harness checks the cells of the
   default, tight, large and centred bars are where they were.
 - Warning states are each window's own: a window below its warning level keeps the normal colour in a cell another
@@ -113,6 +133,14 @@
 - Values move with a short transition (240 ms), never when the system asks for reduced motion or the widget's
   animation option is off. Gauges are measured in pixels from the bar's own ring size and line, so each fits the cell
   height at every size and thickness and stays centred on its line.
+
+### Settings
+- Settings titles (tabs, sections, rows, widget names and option names) are in title case ("Type of Tuning"); their
+  descriptions and choices stay in sentence case. A test keeps new titles to it.
+- Look, Type: a custom font, by name, installed on the computer (several, comma-separated, are tried in order), with
+  OpenCode's own type after it for anything it lacks. The font field shows only with the custom type. Names are
+  cleaned to letters, digits, spaces, dashes, dots and underscores; earlier versions read the type as OpenCode's.
+- An option's description in its tooltip now falls back to the shared one (the gauge's shape options had none shown).
 
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and
@@ -142,7 +170,8 @@
 - The project folder is now found with either path separator.
 
 ### Each widget in a narrow window
-- Presentation: as the bar's density says, or always compact, or always detailed.
+- Presentation: standard (icons and values, the default), detailed (labels and secondary figures as well) or compact
+  (an allowance's extra gauges and countdowns go too); each widget's own, the bar-wide density being gone.
 - Details: give way earlier than other widgets, as usual, later, or not at all (they then leave only with the widget).
 - Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
 - These choices are read each time the bar fits itself, so changing one applies at once.

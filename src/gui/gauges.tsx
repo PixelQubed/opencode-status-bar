@@ -14,6 +14,8 @@ import {
   concentricGeometry,
   dotGeometry,
   lit,
+  needleGeometry,
+  needleTurn,
   ringGeometry,
   segmentGeometry,
   singleOf,
@@ -57,6 +59,19 @@ const Level = (l: { value: number; vertical?: boolean; tone?: Tone; estimated?: 
   <span class="osb-g-level" data-tone={l.tone} data-estimated={l.estimated ? "" : undefined} style={l.vertical ? { width: "100%", height: `${v100(l.value)}%` } : { width: `${v100(l.value)}%`, height: "100%" }} />
 )
 
+/** A needle about (cx, cy), turned to the share; the turn is a transition, so it sweeps unless motion is off. */
+const Needle = (n: { cx: number; cy: number; r: number; line: number; holds: boolean; value: number; arc?: boolean }) => {
+  const g = () => needleGeometry(n.r, n.line, n.holds)
+  return (
+    <g class="osb-g-needle" style={{ transform: `rotate(${needleTurn(n.value, n.arc === true)}deg)`, "transform-origin": `${px(n.cx)} ${px(n.cy)}` }}>
+      <line x1={n.cx} y1={n.cy - g().tail} x2={n.cx} y2={n.cy - g().tip} stroke-width={g().width} stroke-linecap="round" />
+      <Show when={g().hub > 0}>
+        <circle cx={n.cx} cy={n.cy} r={g().hub} />
+      </Show>
+    </g>
+  )
+}
+
 const Ring = (p: { look: GaugeLook; base: GaugeBase; share: Share; centre?: Centre; icon?: JSX.Element }) => {
   const g = () => ringGeometry(p.look, p.base)
   const c = () => g().d / 2
@@ -77,6 +92,9 @@ const Ring = (p: { look: GaugeLook; base: GaugeBase; share: Share; centre?: Cent
           stroke-dasharray={`${v100(p.share.value)} 100`}
           transform={`rotate(-90 ${c()} ${c()})`}
         />
+        <Show when={p.look.needle}>
+          <Needle cx={c()} cy={c()} r={r()} line={g().line} holds={(p.centre === "percent") || (p.centre === "icon" && !!p.icon)} value={p.share.value} />
+        </Show>
       </svg>
       <Show when={p.centre === "percent"}>
         <span class="osb-ring-centre">{Math.round(v100(p.share.value))}</span>
@@ -100,6 +118,9 @@ const Arc = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
       <svg width={g().w} height={g().h} viewBox={`0 0 ${g().w} ${g().h}`}>
         <path class="osb-g-track" d={path()} stroke-width={g().line} stroke-linecap={g().round ? "round" : "butt"} pathLength="100" />
         <path class="osb-g-arc" d={path()} stroke-width={g().line} stroke-linecap={g().round ? "round" : "butt"} pathLength="100" stroke-dasharray={`${v100(p.share.value)} 100`} />
+        <Show when={p.look.needle}>
+          <Needle cx={g().w / 2} cy={g().w / 2} r={g().r} line={g().line} holds={false} value={p.share.value} arc />
+        </Show>
       </svg>
     </Frame>
   )

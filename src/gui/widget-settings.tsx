@@ -7,7 +7,7 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Prefs } from "../core/prefs"
-import { definitionsFor, familyOf, optionOf, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
+import { applies, definitionsFor, familyOf, optionOf, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
 import { i18n } from "../i18n"
 import { Slider } from "./slider"
 
@@ -80,9 +80,11 @@ export function WidgetOptions(props: {
     const source = sourceOf(props.prefs(), target(), key)
     return source === "own" ? t("opt.own") : source === "family" ? t("opt.family") : def.follows ? t("opt.inherited") : t("opt.default")
   }
+  /** An option's description: its widget's own wording, else the shared one. */
   const helpOf = (key: string) => {
-    const k = `opt.${family()}.${key}.description`
-    return has(k) ? t(k) : undefined
+    const own = `opt.${family()}.${key}.description`
+    const shared = `opt.${key}.description`
+    return has(own) ? t(own) : has(shared) ? t(shared) : undefined
   }
 
   return (
@@ -105,8 +107,9 @@ export function WidgetOptions(props: {
           </div>
         </Show>
         <div class="osb-opts-grid">
-          {/* Only the options that apply as the others stand: a gauge's shape lists only what its style uses. */}
-          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g && (!d.when || d.when(key => optionOf(props.prefs(), target(), key)))))}>
+          {/* Only the options that apply as the others stand: a gauge's shape lists only what its style uses, a detail
+              only what the presentation shows. */}
+          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g && applies(props.prefs(), target(), d)))}>
             {def => {
               const label = () => optionCopy(t, family(), def.key)
               return (

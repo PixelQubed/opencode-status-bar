@@ -7,7 +7,7 @@ import { classify, type AllowanceState, type AllowanceWindow } from "../core/all
 import { pct } from "../core/format"
 import { shedRank, type Priority, type Stage, type Yield } from "../core/layout"
 import { optionOf } from "../core/widget-options"
-import { barMetrics, type Prefs } from "../core/prefs"
+import { barMetrics, centredRing, type Prefs } from "../core/prefs"
 import { DEFAULT_LOOK, type GaugeBase, type GaugeColour, type GaugeLook, type GaugeStyle } from "../core/gauge"
 import { basisOf } from "../core/provenance"
 import type { Status } from "./status"
@@ -24,13 +24,9 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const opt = (id: string, key: string) => optionOf(prefs(), id, key)
   /** How an allowance is judged: its warning level is the allowance's option (one provider's, else every provider's). */
   const opts = (id = "allowance") => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: Number(opt(id, "warnAt")) })
-  const detailed = () => prefs().density === "detailed"
   const flag = (id: string, key: string) => opt(id, key) === true
-  /** Whether a widget says more (labels, secondary figures): its own presentation, else the global density. */
-  const detailedFor = (id: string) => {
-    const p = opt(id, "presentation")
-    return p === "detailed" || (p !== "compact" && detailed())
-  }
+  /** Whether a widget says more (labels, secondary figures): its presentation. */
+  const detailedFor = (id: string) => opt(id, "presentation") === "detailed"
   /** Whether a widget is compact (one gauge, no countdowns): its own presentation. */
   const compactFor = (id: string) => opt(id, "presentation") === "compact"
   // ---- Fitting the window (see core/layout.ts). Cells register the parts that can give way; the bar measures and
@@ -94,7 +90,7 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
       return typeof v === "number" ? v : d
     }
     return {
-      style: (opt(id, "gauge") ?? prefs().gauge) as GaugeStyle,
+      style: (opt(id, "gauge") ?? DEFAULT_LOOK.style) as GaugeStyle,
       length: n("gaugeLength", DEFAULT_LOOK.length),
       size: n("gaugeSize", DEFAULT_LOOK.size),
       thickness: n("thickness", DEFAULT_LOOK.thickness),
@@ -105,14 +101,15 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
       rounding: n("rounding", DEFAULT_LOOK.rounding),
       colour: (opt(id, "colour") ?? DEFAULT_LOOK.colour) as GaugeColour,
       animate: opt(id, "motion") !== "off",
+      needle: opt(id, "needle") === true,
     }
   }
-  /** The bar's ring size and line, which every gauge is measured against. */
-  const gaugeBase = (): GaugeBase => {
-    const m = barMetrics(prefs())
+  /** The bar's ring size and line, which a widget's gauge is measured against; a ring holding something is larger. */
+  const gaugeBase = (id: string): GaugeBase => {
+    const m = barMetrics(prefs(), centredRing(prefs(), id))
     return { ring: Number(m["--osb-ring-n"]), line: Number(m["--osb-ring-px"]) }
   }
-  return { ctx, status, prefs, t, tn, locale, opts, detailed, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf }
+  return { ctx, status, prefs, t, tn, locale, opts, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf }
 }
 
 export interface Sheddable {

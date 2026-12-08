@@ -217,6 +217,8 @@ export const styles = `
 .osb-g > svg { position: absolute; inset: 0; overflow: visible; }
 .osb-g-track { fill: none; stroke: var(--osb-g-track); }
 .osb-g-arc { fill: none; stroke: var(--osb-g-fill); opacity: 0.9; }
+.osb-g-needle { stroke: var(--osb-g-fill); fill: var(--osb-g-fill); }
+.osb-g[data-tone="muted"] .osb-g-needle { opacity: 0.35; }
 .osb-g-row { display: flex; align-items: center; }
 .osb-g-grid { display: grid; }
 .osb-g-box { position: relative; display: block; overflow: hidden; flex: none; background: var(--osb-g-track); }
@@ -469,6 +471,7 @@ ${wash('.osb-source-error', dangerText)}
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }
   .osb-g-arc { transition: stroke-dasharray 240ms ease-out, opacity 200ms ease-out, stroke 200ms ease-out; }
+  .osb-g-needle { transition: transform 240ms ease-out, stroke 200ms ease-out, fill 200ms ease-out; }
   .osb-g-level { transition: width 240ms ease-out, height 240ms ease-out, opacity 200ms ease-out, background-color 200ms ease-out; }
   .osb-cell { transition: color 160ms ease-out, background-color 160ms ease-out; }
   .osb-badge, .osb-tag, .osb-source-state { transition: color 160ms ease, background-color 200ms ease; }

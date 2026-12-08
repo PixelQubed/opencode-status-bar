@@ -129,8 +129,10 @@ Each widget's box in the Widgets tab opens onto its own options, and everything 
 it shows (for the branch: icon, name, working-tree changes, file count, +/− lines, commits ahead and behind,
 separators; for the context window: icon, gauge, percentage, tokens, limit, and whether OpenCode's own context ring
 gives way), how it judges its figures (the context window's and each allowance's warning level, used or left), its
-presentation (as the bar, compact or detailed), when its details give way in a narrow window, and whether it keeps its
-place to the last. Allowances have options for every provider and per provider. An existing setup is carried over
+presentation (standard, compact or detailed), its gauge (style, ring centre, needle, size, thickness and the rest of its
+shape), when its details give way in a narrow window, and whether it keeps its place to the last. A box lists only
+the options that apply as the others stand: a ring's centre only for a ring, window names only in the detailed
+presentation, and so on. Allowances have options for every provider and per provider. An existing setup is carried over
 with the look it had.
 
 Other plugins can read the bar's normalised usage figures, publish figures for a provider it cannot read, or add
@@ -149,9 +151,9 @@ bottom edge, below the page, exactly where the main window has it.
 
 Four tabs (arrow keys move between them; settings search opens the right tab and row):
 
-- **Appearance**, only what applies to the whole bar: show or hide it; presentation (compact or detailed); usage
-  gauges (any style, for every widget that has not chosen its own); what a ring holds (nothing, its percentage or a small icon); ring thickness, size and spacing
-  as percentage sliders; type; label style.
+- **Appearance**, only what applies to the whole bar: show or hide it; type (OpenCode's, monospace, or a custom font
+  installed on your computer); size and spacing as percentage sliders; label style. Everything about one widget,
+  its presentation and gauge included, is in its box on the Widgets tab.
 - **Widgets**: a layout editor with three containers, Left, Centre and Right, holding the bar's widgets, dividers and
   spacers in order. Drag an item by its grip (the eight dots at its left) within a container or to another, an empty
   one included; or focus the grip and use Up and Down (one place, on into the next container), Page Up and Page Down

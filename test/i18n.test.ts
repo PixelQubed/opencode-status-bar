@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { i18n } from "../src/i18n"
+import { LAYOUT_OPTIONS, PRESENTATION_OPTION, WIDGET_OPTIONS } from "../src/core/widget-options"
+import { isTitleKey, titleCase } from "./title-case"
 
 const en = i18n.en as Record<string, string>
 const dirs = ["src/gui", "src"]
@@ -37,6 +39,16 @@ test("dynamic key families have copy for every member", () => {
   for (const reason of ["rejected", "pending", "ok", "waiting", "switched-off", "capture-off", "not-connected", "not-in-use", "wrong-credential", "custom-endpoint", "native-route", "not-signed-in", "no-limit", "denied", "throttled", "http", "unreadable", "timeout", "failed"]) expect(en[`source.reason.${reason}`]).toBeDefined()
   for (const id of ["headers", "frames", "claude-agent", "retries", "opencode-usage", "acp-cooldown", "endpoint:opencode-go", "endpoint:openrouter", "endpoint:deepseek", "endpoint:moonshot", "endpoint:vercel"]) expect(en[`source.name.${id}`]).toBeDefined()
   for (const r of ["contract", "contributor", "provider", "account", "observed-at", "empty", "too-many", "too-frequent"]) expect(en[`source.reject.${r}`]).toBeDefined()
-  for (const v of ["compact", "detailed"]) expect(en[`settings.density.${v}`]).toBeDefined()
+  for (const v of ["host", "mono", "custom"]) expect(en[`settings.typeface.${v}`]).toBeDefined()
   for (const v of ["ready", "unavailable", "loading"]) expect(en[`diag.link.${v}`]).toBeDefined()
+})
+
+test("settings titles are in title case (\"Type of Tuning\"); their descriptions and choices are not", () => {
+  const options = new Set([PRESENTATION_OPTION, ...LAYOUT_OPTIONS, ...Object.values(WIDGET_OPTIONS).flat()].map(d => d.key))
+  const wrong = Object.entries(en).filter(([key, value]) => isTitleKey(key, options) && titleCase(value) !== value)
+  expect(wrong).toEqual([])
+  expect(titleCase("type of tuning")).toBe("Type of Tuning")
+  expect(titleCase("working-tree changes")).toBe("Working-Tree Changes")
+  expect(isTitleKey("opt.gauge.ring", options)).toBe(false)
+  expect(isTitleKey("settings.font.description", options)).toBe(false)
 })

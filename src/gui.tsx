@@ -71,6 +71,10 @@ const prefsSchema = Schema.Struct({
       }),
     ),
   ),
+  // Revision 4: the typeface chosen (a custom one is written to `typeface` as the host's, which earlier versions know)
+  // and the custom font's names.
+  face: optional(Schema.Literals(["host", "mono", "custom"])),
+  font: optional(Schema.String),
 })
 
 export default Plugin.define({
@@ -117,17 +121,14 @@ export default Plugin.define({
       entries: [
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
-        { id: "gauge", title: ctx.t("settings.gauge"), keywords: "status bar ring wheel circle gauge meter usage" },
-        { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native" },
+        { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native custom family" },
+        { id: "font", title: ctx.t("settings.font"), keywords: "status bar custom font family typeface name installed" },
         { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
         { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose compact dense slider" },
         { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
-        { id: "ring-center", title: ctx.t("settings.ringCenter"), keywords: "status bar ring wheel centre center icon percent" },
-        { id: "ring-weight", title: ctx.t("settings.ringWeight"), keywords: "status bar ring thickness stroke" },
         { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
-        { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning" },
+        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },

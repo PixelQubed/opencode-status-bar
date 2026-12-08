@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_PREFS, addWidget, barMetrics, hideHostContext, kindOf, moveShown, normalise, resetWidget, side, stored } from "../src/core/prefs"
+import { DEFAULT_PREFS, addWidget, anyCentred, barMetrics, hideHostContext, kindOf, moveShown, normalise, resetWidget, side, stored } from "../src/core/prefs"
 
 /** The default layout as a store before revision 3 held it: widgets only. */
 const WIDGETS_ONLY = DEFAULT_PREFS.widgets.filter(w => kindOf(w.id) === "widget")
-import { WIDGET_OPTIONS, LAYOUT_OPTIONS, optionOf } from "../src/core/widget-options"
+import { WIDGET_OPTIONS, LAYOUT_OPTIONS, PRESENTATION_OPTION, optionOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
 describe("widgets in the bar", () => {
@@ -57,7 +57,7 @@ describe("revision 2 migration", () => {
   test("a default store gains no widget options and keeps every measurement", () => {
     const p = normalise(v10 as never)
     expect(p.widgetOptions).toEqual({})
-    expect([p.size, p.spacing, p.ringWeight]).toEqual([100, 100, 100])
+    expect([p.size, p.spacing]).toEqual([100, 100])
     expect(barMetrics(p)).toEqual(barMetrics(DEFAULT_PREFS))
   })
   test("changed widget settings become the widgets' own options", () => {
@@ -75,10 +75,14 @@ describe("revision 2 migration", () => {
   })
   test("steps become percentages that draw the same measurements", () => {
     const small = normalise({ ...v10, size: "small", spacing: "loose", ringWeight: "bold" } as never)
-    expect([small.size, small.spacing, small.ringWeight]).toEqual([90, 200, 150])
+    expect([small.size, small.spacing]).toEqual([90, 200])
+    // The ring weight is now the thickness of each widget's ring: 150 % of the 1.5 px line.
+    expect([optionOf(small, "allowance", "thickness"), optionOf(small, "context", "thickness")]).toEqual([150, 150])
     const m = barMetrics(small)
-    expect([m["--osb-fs"], m["--osb-size-cell"], m["--osb-ring-n"], m["--osb-gap"], m["--osb-padx"], m["--osb-inner"], m["--osb-ring-px"]]).toEqual(["10px", "16px", "12", "10px", "12px", "8px", "2.25"])
-    const large = barMetrics(normalise({ ...v10, size: "large", ringCenter: "percent" } as never))
+    expect([m["--osb-fs"], m["--osb-size-cell"], m["--osb-ring-n"], m["--osb-gap"], m["--osb-padx"], m["--osb-inner"], m["--osb-ring-px"]]).toEqual(["10px", "16px", "12", "10px", "12px", "8px", "1.5"])
+    const centred = normalise({ ...v10, size: "large", ringCenter: "percent" } as never)
+    expect(anyCentred(centred)).toBe(true)
+    const large = barMetrics(centred, anyCentred(centred))
     expect([large["--osb-fs"], large["--osb-size-cell"], large["--osb-ring-n"]]).toEqual(["12px", "22px", "24"])
   })
   test("compact mode becomes compact spacing (a shorter bar) and the allowance's compact presentation", () => {
@@ -102,8 +106,8 @@ describe("revision 2 migration", () => {
     expect(stored(reset).contextIcon).toBe(false)
   })
   test("percentages are kept within their ranges and on their steps", () => {
-    const p = normalise({ ...DEFAULT_PREFS, size: 500, spacing: 33, ringWeight: -4 })
-    expect([p.size, p.spacing, p.ringWeight]).toEqual([130, 35, 50])
+    const p = normalise({ ...DEFAULT_PREFS, size: 500, spacing: 33 })
+    expect([p.size, p.spacing]).toEqual([130, 35])
   })
 })
 describe("option copy", () => {
@@ -112,7 +116,7 @@ describe("option copy", () => {
   test("every option and every named choice has wording", () => {
     const missing: string[] = []
     for (const [family, defs] of Object.entries({ ...WIDGET_OPTIONS, contributed: [] })) {
-      for (const def of [...defs, ...LAYOUT_OPTIONS]) {
+      for (const def of [PRESENTATION_OPTION, ...defs, ...LAYOUT_OPTIONS]) {
         if (!copy(family, def.key)) missing.push(`${family}.${def.key}`)
         for (const value of def.choices ?? []) if (typeof value !== "number" && !copy(family, def.key, `.${value}`)) missing.push(`${family}.${def.key}.${value}`)
       }

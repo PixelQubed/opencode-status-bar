@@ -45,6 +45,8 @@ export interface GaugeLook {
   readonly rounding: number
   readonly colour: GaugeColour
   readonly animate: boolean
+  /** A needle pointing at the share, on a ring or semicircle. */
+  readonly needle: boolean
 }
 
 /** The bar's sizes the gauges are measured against (from barMetrics). */
@@ -67,6 +69,7 @@ export const DEFAULT_LOOK: GaugeLook = {
   rounding: 100,
   colour: "text",
   animate: true,
+  needle: false,
 }
 
 const BAR_HEIGHT = 4
@@ -158,6 +161,18 @@ export function concentricGeometry(look: GaugeLook, base: GaugeBase, n: number) 
   const outer = d / 2 - line / 2
   return { d, line, round, radii: Array.from({ length: Math.max(1, n) }, (_, i) => r2(outer - i * (line + look.rowGap))) }
 }
+
+/**
+ * A needle on a ring or semicircle of radius `r` (to the middle of its line): it runs from the centre (or, when the
+ * ring holds something, from part-way out, so it never covers it) to the line, with a hub at the centre when bare.
+ * Drawn pointing up and turned to the share, so a changing share turns it.
+ */
+export function needleGeometry(r: number, line: number, holds: boolean) {
+  const width = r2(clamp(line * 0.75, 0.75, 1.5))
+  return { tail: holds ? r2(r * 0.72) : 0, tip: r2(r), width, hub: holds ? 0 : r2(Math.max(1, width)) }
+}
+/** The needle's turn from pointing up, degrees: a ring's share from the top clockwise, a semicircle's from the left. */
+export const needleTurn = (value: number, arc: boolean) => r2(arc ? -90 + (clamp(value, 0, 100) * 180) / 100 : (clamp(value, 0, 100) * 360) / 100)
 
 /** How much of each of `n` cells a share lights, in order: whole cells, then the part of the next one. */
 export function lit(value: number, n: number): number[] {

@@ -10,10 +10,15 @@
  * compact mode) into the widgets' own options, and made size, spacing and ring weight percentages. A store without the
  * revision is migrated once, to exactly the look it had; `stored` still writes the earlier fields, from the current
  * choices, so an earlier version reading the store keeps the nearest look.
+ *
+ * Revision 4 (1.1.0) moved the last widget-specific settings out of the bar-wide ones: the density, the gauge style, the
+ * ring's centre and the ring's weight are each widget's presentation, gauge, centre and thickness. A store from before
+ * gives each widget the choice that drew it (only where it differs from the widget's default), so the bar looks the
+ * same; `stored` still writes the bar-wide fields, from the allowances' choices, for earlier versions.
  */
 
-import { GAUGE_STYLES, type GaugeStyle } from "./gauge"
-import { normaliseOptions, optionOf, type WidgetOptions } from "./widget-options"
+import { GAUGE_STYLES, singleOf, type GaugeStyle } from "./gauge"
+import { definitionsFor, normaliseOptions, optionOf, setOption, type WidgetOptions } from "./widget-options"
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
@@ -48,11 +53,16 @@ export const GIT_REFRESH = ["activity", "1m", "5m"] as const
 export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
 /** OpenCode's own usage route: every five minutes while a window is open (one window for all), or only when its detail opens. */
 export const USAGE_REFRESH = ["auto", "open"] as const
-/** The bar-wide gauge style, which every gauge follows until its widget is given its own (see core/gauge.ts). */
+/** The gauge styles (see core/gauge.ts): each widget with a gauge has its own; before revision 4 the bar had one. */
 export const GAUGES = GAUGE_STYLES
 export type Gauge = GaugeStyle
-/** How the bar looks. `host` matches the surrounding app (its sans-serif type and sentence-case labels). */
-export const TYPEFACES = ["host", "mono"] as const
+/**
+ * The bar's type. `host` matches the surrounding app (its sans-serif type), `mono` is the app's code font, and `custom`
+ * is a font the user names (installed on the computer), with the app's own type after it for anything it lacks.
+ */
+export const TYPEFACES = ["host", "mono", "custom"] as const
+/** The longest custom font list kept. */
+export const MAX_FONT = 120
 /** Before 1.1.0 size, spacing and ring weight were a few fixed steps; they are now percentages (see `barMetrics`). */
 export const SIZES = ["small", "medium", "large"] as const
 export const SPACINGS = ["tight", "normal", "loose"] as const
@@ -92,9 +102,10 @@ export type UsageRefresh = (typeof USAGE_REFRESH)[number]
 /** The store's revision this version writes; see the module comment. */
 /**
  * 2 (1.1.0): widget options and percentage scales. 3 (1.1.0): dividers and spacers are placed items, stored under
- * `layout`; `widgets` still holds the widgets alone for earlier versions.
+ * `layout`; `widgets` still holds the widgets alone for earlier versions. 4 (1.1.0): the density, gauge, ring centre
+ * and ring weight are widget options; the bar's type can be a custom font.
  */
-export const REVISION = 3
+export const REVISION = 4
 
 export interface Prefs {
   readonly visible: boolean
@@ -105,28 +116,22 @@ export interface Prefs {
   readonly allowanceScope: "active" | "all"
   /** Providers the user switched off, whatever the scope. */
   readonly providerHidden: readonly string[]
-  /** Compact: icons and values. Detailed: text labels and secondary figures as well. */
-  readonly density: Density
   /** Leave out allowances with nothing reported, instead of showing them as unknown. */
   readonly hideUnavailable: boolean
   /** When the working tree is read again: after session activity only, or also on a bounded timer. */
   readonly gitRefresh: GitRefresh
   /** How often the Antigravity plugin's local state is read while one of its models is routed. */
   readonly acpRefresh: AcpRefresh
-  /** How a share is drawn in the bar: a slim bar or a small ring. */
-  readonly gauge: Gauge
   /** When OpenCode's own usage route is read: automatically (every 5 minutes, one window for all) or on opening its detail. */
   readonly usageRefresh: UsageRefresh
   readonly typeface: Typeface
+  /** The custom typeface's font names, comma-separated, as typed (cleaned); used when `typeface` is custom. */
+  readonly font: string
   /** Type size, ring size and bar height together, in percent of the medium size. */
   readonly size: number
   /** Space between and inside the cells, in percent of the normal spacing (0 is the tightest). */
   readonly spacing: number
   readonly labelCase: LabelCase
-  /** What a ring holds: nothing, its percentage, or a small icon for what it measures. */
-  readonly ringCenter: RingCenter
-  /** The weight of a ring's line, in percent of the normal weight. */
-  readonly ringWeight: number
   /** Names the user gave providers, by provider id. */
   readonly providerNames: Readonly<Record<string, string>>
   /** Icons the user gave providers, by provider id. */
@@ -189,18 +194,15 @@ export const DEFAULT_PREFS: Prefs = {
   staleMinutes: 30,
   allowanceScope: "all",
   providerHidden: [],
-  density: "compact",
   hideUnavailable: true,
   gitRefresh: "activity",
   acpRefresh: "30s",
   usageRefresh: "auto",
-  gauge: "ring",
   typeface: "host",
+  font: "",
   size: 100,
   spacing: 100,
   labelCase: "sentence",
-  ringCenter: "none",
-  ringWeight: 100,
   providerNames: {},
   providerIcons: {},
   widgetOptions: {},
@@ -285,13 +287,19 @@ type Legacy = {
   size?: unknown
   spacing?: unknown
   ringWeight?: unknown
+  /** Before revision 4: bar-wide settings that are now widget options. */
+  density?: unknown
+  gauge?: unknown
+  ringCenter?: unknown
+  /** Revision 4: the typeface chosen, where `typeface` holds the nearest one earlier versions know. */
+  face?: unknown
   widgets?: readonly SavedWidget[]
   /** Before revision 3: a divider between every two widgets, instead of placed ones. */
   separators?: unknown
   /** Revision 3: every item in order, dividers and spacers included. */
   layout?: readonly SavedWidget[]
 }
-type Saved = Omit<Partial<Prefs>, "size" | "spacing" | "ringWeight" | "widgets"> & Legacy
+type Saved = Omit<Partial<Prefs>, "size" | "spacing" | "widgets"> & Legacy
 
 /**
  * The settings revision 2 moved into widget options: the earlier field, the widget and option it became, and the value
@@ -323,6 +331,78 @@ function migrateOptions(s: Saved, options: Record<string, WidgetOptions>): Recor
   // Compact mode showed one gauge per provider and no countdowns: the allowance's compact presentation.
   if (s.compact === true) put("allowance", "presentation", "compact")
   return normaliseOptions(out)
+}
+
+/** The bar-wide settings revision 4 moved into widget options, as a store from before held them. */
+interface BarWide {
+  readonly density: Density
+  readonly gauge: Gauge
+  readonly ringCenter: RingCenter
+  readonly ringWeight: number
+}
+
+/**
+ * Revision 4: each widget gets the presentation, gauge, centre and thickness the bar-wide settings gave it, where that
+ * differs from what it would have now, so the bar looks the same. `raw` is the store's own options, which may hold the
+ * values revision 4 dropped ("inherit" presentations, the mark "inside" a ring).
+ */
+function migrateBarWide(g: BarWide, options: Record<string, WidgetOptions>, raw: unknown, widgets: readonly WidgetPref[]): Record<string, WidgetOptions> {
+  let out = options
+  const view = (): Prefs => ({ ...DEFAULT_PREFS, widgetOptions: out })
+  const own = (id: string, key: string) => out[id]?.[key]
+  /** Gives the widget the value unless it has a choice of its own or would show the value anyway. */
+  const put = (id: string, key: string, value: string | number) => {
+    if (own(id, key) === undefined && optionOf(view(), id, key) !== value) out = setOption(out, id, key, value)
+  }
+  const rawOf = isRecord(raw) ? (raw as Record<string, unknown>) : {}
+  const detailed = g.density === "detailed"
+  // A widget that followed the density: an "inherit" stored (one provider's, say), or no choice at all.
+  for (const [id, o] of Object.entries(rawOf)) {
+    if (isRecord(o) && o.presentation === "inherit" && definitionsFor(id).length > 0) out = setOption(out, id, "presentation", detailed ? "detailed" : "standard")
+  }
+  if (detailed) for (const w of widgets) if (kindOf(w.id) === "widget") put(w.id, "presentation", "detailed")
+  // The gauge: the allowances drew the bar's style, the context window its single counterpart.
+  put("allowance", "gauge", g.gauge)
+  put("context", "gauge", singleOf(g.gauge))
+  // The centre and weight applied to every ring (and the weight to every semicircle and set of rings), so each widget
+  // drawn that way, and each provider with a style of its own, keeps them.
+  const providers = Object.keys(out).filter(id => id.startsWith("allowance:") && own(id, "gauge") !== undefined)
+  for (const id of ["allowance", "context", ...providers]) {
+    const style = String(optionOf(view(), id, "gauge"))
+    if (g.ringCenter !== "none" && style === "ring") {
+      // The context window's ring never held its icon; it does now when the icon is in the cell.
+      if (id !== "context" || g.ringCenter === "percent" || optionOf(view(), "context", "icon") === true) put(id, "centre", g.ringCenter)
+    }
+    // A provider drawn another way had the normal thickness, whatever its allowances' rings now have.
+    if (g.ringWeight !== 100) put(id, "thickness", style === "ring" || style === "arc" || style === "concentric" ? g.ringWeight : 100)
+  }
+  // A 1.1.0 candidate's mark "inside" the ring is the ring's icon centre.
+  for (const [id, o] of Object.entries(rawOf)) {
+    if (isRecord(o) && o.iconAt === "inside" && (id === "allowance" || id.startsWith("allowance:"))) out = setOption(out, id, "centre", "icon")
+  }
+  return normaliseOptions(out)
+}
+
+/** A custom font list: names only (letters, digits, spaces, dashes, dots, underscores), comma-separated, bounded. */
+export function cleanFont(value: unknown): string {
+  if (typeof value !== "string") return ""
+  return value
+    .split(",")
+    .map(name => name.replace(/["']/g, "").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(", ")
+    .slice(0, MAX_FONT)
+}
+const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji"])
+/** The CSS font list for a custom font: each name quoted (generic families as they are), then the app's own type. */
+export function fontStack(font: string): string | undefined {
+  const names = cleanFont(font)
+    .split(",")
+    .map(n => n.trim())
+    .filter(Boolean)
+  if (names.length === 0) return undefined
+  return [...names.map(n => (GENERIC_FONTS.has(n.toLowerCase()) ? n.toLowerCase() : `"${n}"`)), "var(--v2-font-family-sans, system-ui, sans-serif)"].join(", ")
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -373,6 +453,9 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
           : step(s.spacing, SPACING_STEP, 100)
   const ringWeight = typeof s.ringWeight === "number" ? s.ringWeight : s.ringWeightPct !== undefined ? s.ringWeightPct : step(s.ringWeight, RING_WEIGHT_STEP, 100)
   const options = normaliseOptions(s.widgetOptions)
+  // Preferences in memory are the current revision; a store before revision 4 has bar-wide settings to move.
+  const inMemory = typeof s.size === "number"
+  const before4 = !inMemory && !(typeof s.revision === "number" && s.revision >= 4)
   // The layout: revision 3's own list; preferences in memory as they are; an earlier store's widgets once, with the
   // dividers it drew placed where they were.
   const widgets = Array.isArray(s.layout)
@@ -388,22 +471,34 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
     allowanceScope: s.globalUsage === true ? "all" : pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
     providerHidden: Array.isArray(s.providerHidden) ? [...new Set(s.providerHidden.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 80))].slice(0, 64) : [],
     // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
-    density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
     hideUnavailable: s.hideUnavailable !== false,
     gitRefresh: pick(s.gitRefresh, GIT_REFRESH, DEFAULT_PREFS.gitRefresh),
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
     // 0.1.x "manual" (its default) becomes automatic: reading OpenCode's own usage route costs nothing.
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
-    gauge: pick(s.gauge, GAUGES, DEFAULT_PREFS.gauge),
-    typeface: pick(s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
+    typeface: pick(s.face ?? s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
+    font: cleanFont(s.font),
     size: inRange(size, SIZE_RANGE, 100),
     spacing: inRange(spacing, SPACING_RANGE, 100),
     labelCase: pick(s.labelCase, LABEL_CASES, DEFAULT_PREFS.labelCase),
-    ringCenter: pick(s.ringCenter, RING_CENTERS, DEFAULT_PREFS.ringCenter),
-    ringWeight: inRange(ringWeight, RING_WEIGHT_RANGE, 100),
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
-    widgetOptions: current ? options : migrateOptions(s, options),
+    widgetOptions: before4
+      ? migrateBarWide(
+          {
+            // Version 0.1.0-rc.1 stored `labels`; true means the detailed presentation.
+            density: s.density === "detailed" || (s.density === undefined && s.labels === true) ? "detailed" : "compact",
+            gauge: pick(s.gauge, GAUGES, "ring"),
+            ringCenter: pick(s.ringCenter, RING_CENTERS, "none"),
+            ringWeight: inRange(ringWeight, RING_WEIGHT_RANGE, 100),
+          },
+          current ? options : migrateOptions(s, options),
+          s.widgetOptions,
+          widgets,
+        )
+      : current
+        ? options
+        : migrateOptions(s, options),
   }
 }
 
@@ -434,7 +529,13 @@ const nearestOf = (value: number, choices: readonly number[]) => choices.reduce(
  */
 export function stored(prefs: Prefs) {
   const opt = (id: string, key: string) => optionOf(prefs, id, key)
-  const { size, spacing, ringWeight, ...rest } = prefs
+  const { size, spacing, typeface, font, ...rest } = prefs
+  // The bar-wide fields earlier versions read, from the allowances' choices (their gauge was the bar's).
+  const gauge = String(opt("allowance", "gauge"))
+  const ringLike = gauge === "ring" || gauge === "arc" || gauge === "concentric"
+  const ringWeight = ringLike ? Number(opt("allowance", "thickness")) : 100
+  const centre = gauge === "ring" ? String(opt("allowance", "centre")) : "none"
+  const shown = prefs.widgets.filter(w => w.on && kindOf(w.id) === "widget")
   const earlier = (w: WidgetPref) => (w.side === "centre" ? { id: w.id, on: w.on, side: "end" as const, centre: true } : { id: w.id, on: w.on, side: w.side as "start" | "end" })
   return {
     ...rest,
@@ -449,6 +550,13 @@ export function stored(prefs: Prefs) {
     size: nearest(size, SIZE_STEP),
     spacing: nearest(spacing, SPACING_STEP),
     ringWeight: nearest(ringWeight, RING_WEIGHT_STEP),
+    // Earlier versions know a bar or a ring; every other style is nearest one of them.
+    gauge: (["bar", "segments", "stack", "dots"].includes(gauge) ? "bar" : "ring") as "bar" | "ring",
+    ringCenter: (RING_CENTERS as readonly string[]).includes(centre) ? (centre as RingCenter) : "none",
+    density: (shown.length > 0 && shown.every(w => opt(w.id, "presentation") === "detailed") ? "detailed" : "compact") as Density,
+    typeface: typeface === "mono" ? ("mono" as const) : ("host" as const),
+    face: typeface,
+    font,
     compact: false,
     warnAt: nearestOf(Number(opt("allowance", "warnAt")), WARN_CHOICES),
     contextWarnAt: nearestOf(Number(opt("context", "warnAt")), CONTEXT_WARN_CHOICES),
@@ -610,7 +718,7 @@ export function resetWidget(widgets: readonly WidgetPref[], id: string): WidgetP
 export const scopeOf = (prefs: Prefs): Prefs["allowanceScope"] => prefs.allowanceScope
 export const providerShown = (prefs: Prefs, providerID: string) => !prefs.providerHidden.includes(providerID)
 
-// ---- The bar's measurements, from the size, spacing and ring-weight percentages.
+// ---- The bar's measurements, from the size and spacing percentages.
 
 type Anchor = readonly [at: number, value: number]
 /** A value read off a line through the anchors, continued past the ends at the slope of the end segment. */
@@ -627,12 +735,12 @@ const r2 = (n: number) => Math.round(n * 100) / 100
  * The bar's CSS measurements. The earlier steps are anchors on each line, so a store migrated from them looks exactly
  * as it did: size 90/100/110 % are small/medium/large; spacing 0/50/100/200 % are the tightest, compact mode's,
  * normal and loose spacing (the tightest keeps 1 px between cells and room inside them, so each hover area reads as
- * its own); ring weight 100 % is a 1.5 px line.
+ * its own). A ring's line is 1.5 px, which each widget's thickness scales; `centred` draws rings larger, for a ring
+ * that holds something.
  */
-export function barMetrics(prefs: Pick<Prefs, "size" | "spacing" | "ringWeight" | "ringCenter" | "gauge">): Record<string, string> {
+export function barMetrics(prefs: Pick<Prefs, "size" | "spacing">, centred = false): Record<string, string> {
   const s = prefs.size
   const sp = prefs.spacing
-  const centred = prefs.gauge === "ring" && prefs.ringCenter !== "none"
   const px = (n: number) => `${r2(Math.max(0, n))}px`
   return {
     "--osb-fs": px(along(s, [[90, 10], [100, 11], [110, 12]])),
@@ -645,6 +753,16 @@ export function barMetrics(prefs: Pick<Prefs, "size" | "spacing" | "ringWeight" 
     "--osb-inner": px(along(sp, [[0, 3], [50, 4], [100, 5], [200, 8]])),
     // Below the normal spacing the bar is also shorter, as compact mode's was.
     "--osb-trim": px(Math.min(4, Math.max(0, along(sp, [[50, 4], [100, 0]])))),
-    "--osb-ring-px": String(r2((1.5 * prefs.ringWeight) / 100)),
+    "--osb-ring-px": "1.5",
   }
+}
+
+/** Whether a widget draws a ring that holds something (its percentage or icon): such a ring is drawn larger. */
+export const centredRing = (prefs: Prefs, id: string) => optionOf(prefs, id, "gauge") === "ring" && optionOf(prefs, id, "centre") !== "none"
+/** Whether any widget in the bar draws a ring that holds something: the bar's cells are then as tall as that ring. */
+export function anyCentred(prefs: Prefs): boolean {
+  const on = (id: string) => prefs.widgets.some(w => w.id === id && w.on)
+  if (on("context") && centredRing(prefs, "context")) return true
+  if (!on("allowance")) return false
+  return centredRing(prefs, "allowance") || Object.keys(prefs.widgetOptions).some(id => id.startsWith("allowance:") && centredRing(prefs, id))
 }

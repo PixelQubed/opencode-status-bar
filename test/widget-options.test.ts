@@ -11,19 +11,20 @@ describe("defaults follow the global settings", () => {
     const stored = { ...DEFAULT_PREFS, size: "medium", spacing: "normal", ringWeight: "normal", gauge: "bar", contextIcon: true, providerStyle: "both" } as never as Parameters<typeof normalise>[0]
     delete (stored as { widgetOptions?: unknown }).widgetOptions
     const p = normalise(stored)
-    // Only what differs from a widget's own default becomes its option; the gauge still follows the bar.
-    expect(p.widgetOptions).toEqual({ context: { icon: true }, allowance: { mark: "both" } })
+    // Only what differs from a widget's own default becomes its option, the bar's gauge included.
+    expect(p.widgetOptions).toEqual({ context: { icon: true, gauge: "bar" }, allowance: { mark: "both", gauge: "bar" } })
     expect(optionOf(p, "context", "gauge")).toBe("bar")
     expect(optionOf(p, "context", "icon")).toBe(true)
     expect(optionOf(p, "allowance:anthropic", "mark")).toBe("both")
     expect(optionOf(p, "branch", "status")).toBe(true)
     expect(optionOf(normalise({ ...(stored as object), gitStatus: false } as never), "branch", "status")).toBe(false)
-    expect(optionOf(p, "server", "presentation")).toBe("inherit")
+    expect(optionOf(p, "server", "presentation")).toBe("standard")
   })
-  test("a default changes with the global setting until the widget has its own choice", () => {
-    const p = withOptions({ context: { gauge: "ring" } }, { gauge: "bar" })
-    expect(optionOf(p, "context", "gauge")).toBe("ring")
+  test("a provider draws every allowance's gauge until it has its own", () => {
+    const p = withOptions({ allowance: { gauge: "bar" }, "allowance:anthropic": { gauge: "arc" } })
     expect(optionOf(p, "allowance:openai", "gauge")).toBe("bar")
+    expect(optionOf(p, "allowance:anthropic", "gauge")).toBe("arc")
+    expect(optionOf(p, "context", "gauge")).toBe("ring")
   })
 })
 

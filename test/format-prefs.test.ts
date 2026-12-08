@@ -64,10 +64,10 @@ describe("preferences", () => {
     expect(p.widgets.some(w => w.id === "Bad Id!" || w.id === "../x")).toBe(false)
     expect(p.widgets.filter(w => kindOf(w.id) === "widget")).toHaveLength(WIDGETS.length + 1)
   })
-  test("migrates the first candidate's labels flag", () => {
-    expect(normalise({ labels: true } as never).density).toBe("detailed")
-    expect(normalise({ labels: true, density: "compact" } as never).density).toBe("compact")
-    expect(normalise({} as never).density).toBe("compact")
+  test("migrates the first candidate's labels flag, as every widget's presentation", () => {
+    expect(optionOf(normalise({ labels: true } as never), "server", "presentation")).toBe("detailed")
+    expect(optionOf(normalise({ labels: true, density: "compact" } as never), "server", "presentation")).toBe("standard")
+    expect(optionOf(normalise({} as never), "server", "presentation")).toBe("standard")
   })
   test("provider list, intervals and thresholds fall back to defaults when invalid", () => {
     const p = normalise({ providerHidden: ["openai", 3, "openai", ""] as never, gitRefresh: "1s" as never, acpRefresh: "1m", contextWarnAt: 55 as never, usageRefresh: "open" })
@@ -123,11 +123,14 @@ describe("OpenCode's context ring", () => {
 
 describe("gauge and 0.1.x migration", () => {
   test("defaults are rings, automatic OpenCode meters and no unreadable providers; bad values are repaired", () => {
-    expect(normalise(undefined)).toMatchObject({ gauge: "ring", usageRefresh: "auto", hideUnavailable: true })
+    expect(normalise(undefined)).toMatchObject({ usageRefresh: "auto", hideUnavailable: true })
+    expect([optionOf(normalise(undefined), "allowance", "gauge"), optionOf(normalise(undefined), "context", "gauge")]).toEqual(["ring", "ring"])
     expect(optionsOf(normalise(undefined), "context")).toMatchObject({ icon: false, percent: true })
     expect(optionsOf(normalise({ contextIcon: true, contextPercent: false } as never), "context")).toMatchObject({ icon: true, percent: false })
-    expect(normalise({ gauge: "donut" as never })).toMatchObject({ gauge: "ring" })
-    expect(normalise({ gauge: "bar", hideUnavailable: false })).toMatchObject({ gauge: "bar", hideUnavailable: false })
+    expect(normalise({ gauge: "donut" } as never).widgetOptions).toEqual({})
+    const p = normalise({ gauge: "bar", hideUnavailable: false } as never)
+    expect(p.hideUnavailable).toBe(false)
+    expect(optionOf(p, "allowance", "gauge")).toBe("bar")
   })
   test("global monitoring becomes the all-providers scope, and manual meters become automatic", () => {
     expect(normalise({ allowanceScope: "active", globalUsage: true } as never).allowanceScope).toBe("all")
@@ -140,11 +143,15 @@ describe("gauge and 0.1.x migration", () => {
 
 describe("look and extra widgets", () => {
   test("defaults match the host, and unknown choices fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: 100, spacing: 100, labelCase: "sentence", ringCenter: "none", ringWeight: 100 })
-    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono" } as never)).toMatchObject({ size: 110, ringCenter: "icon", typeface: "mono" })
+    expect(normalise(undefined)).toMatchObject({ typeface: "host", font: "", size: 100, spacing: 100, labelCase: "sentence", widgetOptions: {} })
+    const large = normalise({ size: "large", ringCenter: "icon", typeface: "mono" } as never)
+    expect(large).toMatchObject({ size: 110, typeface: "mono" })
+    // The ring's centre is the allowances' option now; the context window's ring held no icon, and holds none.
+    expect(optionOf(large, "allowance", "centre")).toBe("icon")
+    expect(optionOf(large, "context", "centre")).toBe("none")
     // The Dividers setting became placed dividers (layout.test.ts).
     expect("separators" in normalise({ separators: true } as never)).toBe(false)
-    expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3" } as never)).toMatchObject({ size: 100, ringCenter: "none", spacing: 100 })
+    expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3" } as never)).toMatchObject({ size: 100, spacing: 100, widgetOptions: {} })
   })
   test("the extra widgets are added to an older saved bar switched off, after what was saved", () => {
     const saved = [{ id: "server", on: true, side: "start" as const }]
@@ -164,7 +171,7 @@ describe("compact mode and provider marks", () => {
     expect(optionsOf(compact, "allowance")).toMatchObject({ presentation: "compact", mark: "both" })
     const bad = normalise({ compact: "yes", providerStyle: "logo" } as never)
     expect(bad.spacing).toBe(100)
-    expect(optionsOf(bad, "allowance")).toMatchObject({ presentation: "inherit", mark: "icon" })
+    expect(optionsOf(bad, "allowance")).toMatchObject({ presentation: "standard", mark: "icon" })
   })
   test("custom names are cleaned and bounded; icons must be from the host list", () => {
     const prefs = normalise({

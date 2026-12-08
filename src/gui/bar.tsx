@@ -11,7 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
-import { barMetrics, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
+import { anyCentred, barMetrics, fontStack, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
@@ -314,6 +314,8 @@ function BarBody(props: BarProps) {
     event.preventDefault()
   }
 
+  const customFont = () => (props.prefs().typeface === "custom" ? fontStack(props.prefs().font) : undefined)
+
   return (
     <>
       <div
@@ -324,11 +326,10 @@ function BarBody(props: BarProps) {
         data-shed={fitState().shed || undefined}
         data-out={fitState().out || undefined}
         data-type={props.prefs().typeface}
-        // Size, spacing and ring weight are percentages: their measurements are computed (core/prefs.ts barMetrics).
-        style={barMetrics(props.prefs())}
-
+        // Size and spacing are percentages: their measurements are computed (core/prefs.ts barMetrics). A custom font
+        // replaces the bar's type, with the app's own after it.
+        style={{ ...barMetrics(props.prefs(), anyCentred(props.prefs())), ...(customFont() ? { "--osb-font": customFont()! } : {}) }}
         data-case={props.prefs().labelCase}
-        data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
         data-centred={centred() ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}

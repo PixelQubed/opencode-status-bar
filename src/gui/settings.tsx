@@ -1,7 +1,8 @@
 /**
  * The bar's settings, on its own Settings page built from the host's settings components, so it looks and searches
  * like the app's own pages, in four tabs (Appearance, Widgets, Providers, Advanced). Every change applies at once;
- * nothing needs a restart. Appearance holds only what applies to the whole bar. Widgets is the bar's layout: the left,
+ * nothing needs a restart. Appearance holds only what applies to the whole bar (its type, size and spacing); everything about one widget is in its
+ * box on the Widgets tab. Widgets is the bar's layout: the left,
  * centre and right containers with their widgets, dividers and spacers, each widget's options in its box
  * (layout-editor.tsx).
  */
@@ -16,17 +17,14 @@ import { hasLogo } from "./provider-logos"
 import {
   ACP_REFRESH,
   DEFAULT_PREFS,
-  GAUGES,
   LABEL_CASES,
+  MAX_FONT,
   MAX_PROVIDER_NAME,
   PROVIDER_ICONS,
-  RING_CENTERS,
-  RING_WEIGHT_RANGE,
   SIZE_RANGE,
   SPACING_RANGE,
   TYPEFACES,
   type LabelCase,
-  type RingCenter,
   type Typeface,
   GIT_REFRESH,
   STALE_CHOICES,
@@ -35,8 +33,6 @@ import {
   normalise,
   scopeOf,
   type AcpRefresh,
-  type Density,
-  type Gauge,
   type GitRefresh,
   type Prefs,
   type UsageRefresh,
@@ -146,6 +142,8 @@ export function SettingsView(props: {
     else icons[id] = value
     save({ providerIcons: icons as Prefs["providerIcons"] })
   }
+  // The font as typed (a trailing comma or space is lost once the list is cleaned).
+  const [fontDraft, setFontDraft] = createSignal<string>()
   const setProvider = (id: string, shown: boolean) => save({ providerHidden: shown ? p().providerHidden.filter(h => h !== id) : [...p().providerHidden, id] })
 
   // Diagnostics: what the plugin holds right now.
@@ -276,30 +274,27 @@ export function SettingsView(props: {
             <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
               <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
             </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="density" title={t("settings.density")} description={t("settings.density.description")}>
-              <ctx.ui.Select<Density> label={t("settings.density")} value={p().density} options={choice(["compact", "detailed"] as const, v => `settings.density.${v}`)} onChange={density => save({ density })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="gauge" title={t("settings.gauge")} description={t("settings.gauge.description")}>
-              <ctx.ui.Select<Gauge> label={t("settings.gauge")} value={p().gauge} options={choice(GAUGES, v => `settings.gauge.${v}`)} onChange={gauge => save({ gauge })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="ring-center" title={t("settings.ringCenter")} description={t("settings.ringCenter.description")}>
-              <ctx.ui.Select<RingCenter>
-                label={t("settings.ringCenter")}
-                value={p().ringCenter}
-                options={choice(RING_CENTERS, v => `settings.ringCenter.${v}`)}
-                disabled={p().gauge !== "ring"}
-                onChange={ringCenter => save({ ringCenter })}
-              />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="ring-weight" title={t("settings.ringWeight")} description={t("settings.ringWeight.description")}>
-              <Slider label={t("settings.ringWeight")} value={p().ringWeight} range={RING_WEIGHT_RANGE} disabled={!["ring", "arc", "concentric"].includes(p().gauge)} onChange={ringWeight => save({ ringWeight })} />
-            </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
 
           <ctx.ui.SettingsSection title={t("settings.section.look")}>
             <ctx.ui.SettingsRow id="typeface" title={t("settings.typeface")} description={t("settings.typeface.description")}>
               <ctx.ui.Select<Typeface> label={t("settings.typeface")} value={p().typeface} options={choice(TYPEFACES, v => `settings.typeface.${v}`)} onChange={typeface => save({ typeface })} />
             </ctx.ui.SettingsRow>
+            {/* Only with the custom typeface: the font it names. */}
+            <Show when={p().typeface === "custom"}>
+              <ctx.ui.SettingsRow id="font" title={t("settings.font")} description={t("settings.font.description")}>
+                <ctx.ui.TextInput
+                  class="osb-font-input"
+                  label={t("settings.font")}
+                  placeholder={t("settings.font.placeholder")}
+                  value={fontDraft() ?? p().font}
+                  onInput={value => {
+                    setFontDraft(value.slice(0, MAX_FONT))
+                    save({ font: value.slice(0, MAX_FONT) })
+                  }}
+                />
+              </ctx.ui.SettingsRow>
+            </Show>
             <ctx.ui.SettingsRow id="size" title={t("settings.size")} description={t("settings.size.description")}>
               <Slider label={t("settings.size")} value={p().size} range={SIZE_RANGE} onChange={size => save({ size })} />
             </ctx.ui.SettingsRow>

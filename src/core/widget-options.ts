@@ -1,26 +1,29 @@
 /**
- * Each widget's own options: everything about what one widget shows and how it judges its figures lives here, not in
- * the bar-wide settings, which keep only what applies to the whole bar (its size, spacing, density, gauge and type).
- * A widget's options override those bar-wide defaults only where the user chose to, and those choices are stored sparsely (`Prefs.widgetOptions`: widget id → option → value),
- * so a saved layout without any keeps exactly the look it had. An option's default is read from the global settings
- * every time (`gauge` follows the global gauge until the widget is given its own), and resetting an option, a widget
- * or every widget removes the stored choice rather than storing the default.
+ * Each widget's own options: everything about what one widget shows, how much it says, how its gauge is drawn and how
+ * it judges its figures lives here, not in the bar-wide settings, which keep only what applies to the whole bar (its
+ * size, spacing and type). Choices are stored sparsely (`Prefs.widgetOptions`: widget id → option → value), so a widget
+ * without any has its defaults, and resetting an option, a widget or every widget removes the stored choice rather
+ * than storing the default. An option is listed only where it applies as the widget's other options stand (`when`):
+ * a gauge's shape only for the styles that use it, a detail only where the widget's presentation shows it.
  *
  * Allowances have one set of options for every provider and a set per provider (`allowance:<provider id>`) over it.
  * Widgets contributed by other plugins have the layout options only. Options describe what a widget can show from
  * telemetry the bar already has; nothing here makes a widget fetch anything more, except where an option says so
  * (the branch's commits ahead and behind, off by default).
  */
-import { COLOURS, GAUGE_STYLES, SINGLE_STYLES, singleOf } from "./gauge"
+import { COLOURS, GAUGE_STYLES, SINGLE_STYLES } from "./gauge"
 import type { Keep, Yield } from "./layout"
 import { PROVIDER_STYLES, type Prefs } from "./prefs"
 
 export type OptionValue = string | number | boolean
 export type WidgetOptions = Readonly<Record<string, OptionValue>>
 
-/** How much a widget says: as the bar's density says, or always one of them (compact also drops an allowance's extra
- * gauges and countdowns). */
-export const PRESENTATIONS = ["inherit", "compact", "detailed"] as const
+/**
+ * How much a widget says. Standard: icons and values. Detailed: text labels and secondary figures as well. Compact:
+ * less than standard (an allowance's extra gauges and countdowns go). Before revision 4 there was also "inherit", which
+ * followed the bar's density; that setting is gone, and a widget that followed it has the presentation it showed.
+ */
+export const PRESENTATIONS = ["compact", "standard", "detailed"] as const
 export type Presentation = (typeof PRESENTATIONS)[number]
 export const YIELDS = ["normal", "early", "late", "never"] as const satisfies readonly Yield[]
 export const KEEPS = ["auto", "pinned", "high", "medium", "low"] as const satisfies readonly Keep[]
@@ -65,9 +68,10 @@ const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], c
   follows: typeof d === "function",
 })
 
+/** Every widget, built-in or contributed, has a presentation, listed first: it decides which details there are. */
+export const PRESENTATION_OPTION: OptionDef = choice("presentation", "show", PRESENTATIONS, "standard")
 /** Every widget, built-in or contributed, has these. */
 export const LAYOUT_OPTIONS: readonly OptionDef[] = [
-  choice("presentation", "layout", PRESENTATIONS, "inherit"),
   // When the window is too narrow: when its details give way, and when the whole widget moves to the "…" menu.
   choice("yield", "layout", YIELDS, "normal"),
   choice("keep", "layout", KEEPS, "auto"),
@@ -90,7 +94,15 @@ const drawnAs =
   (...styles: string[]) =>
   (o: (key: string) => OptionValue | undefined) =>
     styles.includes(String(o("gauge")))
-const drawn = (o: (key: string) => OptionValue | undefined) => o("gauge") !== "none"
+type Read = (key: string) => OptionValue | undefined
+const drawn = (o: Read) => o("gauge") !== "none"
+/** Details only the detailed presentation shows. */
+const detailed = (o: Read) => o("presentation") === "detailed"
+/** A ring holding the widget's icon: the icon is then inside the ring, not beside it. */
+const iconInside = (o: Read) => o("gauge") === "ring" && o("centre") === "icon"
+/** What a ring holds, and a needle pointing at the share on a ring or semicircle. */
+const RING_CENTRE = choice("centre", "gauge", ["none", "percent", "icon"] as const, "none", drawnAs("ring"))
+const NEEDLE = bool("needle", "gauge", false, drawnAs("ring", "arc"))
 
 /**
  * A gauge's shape, listed only for the styles it applies to. Every default draws what the bar drew before there was a
@@ -99,7 +111,7 @@ const drawn = (o: (key: string) => OptionValue | undefined) => o("gauge") !== "n
 const GAUGE_LOOK: readonly OptionDef[] = [
   range("gaugeLength", "gauge", 8, 64, 1, 22, "px", drawnAs("bar", "segments", "stack")),
   range("gaugeSize", "gauge", 50, 100, 5, 100, "%", drawnAs("ring", "arc", "vertical", "stack", "concentric")),
-  range("thickness", "gauge", 50, 200, 10, 100, "%", drawn),
+  range("thickness", "gauge", 50, 200, 5, 100, "%", drawn),
   range("segments", "gauge", 3, 24, 1, 10, "count", drawnAs("segments", "dots")),
   range("segmentGap", "gauge", 0, 4, 1, 1, "px", drawnAs("segments", "dots")),
   range("rows", "gauge", 1, 3, 1, 2, "count", drawnAs("dots")),
@@ -109,29 +121,37 @@ const GAUGE_LOOK: readonly OptionDef[] = [
   choice("motion", "gauge", ["auto", "off"] as const, "auto", drawn),
 ]
 
+/** The token breakdown: shown without the total, or beside it when detailed. */
+const breakdown = (o: Read) => o("total") !== true || detailed(o)
+
 /** The options of each built-in widget, beyond the layout ones. Order is the order in settings. */
 export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
-  server: [bool("dot", "show", true), bool("name", "show", true), bool("kind", "show", false), bool("mcp", "show", true)],
+  server: [bool("dot", "show", true), bool("name", "show", true), bool("kind", "show", false), bool("mcp", "show", true, detailed)],
   branch: [
     bool("icon", "show", true),
     bool("name", "show", true),
     bool("status", "show", true),
-    bool("files", "show", true),
-    bool("lines", "show", true),
+    // The counts of changed files and lines are details of the working-tree status.
+    bool("files", "show", true, o => o("status") === true && detailed(o)),
+    bool("lines", "show", true, o => o("status") === true && detailed(o)),
     // Commits ahead of and behind the upstream: one extra local Git read, paced with the working tree. Off by default.
     bool("sync", "show", false),
     bool("separators", "show", false),
   ],
-  sessions: [bool("agent", "show", true), bool("state", "show", true), bool("elapsed", "show", false), bool("subagents", "show", true), bool("running", "show", true)],
+  sessions: [bool("agent", "show", true), bool("state", "show", true), bool("elapsed", "show", false), bool("subagents", "show", true), bool("running", "show", true, detailed)],
   model: [choice("provider", "show", ["none", "name", "logo", "both"] as const, "name"), bool("name", "show", true), bool("variant", "show", true), choice("source", "show", ["auto", "selected", "observed"] as const, "auto")],
   context: [
-    bool("icon", "show", false),
-    // One figure: the styles that draw one share. A bar-wide group style is its single counterpart here.
-    choice("gauge", "gauge", SINGLE_STYLES, p => singleOf(p.gauge)),
+    // Beside the gauge; a ring can hold it instead.
+    bool("icon", "show", false, o => !iconInside(o)),
+    // One figure: the styles that draw one share.
+    choice("gauge", "gauge", SINGLE_STYLES, "ring"),
+    RING_CENTRE,
+    NEEDLE,
     ...GAUGE_LOOK,
-    bool("percent", "show", true),
-    bool("used", "show", true),
-    bool("limit", "show", true),
+    // Without a gauge the percentage is the figure, so it is always shown.
+    bool("percent", "show", true, drawn),
+    bool("used", "show", true, detailed),
+    bool("limit", "show", true, detailed),
     // OpenCode's own context ring in the session header, which says the same, gives way while this widget is in the bar.
     bool("hideHost", "show", true),
     // The alert colour is from 95 %, so the warning starts below it.
@@ -140,25 +160,30 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
   ],
   tokens: [
     bool("total", "show", true),
-    bool("input", "show", true),
-    bool("output", "show", true),
-    bool("reasoning", "show", false),
-    bool("cacheRead", "show", false),
-    bool("cacheWrite", "show", false),
-    bool("cost", "show", true),
+    // The breakdown shows instead of the total, or beside it in the detailed presentation.
+    bool("input", "show", true, breakdown),
+    bool("output", "show", true, breakdown),
+    bool("reasoning", "show", false, breakdown),
+    bool("cacheRead", "show", false, breakdown),
+    bool("cacheWrite", "show", false, breakdown),
+    bool("cost", "show", true, detailed),
     choice("scope", "show", ["tree", "session"] as const, "tree"),
   ],
   allowance: [
     choice("mark", "show", () => PROVIDER_STYLES, "icon"),
-    // Where the provider's mark sits: before the gauge, after it, or inside a ring.
-    choice("iconAt", "show", ["start", "end", "inside"] as const, "start", o => o("mark") !== "name"),
+    // Where the provider's icon sits: before the gauge or after everything; a ring can hold it instead.
+    choice("iconAt", "show", ["start", "end"] as const, "start", o => o("mark") !== "name" && !iconInside(o)),
     choice("windows", "show", ["auto", "headline", "two", "all"] as const, "auto"),
-    choice("gauge", "gauge", GAUGE_STYLES, p => p.gauge),
+    choice("gauge", "gauge", GAUGE_STYLES, "ring"),
+    RING_CENTRE,
+    NEEDLE,
     ...GAUGE_LOOK,
-    bool("percent", "show", true),
-    // Window names ("5h", "wk") before each share when a cell shows several.
-    bool("labels", "show", true, o => o("windows") !== "headline"),
-    bool("reset", "show", true),
+    // Without a gauge the percentage is the figure, so it is always shown.
+    bool("percent", "show", true, drawn),
+    // Window names ("5h", "wk") before each share, where the detailed presentation lists several windows' figures.
+    bool("labels", "show", true, o => o("windows") !== "headline" && detailed(o) && (o("percent") === true || o("gauge") === "none")),
+    // The countdown is one of the details the compact presentation drops.
+    bool("reset", "show", true, o => o("presentation") !== "compact"),
     bool("balance", "show", true),
     choice("display", "judge", ["used", "left"] as const, "used"),
     range("warnAt", "judge", 50, 99, 1, 80),
@@ -177,7 +202,7 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
 /** The option set an id uses: `allowance:<provider>` uses the allowance set; unknown ids (contributions) only layout. */
 export const familyOf = (id: string) => (id.startsWith("allowance:") ? "allowance" : id)
 export function definitionsFor(id: string): readonly OptionDef[] {
-  return [...(WIDGET_OPTIONS[familyOf(id)] ?? []), ...LAYOUT_OPTIONS]
+  return [PRESENTATION_OPTION, ...(WIDGET_OPTIONS[familyOf(id)] ?? []), ...LAYOUT_OPTIONS]
 }
 const definition = (id: string, key: string) => definitionsFor(id).find(d => d.key === key)
 
@@ -205,6 +230,11 @@ export function optionOf(prefs: Prefs, id: string, key: string): OptionValue | u
     if (family !== undefined && valid(def, family)) return family
   }
   return def.default(prefs)
+}
+
+/** Whether an option applies to a widget as its other options stand (settings list only those). */
+export function applies(prefs: Prefs, id: string, def: OptionDef): boolean {
+  return !def.when || def.when(key => optionOf(prefs, id, key))
 }
 
 /** Every option of a widget, resolved. */

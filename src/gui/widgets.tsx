@@ -370,10 +370,11 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   /** OpenCode's own icon for the context window (its session context tab), so the cell reads as the same thing. */
   const CONTEXT_ICON: IconName = "status"
   /**
-   * The context window is not a provider allowance: its icon always sits beside its gauge (never inside the ring) and a
-   * divider sets it apart from the allowances. A ring holds its percentage when the user chose that, else nothing.
+   * What the context window's ring holds: nothing, its percentage, or its icon, which then moves from beside the gauge
+   * into the ring.
    */
-  const contextCentre = () => (prefs().ringCenter === "percent" ? "percent" : "none")
+  const contextCentre = () => (env.opt("context", "gauge") === "ring" ? (env.opt("context", "centre") as "none" | "percent" | "icon") : "none")
+  const contextIcon = () => (env.flag("context", "icon") && !(status.context()?.percent !== undefined && contextCentre() === "icon") ? CONTEXT_ICON : undefined)
   const contextTone = (): Tone => {
     const c = status.context()
     if (!c || c.percent === undefined) return undefined
@@ -420,14 +421,20 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             <Cell
               id="context"
               priority={context.priority}
-              icon={env.flag("context", "icon") ? CONTEXT_ICON : undefined}
+              icon={contextIcon()}
               label={t("label.context")}
               tone={contextTone()}
               tip={tip()}
             >
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} reserve />}>
                 <Show when={gauge() !== "none"}>
-                  <Gauge look={env.look("context")} base={env.gaugeBase()} share={{ value: c().percent!, tone: contextTone() }} centre={contextCentre()} />
+                  <Gauge
+                    look={env.look("context")}
+                    base={env.gaugeBase("context")}
+                    share={{ value: c().percent!, tone: contextTone() }}
+                    centre={contextCentre()}
+                    icon={<ctx.ui.Icon name={CONTEXT_ICON} size="small" />}
+                  />
                 </Show>
                 {/* Without a gauge the percentage is the figure, so it stays. */}
                 <Show when={gauge() === "none" || (env.flag("context", "percent") && !percentGone())}>
@@ -691,20 +698,17 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     const look = () => env.look(id)
     const group = () => isGroup(look().style) && meters().length > 1
     /** The windows a group draws (as many as it has room for, in order) and how many it counts instead. */
-    const drawn = () => (group() ? meters().slice(0, capacity(look(), env.gaugeBase())) : meters())
+    const drawn = () => (group() ? meters().slice(0, capacity(look(), env.gaugeBase(id))) : meters())
     const more = () => meters().length - drawn().length
     const shareOf = (w: AllowanceWindow): Share => ({ value: env.shown(w.usedPercent!, id), tone: env.windowTone(w, id), estimated: env.basisOf(w) === "estimated" })
-    /** Where the provider's mark sits: before the gauge, after everything, or inside a single ring. */
+    /** What a ring holds: nothing, its share, or the provider's icon (the first ring only). */
+    const centre = () => o("centre") as "none" | "percent" | "icon"
+    /** Where the provider's icon sits: inside the first ring when the ring holds it, else before the gauge or at the end. */
     const markAt = () => {
-      const at = o("iconAt")
-      if (at === "inside") return singleOf(look().style) === "ring" && !group() && gauge() !== "none" ? "inside" : "start"
-      return at === "end" ? "end" : "start"
+      if (centre() === "icon" && gauge() !== "none" && meters().length > 0 && !group() && singleOf(look().style) === "ring") return "inside"
+      return o("iconAt") === "end" ? "end" : "start"
     }
-    /** What a ring holds: the mark when it sits inside (the first ring), else the bar's ring centre as before. */
-    const centreOf = (i: number) => {
-      if (markAt() === "inside" && style() !== "name") return i === 0 ? "icon" : prefs().ringCenter === "icon" ? "none" : prefs().ringCenter
-      return style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter
-    }
+    const centreOf = (i: number) => (centre() === "icon" ? (i === 0 ? "icon" : "none") : centre())
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {
       id: `allowance:${providerID}`,
@@ -738,9 +742,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             <Show when={gauge() !== "none" && meters().length > 0}>
               <Show
                 when={group()}
-                fallback={<For each={meters()}>{(w, i) => <Gauge look={look()} base={env.gaugeBase()} share={shareOf(w)} centre={centreOf(i())} icon={<Glyph providerID={providerID} name={name()} />} />}</For>}
+                fallback={<For each={meters()}>{(w, i) => <Gauge look={look()} base={env.gaugeBase(id)} share={shareOf(w)} centre={centreOf(i())} icon={<Glyph providerID={providerID} name={name()} />} />}</For>}
               >
-                <GroupGauge look={look()} base={env.gaugeBase()} shares={drawn().map(shareOf)} />
+                <GroupGauge look={look()} base={env.gaugeBase(id)} shares={drawn().map(shareOf)} />
                 <Show when={more() > 0}>
                   <span class="osb-more">+{more()}</span>
                 </Show>

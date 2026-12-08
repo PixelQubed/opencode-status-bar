@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_LOOK, GAUGE_STYLES, SINGLE_STYLES, arcGeometry, barGeometry, capacity, concentricGeometry, dotGeometry, lit, ringGeometry, segmentGeometry, singleOf, stackGeometry, verticalGeometry, type GaugeLook } from "../src/core/gauge"
-import { DEFAULT_PREFS, barMetrics, normalise, stored } from "../src/core/prefs"
-import { definitionsFor, optionOf, setOption } from "../src/core/widget-options"
+import { DEFAULT_LOOK, GAUGE_STYLES, SINGLE_STYLES, arcGeometry, barGeometry, capacity, concentricGeometry, dotGeometry, lit, needleGeometry, needleTurn, ringGeometry, segmentGeometry, singleOf, stackGeometry, verticalGeometry, type GaugeLook } from "../src/core/gauge"
+import { DEFAULT_PREFS, anyCentred, barMetrics, cleanFont, fontStack, normalise, stored, type Prefs } from "../src/core/prefs"
+import { applies, definitionsFor, optionOf, setOption } from "../src/core/widget-options"
 
 const base = { ring: 14, line: 1.5 }
 const look = (patch: Partial<GaugeLook> = {}): GaugeLook => ({ ...DEFAULT_LOOK, ...patch })
@@ -13,16 +13,13 @@ describe("the defaults draw what the bar drew before", () => {
     const m = barMetrics(DEFAULT_PREFS)
     expect([Number(m["--osb-ring-n"]), Number(m["--osb-ring-px"])]).toEqual([14, 1.5])
   })
-  test("an existing store's gauge and options are kept, and its widgets gain no options", () => {
-    for (const gauge of ["bar", "ring"]) {
-      const p = normalise({ ...stored(DEFAULT_PREFS), gauge } as never)
-      expect(p.gauge).toBe(gauge as never)
-      expect(optionOf(p, "allowance", "gauge")).toBe(gauge)
-      expect(p.widgetOptions).toEqual({})
-    }
+  test("an earlier store's bar-wide gauge becomes the widgets' own, only where it is not their default", () => {
+    // Revision 3 wrote the bar-wide gauge; revision 4 moves it.
+    const r3 = (patch: object) => normalise({ ...stored(DEFAULT_PREFS), revision: 3, ...patch } as never)
+    expect(r3({ gauge: "ring" }).widgetOptions).toEqual({})
+    expect(r3({ gauge: "bar" }).widgetOptions).toEqual({ allowance: { gauge: "bar" }, context: { gauge: "bar" } })
     // A provider's own "none" (figures only) from before is still valid.
-    const p = normalise({ ...stored(DEFAULT_PREFS), widgetOptions: { "allowance:openai": { gauge: "none" } } } as never)
-    expect(optionOf(p, "allowance:openai", "gauge")).toBe("none")
+    expect(optionOf(r3({ widgetOptions: { "allowance:openai": { gauge: "none" } } }), "allowance:openai", "gauge")).toBe("none")
   })
 })
 
@@ -90,7 +87,8 @@ describe("options", () => {
       .map(d => d.key)
   }
   test("only the options a style uses are listed", () => {
-    expect(listed("allowance", { gauge: "ring" })).toEqual(["gaugeSize", "thickness", "rounding", "colour", "motion"])
+    expect(listed("allowance", { gauge: "ring" })).toEqual(["centre", "needle", "gaugeSize", "thickness", "rounding", "colour", "motion"])
+    expect(listed("context", { gauge: "arc" })).toEqual(["needle", "gaugeSize", "thickness", "rounding", "colour", "motion"])
     expect(listed("allowance", { gauge: "segments" })).toEqual(["gaugeLength", "thickness", "segments", "segmentGap", "rounding", "colour", "motion"])
     expect(listed("allowance", { gauge: "dots" })).toEqual(["thickness", "segments", "segmentGap", "rows", "rowGap", "rounding", "colour", "motion"])
     expect(listed("allowance", { gauge: "stack" })).toEqual(["gaugeLength", "gaugeSize", "thickness", "rowGap", "rounding", "colour", "motion"])
@@ -103,13 +101,107 @@ describe("options", () => {
     expect(optionOf(p, "allowance:anthropic", "gauge")).toBe("concentric")
     expect(optionOf(p, "allowance:openai", "gauge")).toBe("dots")
   })
-  test("the context window, one figure, draws a bar-wide group style as its single counterpart", () => {
-    expect(optionOf({ ...DEFAULT_PREFS, gauge: "stack" }, "context", "gauge")).toBe("bar")
-    expect(optionOf({ ...DEFAULT_PREFS, gauge: "concentric" }, "context", "gauge")).toBe("ring")
-    expect(optionOf({ ...DEFAULT_PREFS, gauge: "dots" }, "context", "gauge")).toBe("dots")
+  test("the context window, one figure, takes an earlier bar-wide group style as its single counterpart", () => {
+    const r3 = (gauge: string) => normalise({ ...stored(DEFAULT_PREFS), revision: 3, gauge } as never)
+    expect(optionOf(r3("stack"), "context", "gauge")).toBe("bar")
+    expect(optionOf(r3("concentric"), "context", "gauge")).toBe("ring")
+    expect(optionOf(r3("dots"), "context", "gauge")).toBe("dots")
   })
-  test("every style is a valid bar-wide choice, and an unknown one falls back", () => {
-    for (const gauge of GAUGE_STYLES) expect(normalise({ ...stored(DEFAULT_PREFS), gauge } as never).gauge).toBe(gauge)
-    expect(normalise({ ...stored(DEFAULT_PREFS), gauge: "sparkle" } as never).gauge).toBe(DEFAULT_PREFS.gauge)
+  test("every earlier bar-wide style migrates, and an unknown one is the ring", () => {
+    for (const gauge of GAUGE_STYLES) expect(optionOf(normalise({ ...stored(DEFAULT_PREFS), revision: 3, gauge } as never), "allowance", "gauge")).toBe(gauge)
+    expect(normalise({ ...stored(DEFAULT_PREFS), revision: 3, gauge: "sparkle" } as never).widgetOptions).toEqual({})
+  })
+})
+
+describe("revision 4: the bar-wide look becomes each widget's", () => {
+  const r3 = (patch: object) => normalise({ ...stored(DEFAULT_PREFS), revision: 3, ...patch } as never)
+  test("the density becomes every widget's presentation, and a widget that followed it shows what it showed", () => {
+    const p = r3({ density: "detailed", widgetOptions: { branch: { presentation: "compact" }, "allowance:openai": { presentation: "inherit" } } })
+    expect(optionOf(p, "server", "presentation")).toBe("detailed")
+    expect(optionOf(p, "clock", "presentation")).toBe("detailed")
+    expect(optionOf(p, "branch", "presentation")).toBe("compact")
+    expect(optionOf(p, "allowance:openai", "presentation")).toBe("detailed")
+    // Compact density: a stored "inherit" is the standard presentation, and nothing else gains an option.
+    expect(r3({ density: "compact", widgetOptions: { server: { presentation: "inherit" } } }).widgetOptions).toEqual({ server: { presentation: "standard" } })
+  })
+  test("the ring's centre and weight go to each widget drawing a ring, a provider's own style included", () => {
+    const p = r3({ ringCenter: "percent", ringWeightPct: 65, widgetOptions: { "allowance:openai": { gauge: "arc" }, "allowance:x": { gauge: "bar" } } })
+    expect([optionOf(p, "allowance", "centre"), optionOf(p, "context", "centre")]).toEqual(["percent", "percent"])
+    expect([optionOf(p, "allowance", "thickness"), optionOf(p, "allowance:openai", "thickness"), optionOf(p, "allowance:x", "thickness")]).toEqual([65, 65, 100])
+    expect(p.widgetOptions["allowance:openai"]).toEqual({ gauge: "arc" })
+    // The context window's ring takes the icon only where its icon was in the cell; a candidate's mark "inside" is the icon centre.
+    expect(optionOf(r3({ ringCenter: "icon" }), "context", "centre")).toBe("none")
+    expect(optionOf(r3({ ringCenter: "icon", contextIcon: true, widgetOptions: { context: { icon: true } } }), "context", "centre")).toBe("icon")
+    const inside = r3({ widgetOptions: { allowance: { iconAt: "inside" } } })
+    expect(inside.widgetOptions.allowance).toEqual({ centre: "icon" })
+  })
+  test("a revision 4 store round-trips, and still writes the nearest bar-wide fields for earlier versions", () => {
+    let o = setOption({}, "allowance", "gauge", "dots")
+    o = setOption(o, "server", "presentation", "detailed")
+    const p: Prefs = { ...DEFAULT_PREFS, typeface: "custom", font: "Inter, sans-serif", widgetOptions: o }
+    const s = stored(p)
+    expect(normalise(s as never)).toEqual(p)
+    expect([s.gauge, s.ringCenter, s.density, s.typeface, s.face]).toEqual(["bar", "none", "compact", "host", "custom"])
+    const ring = stored({ ...DEFAULT_PREFS, widgetOptions: setOption(setOption({}, "allowance", "centre", "icon"), "allowance", "thickness", 150) })
+    expect([ring.gauge, ring.ringCenter, ring.ringWeightPct, ring.ringWeight]).toEqual(["ring", "icon", 150, "bold"])
+  })
+  test("a ring that holds something is drawn larger, and so is the bar's cell height", () => {
+    const p = { ...DEFAULT_PREFS, widgetOptions: setOption({}, "allowance:openai", "centre", "percent") }
+    expect(anyCentred(DEFAULT_PREFS)).toBe(false)
+    expect(anyCentred(p)).toBe(true)
+    expect(Number(barMetrics(p, true)["--osb-ring-n"])).toBeGreaterThan(Number(barMetrics(p)["--osb-ring-n"]))
+  })
+})
+
+describe("needles", () => {
+  test("a ring's needle turns from the top, a semicircle's from the left", () => {
+    expect([needleTurn(0, false), needleTurn(25, false), needleTurn(100, false), needleTurn(140, false)]).toEqual([0, 90, 360, 360])
+    expect([needleTurn(0, true), needleTurn(50, true), needleTurn(100, true)]).toEqual([-90, 0, 90])
+  })
+  test("it reaches the line, and stops short of what a ring holds", () => {
+    expect(needleGeometry(5.5, 1.5, false)).toEqual({ tail: 0, tip: 5.5, width: 1.13, hub: 1.13 })
+    expect(needleGeometry(5.5, 1.5, true).tail).toBeGreaterThan(3)
+    expect(needleGeometry(5.5, 1.5, true).hub).toBe(0)
+  })
+})
+
+describe("custom fonts", () => {
+  test("names are kept, anything else is dropped", () => {
+    expect(cleanFont(` "Fira Sans", Inter ;} body{color:red , monospace`)).toBe("Fira Sans, Inter body color red, monospace")
+    expect(cleanFont(42)).toBe("")
+    expect(cleanFont("a".repeat(400)).length).toBe(120)
+  })
+  test("each name is quoted, generic families are not, and the app's type follows", () => {
+    expect(fontStack("Fira Sans, Monospace")).toBe(`"Fira Sans", monospace, var(--v2-font-family-sans, system-ui, sans-serif)`)
+    expect(fontStack(" , ")).toBeUndefined()
+  })
+})
+
+describe("options follow what governs them", () => {
+  const listed = (id: string, options: Record<string, unknown>) => {
+    let all = {}
+    for (const [k, v] of Object.entries(options)) all = setOption(all, id, k, v as never)
+    const p = { ...DEFAULT_PREFS, widgetOptions: all }
+    return definitionsFor(id).filter(d => applies(p, id, d)).map(d => d.key)
+  }
+  test("a ring holding the icon hides where the icon would sit", () => {
+    expect(listed("allowance", { centre: "icon" })).not.toContain("iconAt")
+    expect(listed("allowance", { centre: "icon", gauge: "bar" })).toContain("iconAt")
+    expect(listed("context", { centre: "icon" })).not.toContain("icon")
+    expect(listed("allowance", { mark: "name" })).not.toContain("iconAt")
+  })
+  test("details are listed only where the presentation shows them", () => {
+    expect(listed("allowance", {})).not.toContain("labels")
+    expect(listed("allowance", { presentation: "detailed" })).toContain("labels")
+    expect(listed("allowance", { presentation: "compact" })).not.toContain("reset")
+    expect(listed("branch", { presentation: "detailed", status: false })).not.toContain("files")
+    expect(listed("branch", { presentation: "detailed" })).toContain("lines")
+    expect(listed("context", { gauge: "none" })).not.toContain("percent")
+    expect(listed("tokens", {})).not.toContain("input")
+    expect(listed("tokens", { total: false })).toContain("input")
+  })
+  test("the presentation comes first: it decides what the rest are", () => {
+    expect(definitionsFor("clock")[0]!.key).toBe("presentation")
+    expect(definitionsFor("acme.thing").map(d => d.key)).toEqual(["presentation", "yield", "keep"])
   })
 })
