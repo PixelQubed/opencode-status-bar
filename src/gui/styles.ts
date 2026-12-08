@@ -74,19 +74,22 @@ export const styles = `
 /* The gap between widgets is a leading margin on every non-empty item after another, not a flex gap: a widget with
    nothing to show, or moved to the overflow menu, leaves an empty slot that then takes no room at all. */
 .osb-group > :not(:empty) ~ :not(:empty) { margin-inline-start: var(--osb-gap); }
-.osb-bar[data-sep] .osb-group > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before,
-.osb-bar[data-sep] .osb-group[data-side="end"] > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before {
-  content: "";
-  width: 1px;
-  height: 12px;
-  background: var(--v2-border-border-muted);
-  flex-shrink: 0;
-}
+/* A placed divider: the gap on each side of a 1 px line, so it is centred between its widgets. It is empty, so the
+   gap rule above passes over it; the bar hides it (data-off) without a shown widget on one of its sides. */
+.osb-divider { width: 1px; height: 12px; margin-inline-start: var(--osb-gap); background: var(--v2-border-border-muted); flex-shrink: 0; }
+.osb-divider[data-off] { display: none; }
+/* A spacer: room the user placed, added to the gap. A fixed one keeps its width; a flexible one takes what its side
+   has left over, and gives it back first when the window narrows. */
+.osb-spacer { flex: 0 0 var(--osb-spacer, 12px); align-self: stretch; }
+.osb-spacer[data-flex] { flex: 1 1 0; min-width: 0; }
+/* A side with a flexible spacer reaches to the other side (or to the centre group), so the spacer has room to take. */
+.osb-group:has(> .osb-spacer[data-flex]) { flex: 1 1 auto; }
+.osb-group[data-side="end"]:has(> .osb-spacer[data-flex]) { margin-inline-start: 0; }
 /* The end group is pushed to the end by its margin, not by justify-content: overflow then runs to the inline end, where
    the bar's measurement (scrollWidth) sees it; with flex-end it ran to the start and went unseen. */
 .osb-group[data-side="end"] { margin-inline-start: auto; }
 /* While Status bar settings is open the bar previews itself with sample figures; the tag says so. */
-.osb-bar:not([data-sep]) .osb-slot[data-slot="tokens"]:not(:empty) + .osb-slot[data-slot="context"]::before { content: none; }
+
 .osb-preview-tag {
   flex-shrink: 0;
   padding: 0 6px;
@@ -100,18 +103,6 @@ export const styles = `
 }
 .osb-preview-tag:focus-visible { outline: ${focus}; }
 .osb-bar[data-preview] .osb-cell { cursor: default; }
-/* The session's own figures (tokens and the context window) stand apart from the allowances: a divider before the
-   first of them (when dividers are off; on, there is one already), none between them. */
-.osb-bar:not([data-sep]) .osb-group > .osb-slot:not(:empty) ~ .osb-slot[data-slot="context"]:not(:empty)::before,
-.osb-bar:not([data-sep]) .osb-group > .osb-slot:not(:empty) ~ .osb-slot[data-slot="tokens"]:not(:empty)::before {
-  content: "";
-  width: 1px;
-  height: 12px;
-  background: var(--v2-border-border-muted);
-  flex-shrink: 0;
-}
-/* A divider sits in its slot, so the group's gap is on its one side and the slot's gap (the same) on the other: every
-   divider is centred between its cells, and every gap between cells is the same. */
 .osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
 
 
@@ -366,9 +357,8 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-item[data-tone="danger"] .osb-item-value { color: ${dangerText}; }
 .osb-item[data-tone="muted"] .osb-item-value { color: var(--v2-text-text-faint); }
 
-/* Settings */
+/* Settings: segmented tabs and the layout editor. */
 .osb-order { display: inline-flex; align-items: center; gap: 4px; }
-/* Settings: a sample bar, segmented tabs, and drag-to-reorder marks. */
 .osb-tabs { display: inline-flex; align-self: flex-start; width: max-content; max-width: 100%; overflow-x: auto; gap: 2px; padding: 2px; margin: 0 0 4px; border-radius: 8px; background: var(--v2-background-bg-layer-02, rgba(128,128,128,.12)); }
 .osb-tab { all: unset; box-sizing: border-box; padding: 4px 12px; border-radius: 6px; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--v2-text-text-muted); cursor: pointer; }
 .osb-tab:hover { color: var(--v2-text-text-base); }
@@ -379,9 +369,7 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-panel[data-active] { display: flex; flex-direction: column; gap: var(--osb-host-gap, 24px); }
 /* An inactive tab stays laid out but clipped and inert, so settings search can still find its rows. */
 .osb-panel:not([data-active]) { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
-.osb-grip { width: 10px; height: 18px; margin-inline-end: 2px; cursor: grab; border-radius: 3px; opacity: .55; background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 1px / 5px 5px; color: var(--v2-text-text-muted); }
-.osb-grip:hover { opacity: 1; }
-.osb-order[data-dragging] { opacity: .5; }
+
 /* A percentage slider: a native range in the host's colours, its value beside it at a fixed width so it never moves. */
 .osb-slider { display: inline-flex; align-items: center; gap: 8px; }
 .osb-slider input { width: 148px; margin: 0; accent-color: var(--v2-text-text-base); cursor: pointer; }
@@ -389,34 +377,53 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-slider output { min-width: 4.2em; text-align: end; font-variant-numeric: tabular-nums; color: var(--v2-text-text-muted); font-size: 12px; }
 .osb-slider[data-disabled] { opacity: .5; }
 .osb-slider[data-disabled] input { cursor: default; }
-.osb-opt .osb-slider input { width: 112px; }
-/* A widget's options button: a dot at its corner while the widget has options of its own. */
-.osb-configure { position: relative; display: inline-flex; }
-.osb-configure[data-own]::after {
-  content: ""; position: absolute; top: 3px; inset-inline-end: 3px; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); pointer-events: none;
-}
-@media (forced-colors: active) { .osb-configure[data-own]::after { background: Highlight; } }
-
-/* One widget's options (widget-settings.tsx), in a popover beside its row. */
-.osb-pop-opts { width: 340px; min-width: 0; padding: 12px 12px 10px; user-select: none; }
-.osb-opts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-.osb-opts-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.osb-opts-scope { flex: none; }
-.osb-pop .osb-opts-group h3 { margin: 12px 0 2px; }
-.osb-pop .osb-opts-group:first-of-type h3 { margin-top: 4px; }
-.osb-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 3px 0; }
-.osb-opt + .osb-opt { border-top: 1px solid ${hairline(5)}; }
-.osb-opt-text { display: grid; min-width: 0; }
-.osb-opt-name { font-weight: 500; }
-.osb-opt-source, .osb-opt-help { font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
-.osb-opt[data-own] .osb-opt-source { color: var(--v2-text-text-interactive, var(--v2-text-text-base)); }
+/* The layout editor (layout-editor.tsx): the bar's three sides as rounded containers, each item a box with its grip
+   at the start, its remove button at the end and, for a widget, its options under its name. */
+.osb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.osb-layout { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+.osb-zone { border: 1px solid ${hairline(10)}; border-radius: 10px; padding: 4px 6px 6px; background: ${hairline(2)}; transition: border-color 120ms ease, background-color 120ms ease; }
+.osb-zone[data-drop-into] { border-color: ${hairline(28)}; }
+.osb-zone-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-inline: 6px 0; }
+.osb-zone-head h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--v2-text-text-base); }
+.osb-zone-count { flex: 1; min-width: 0; font-size: 11px; color: var(--v2-text-text-muted); }
+.osb-zone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.osb-zone-empty { padding: 10px; border: 1px dashed ${hairline(18)}; border-radius: 8px; text-align: center; font-size: 12px; line-height: 16px; color: var(--v2-text-text-muted); transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
+.osb-zone-empty[data-drop-here] { border-style: solid; border-color: var(--v2-border-border-focus, Highlight); color: var(--v2-text-text-base); background: color-mix(in srgb, var(--v2-border-border-focus, Highlight) 8%, transparent); }
+.osb-zone-end { height: 2px; margin: 3px 6px 0; border-radius: 1px; background: var(--v2-border-border-focus, Highlight); }
+.osb-li { position: relative; border-radius: 8px; border: 1px solid ${hairline(7)}; background: var(--v2-background-bg-layer-01, ${hairline(3)}); transition: opacity 120ms ease, box-shadow 120ms ease; }
+.osb-li[data-dragging] { opacity: .4; }
+.osb-li[data-drop-before]::before { content: ""; position: absolute; inset-inline: 6px; top: -4px; height: 2px; border-radius: 1px; background: var(--v2-border-border-focus, Highlight); }
+.osb-li-head { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 4px 2px 2px; }
+/* The grip: 28 px square, the eight dots centred in it on whole pixels. */
+.osb-grip { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--v2-text-text-muted); cursor: grab; transition: background-color 120ms ease, color 120ms ease; }
+.osb-grip:hover { color: var(--v2-text-text-base); background: ${hairline(8)}; }
+.osb-grip:active { cursor: grabbing; }
+.osb-grip:focus-visible { outline: ${focus}; outline-offset: -2px; }
+.osb-grip-dots { display: block; fill: currentColor; flex: none; }
+.osb-li-text { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.osb-li-name { flex: none; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--v2-text-text-base); white-space: nowrap; }
+.osb-li-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
+.osb-li-controls { display: flex; align-items: center; gap: 10px; flex: none; }
+.osb-li-controls .osb-slider input { width: 112px; }
+.osb-li-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-inline-start: 4px; }
+/* Remove stands apart: a hairline and room between it and everything else in the box. */
+.osb-li-remove { display: inline-flex; margin-inline-start: 4px; padding-inline-start: 6px; border-inline-start: 1px solid ${hairline(9)}; }
+.osb-li-body { padding: 0 10px 6px 36px; }
+/* A widget's options in its box: a compact grid, each option its name and control on one line. */
+.osb-opts[data-inline] .osb-opts-scope { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin-bottom: 2px; }
+.osb-opts[data-inline] .osb-opts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); column-gap: 18px; }
+.osb-opts[data-inline] .osb-opt { min-height: 30px; padding: 1px 0; border-top: 0; gap: 8px; }
+.osb-opts[data-inline] .osb-opt-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; font-size: 12px; font-weight: 400; color: var(--v2-text-text-muted); }
+.osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name { color: var(--v2-text-text-base); }
+/* An option set for this widget: a dot before its name (its reset button sits beside the control). */
+.osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-inline-end: 6px; border-radius: 50%; vertical-align: 1px; background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); }
+.osb-opt .osb-slider input { width: 96px; }
+.osb-opt { display: flex; align-items: center; justify-content: space-between; }
 .osb-opt-control { display: flex; align-items: center; gap: 2px; flex: none; }
 .osb-opt-reset[data-hidden] { visibility: hidden; }
-.osb-opts-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid ${hairline(7)}; }
-[data-component="settings-row"][data-osb-drop="before"] { box-shadow: inset 0 2px 0 var(--v2-border-border-focus, Highlight); }
-[data-component="settings-row"][data-osb-drop="after"] { box-shadow: inset 0 -2px 0 var(--v2-border-border-focus, Highlight); }
-.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
+@media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before { background: Highlight; } }
+@media (prefers-reduced-motion: reduce) { .osb-layout, .osb-layout * { transition: none !important; } }
+:root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout * { transition: none !important; }.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
 .osb-provider-controls > .osb-source-state { flex: 0 0 auto; }
 .osb-provider-controls > :nth-child(2) { flex: 0 1 150px; width: 150px; min-width: 0; }
 .osb-provider-controls > :nth-child(2) input { width: 100%; min-width: 0; box-sizing: border-box; }

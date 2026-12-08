@@ -20,12 +20,28 @@ export type Side = "start" | "centre" | "end"
 export const SIDES = ["start", "centre", "end"] as const satisfies readonly Side[]
 export type Density = "compact" | "detailed"
 
-/** A widget's place. `on: false` is a widget not in the bar (offered in the Add widget menu); it keeps its place. */
+/**
+ * An item's place in the bar: a widget, or (revision 3) a divider or spacer the user placed among them. `on: false` is
+ * a widget not in the bar (offered in the Add menus); it keeps its place. Dividers and spacers are always on: removing
+ * one deletes it.
+ */
 export interface WidgetPref {
   readonly id: string
   readonly on: boolean
   readonly side: Side
+  /** A fixed spacer's width, in pixels at 100 % size. */
+  readonly width?: number
+  /** A flexible spacer: it takes the room its side has left over. */
+  readonly flex?: boolean
 }
+
+export type ItemKind = "widget" | "divider" | "spacer"
+/** Ids of placed dividers and spacers: the prefix and a short number, unique in the layout. */
+const ITEM_ID = /^(divider|spacer):[0-9]{1,6}$/
+export const kindOf = (id: string): ItemKind => (id.startsWith("divider:") ? "divider" : id.startsWith("spacer:") ? "spacer" : "widget")
+export const isLayoutItem = (id: string) => kindOf(id) !== "widget"
+export const SPACER_RANGE = { min: 2, max: 64, step: 1 } as const
+export const SPACER_WIDTH = 12
 
 export const GIT_REFRESH = ["activity", "1m", "5m"] as const
 export const ACP_REFRESH = ["off", "30s", "1m", "5m"] as const
@@ -72,7 +88,11 @@ export type AcpRefresh = (typeof ACP_REFRESH)[number]
 export type UsageRefresh = (typeof USAGE_REFRESH)[number]
 
 /** The store's revision this version writes; see the module comment. */
-export const REVISION = 2
+/**
+ * 2 (1.1.0): widget options and percentage scales. 3 (1.1.0): dividers and spacers are placed items, stored under
+ * `layout`; `widgets` still holds the widgets alone for earlier versions.
+ */
+export const REVISION = 3
 
 export interface Prefs {
   readonly visible: boolean
@@ -100,8 +120,6 @@ export interface Prefs {
   readonly size: number
   /** Space between and inside the cells, in percent of the normal spacing (0 is the tightest). */
   readonly spacing: number
-  /** A thin divider between widgets. */
-  readonly separators: boolean
   readonly labelCase: LabelCase
   /** What a ring holds: nothing, its percentage, or a small icon for what it measures. */
   readonly ringCenter: RingCenter
@@ -115,7 +133,8 @@ export interface Prefs {
   readonly widgetOptions: Readonly<Record<string, WidgetOptions>>
 }
 
-export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
+/** The widgets' default places, without dividers: what versions before revision 3 stored. */
+const BASE_WIDGETS: readonly WidgetPref[] = [
   { id: "server", on: true, side: "start" },
   { id: "branch", on: true, side: "start" },
   // Model and tokens are not in the bar by default, but have their place: added, the model follows the branch and
@@ -135,6 +154,33 @@ export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
   { id: "clock", on: false, side: "end" },
 ]
 
+/**
+ * The divider earlier versions drew on their own, before the session's figures (tokens and the context window) when
+ * something precedes them on their side (none between tokens and the context window), as placed dividers; or, with
+ * the Dividers setting on, one before every widget after the first on each side. A layout that already has dividers
+ * (a 1.1.0 candidate placed them) gains none. Each divider hides itself in the bar when it has no shown widget on one
+ * of its sides, as the drawn ones did.
+ */
+export function withDividers(widgets: readonly WidgetPref[], everywhere: boolean): WidgetPref[] {
+  if (widgets.some(w => kindOf(w.id) === "divider")) return [...widgets]
+  const out: WidgetPref[] = []
+  const previous: Partial<Record<Side, string>> = {}
+  let n = 0
+  for (const w of widgets) {
+    if (w.on && kindOf(w.id) === "widget") {
+      const before = previous[w.side]
+      const session = w.id === "tokens" || (w.id === "context" && before !== "tokens")
+      if (before !== undefined && (everywhere || session)) out.push({ id: `divider:${++n}`, on: true, side: w.side })
+      previous[w.side] = w.id
+    }
+    out.push(w)
+  }
+  return out
+}
+
+/** The default layout: the widgets' places and the divider before the context window. */
+export const DEFAULT_WIDGETS: readonly WidgetPref[] = withDividers(BASE_WIDGETS, false)
+
 export const DEFAULT_PREFS: Prefs = {
   visible: true,
   widgets: DEFAULT_WIDGETS,
@@ -150,7 +196,6 @@ export const DEFAULT_PREFS: Prefs = {
   typeface: "host",
   size: 100,
   spacing: 100,
-  separators: false,
   labelCase: "sentence",
   ringCenter: "none",
   ringWeight: 100,
@@ -174,8 +219,8 @@ export const removeWidget = (widgets: readonly WidgetPref[], id: string): Widget
 
 /** Ids other plugins may contribute: lower case, namespaced with a dot, colon, dash or underscore. */
 export const CONTRIBUTED_ID = /^[a-z0-9][a-z0-9._:-]{0,47}$/
-/** Placed dividers existed only in 1.1.0 candidates; widgets now own their places, and any saved one is dropped. */
-const isKnownId = (id: string) => isBuiltin(id) || (CONTRIBUTED_ID.test(id) && !id.startsWith("divider:"))
+/** A built-in widget, a placed divider or spacer, or a contributed widget (which may not use the items' prefixes). */
+const isKnownId = (id: string) => isBuiltin(id) || ITEM_ID.test(id) || (CONTRIBUTED_ID.test(id) && !isLayoutItem(id))
 
 /**
  * The built-in layout 0.1.x shipped as its default, as `id:side:on` in order. A saved layout that is still exactly this
@@ -189,26 +234,35 @@ const PREVIOUS_DEFAULT_LAYOUT = [
 const layoutOf = (widgets: readonly WidgetPref[]) => widgets.filter(w => isBuiltin(w.id)).map(w => `${w.id}:${w.side}:${w.on ? 1 : 0}`).join(",")
 
 /** A saved place: `side` as written, or (revision 2) the end side with `centre: true`, which earlier versions read as the end. */
-type SavedWidget = { id?: unknown; on?: unknown; side?: unknown; centre?: unknown }
+type SavedWidget = { id?: unknown; on?: unknown; side?: unknown; centre?: unknown; width?: unknown; flex?: unknown }
 
-/** Widgets in the saved order, each once, with any built-in widget added since appended with its default. */
+/**
+ * A layout as a store from before revision 3 holds it (widgets only, unless a 1.1.0 candidate placed dividers), in the
+ * saved order, each once, with any built-in widget added since appended with its default place. One still exactly
+ * 0.1.x's default moves to the current default.
+ */
 export function normaliseWidgets(saved: readonly SavedWidget[] | readonly WidgetPref[] | undefined): WidgetPref[] {
-  const out = normaliseSaved(saved as readonly SavedWidget[] | undefined)
+  const out = normaliseItems(saved as readonly SavedWidget[] | undefined)
   if (layoutOf(out) !== PREVIOUS_DEFAULT_LAYOUT) return out
-  return [...DEFAULT_WIDGETS.map(w => ({ ...w })), ...out.filter(w => !isBuiltin(w.id))]
+  return [...BASE_WIDGETS.map(w => ({ ...w })), ...out.filter(w => !isBuiltin(w.id))]
 }
 
 const sideOf = (item: SavedWidget): Side => (item.centre === true || item.side === "centre" ? "centre" : item.side === "start" ? "start" : "end")
 
-function normaliseSaved(saved: readonly SavedWidget[] | undefined): WidgetPref[] {
+/** Items in the saved order, each once; dividers and spacers always on; any built-in widget missing appended. */
+export function normaliseItems(saved: readonly SavedWidget[] | undefined): WidgetPref[] {
   const seen = new Set<string>()
   const out: WidgetPref[] = []
-  for (const item of saved ?? []) {
+  for (const item of (saved ?? []).slice(0, 200)) {
     if (!item || typeof item.id !== "string" || !isKnownId(item.id) || seen.has(item.id)) continue
     seen.add(item.id)
-    out.push({ id: item.id, on: item.on !== false, side: sideOf(item) })
+    const kind = kindOf(item.id)
+    if (kind === "widget") out.push({ id: item.id, on: item.on !== false, side: sideOf(item) })
+    else if (kind === "divider") out.push({ id: item.id, on: true, side: sideOf(item) })
+    else if (item.flex === true) out.push({ id: item.id, on: true, side: sideOf(item), flex: true })
+    else out.push({ id: item.id, on: true, side: sideOf(item), width: inRange(item.width, SPACER_RANGE, SPACER_WIDTH) })
   }
-  for (const item of DEFAULT_WIDGETS) if (!seen.has(item.id)) out.push({ ...item })
+  for (const item of BASE_WIDGETS) if (!seen.has(item.id)) out.push({ ...item })
   return out
 }
 
@@ -230,6 +284,10 @@ type Legacy = {
   spacing?: unknown
   ringWeight?: unknown
   widgets?: readonly SavedWidget[]
+  /** Before revision 3: a divider between every two widgets, instead of placed ones. */
+  separators?: unknown
+  /** Revision 3: every item in order, dividers and spacers included. */
+  layout?: readonly SavedWidget[]
 }
 type Saved = Omit<Partial<Prefs>, "size" | "spacing" | "ringWeight" | "widgets"> & Legacy
 
@@ -299,7 +357,8 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
   const s = (saved ?? {}) as Saved & StoredScales
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
   // Revision 2 in memory (a Prefs) has numbers in size/spacing/ringWeight; in the store, under the *Pct keys.
-  const current = s.revision === REVISION || typeof s.size === "number"
+  // Widget options are revision 2's: a store from revision 2 on has them already.
+  const current = (typeof s.revision === "number" && s.revision >= 2) || typeof s.size === "number"
   const step = <K extends string>(value: unknown, steps: Record<K, number>, fallback: number) => (typeof value === "string" && value in steps ? steps[value as K] : fallback)
   const size = typeof s.size === "number" ? s.size : s.sizePct !== undefined ? s.sizePct : step(s.size, SIZE_STEP, 100)
   const spacing =
@@ -312,9 +371,16 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
           : step(s.spacing, SPACING_STEP, 100)
   const ringWeight = typeof s.ringWeight === "number" ? s.ringWeight : s.ringWeightPct !== undefined ? s.ringWeightPct : step(s.ringWeight, RING_WEIGHT_STEP, 100)
   const options = normaliseOptions(s.widgetOptions)
+  // The layout: revision 3's own list; preferences in memory as they are; an earlier store's widgets once, with the
+  // dividers it drew placed where they were.
+  const widgets = Array.isArray(s.layout)
+    ? normaliseItems(s.layout)
+    : typeof s.size === "number"
+      ? normaliseItems(s.widgets)
+      : withDividers(normaliseWidgets(s.widgets), s.separators === true)
   return {
     visible: s.visible !== false,
-    widgets: normaliseWidgets(s.widgets),
+    widgets,
     staleMinutes: pick(s.staleMinutes, STALE_CHOICES, DEFAULT_PREFS.staleMinutes),
     // 0.1.x "global usage monitoring" listed every provider; the server part now keeps every figure, so it is the "all" scope.
     allowanceScope: s.globalUsage === true ? "all" : pick(s.allowanceScope, ["active", "all"] as const, DEFAULT_PREFS.allowanceScope),
@@ -330,7 +396,6 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
     typeface: pick(s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
     size: inRange(size, SIZE_RANGE, 100),
     spacing: inRange(spacing, SPACING_RANGE, 100),
-    separators: s.separators === true,
     labelCase: pick(s.labelCase, LABEL_CASES, DEFAULT_PREFS.labelCase),
     ringCenter: pick(s.ringCenter, RING_CENTERS, DEFAULT_PREFS.ringCenter),
     ringWeight: inRange(ringWeight, RING_WEIGHT_RANGE, 100),
@@ -338,6 +403,22 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
     providerIcons: cleanIcons(s.providerIcons),
     widgetOptions: current ? options : migrateOptions(s, options),
   }
+}
+
+/** Every widget in the bar after the first on its side has a divider before it: what `separators` drew before revision 3. */
+function dividedEverywhere(items: readonly WidgetPref[]): boolean {
+  const last: Partial<Record<Side, ItemKind>> = {}
+  let gaps = 0
+  for (const w of items) {
+    const kind = kindOf(w.id)
+    if (kind === "spacer" || (kind === "widget" && !w.on)) continue
+    if (kind === "widget" && last[w.side] !== undefined) {
+      gaps++
+      if (last[w.side] !== "divider") return false
+    }
+    last[w.side] = kind
+  }
+  return gaps > 0
 }
 
 const nearest = <K extends string>(value: number, steps: Record<K, number>): K =>
@@ -352,10 +433,14 @@ const nearestOf = (value: number, choices: readonly number[]) => choices.reduce(
 export function stored(prefs: Prefs) {
   const opt = (id: string, key: string) => optionOf(prefs, id, key)
   const { size, spacing, ringWeight, ...rest } = prefs
+  const earlier = (w: WidgetPref) => (w.side === "centre" ? { id: w.id, on: w.on, side: "end" as const, centre: true } : { id: w.id, on: w.on, side: w.side as "start" | "end" })
   return {
     ...rest,
     revision: REVISION,
-    widgets: prefs.widgets.map(w => (w.side === "centre" ? { id: w.id, on: w.on, side: "end" as const, centre: true } : { id: w.id, on: w.on, side: w.side as "start" | "end" })),
+    layout: prefs.widgets.map(w => (kindOf(w.id) === "spacer" ? { id: w.id, on: true, side: w.side, ...(w.flex ? { flex: true } : { width: w.width ?? SPACER_WIDTH }) } : { id: w.id, on: w.on, side: w.side })),
+    // Earlier versions read only widgets, and draw a divider between every two when `separators` is on.
+    widgets: prefs.widgets.filter(w => kindOf(w.id) === "widget").map(earlier),
+    separators: dividedEverywhere(prefs.widgets),
     sizePct: size,
     spacingPct: spacing,
     ringWeightPct: ringWeight,
@@ -418,6 +503,82 @@ export function moveTo(widgets: readonly WidgetPref[], id: string, target: strin
   list.splice(at, 0, item!)
   return list
 }
+
+/** The items in the bar on one side, in order: what one container of the layout editor lists. */
+export const itemsOn = (widgets: readonly WidgetPref[], which: Side): WidgetPref[] => widgets.filter(w => w.on && w.side === which)
+
+/**
+ * Puts an item on a side at a position among the items shown there (0 is first; past the end is last). Widgets not
+ * in the bar keep their places in between. Unchanged for an unknown id.
+ */
+export function placeAt(widgets: readonly WidgetPref[], id: string, which: Side, index: number): WidgetPref[] {
+  const item = widgets.find(w => w.id === id)
+  if (!item) return [...widgets]
+  const without = widgets.filter(w => w.id !== id)
+  const shown = itemsOn(without, which)
+  const moved = { ...item, side: which }
+  const before = shown[Math.max(0, index)]
+  if (before) {
+    const at = without.indexOf(before)
+    return [...without.slice(0, at), moved, ...without.slice(at)]
+  }
+  const last = shown.at(-1)
+  const at = last ? without.indexOf(last) + 1 : without.length
+  return [...without.slice(0, at), moved, ...without.slice(at)]
+}
+
+/**
+ * Moves an item one place, as the keyboard does: within its side, and from the first or last place on to the end of
+ * the side before or the start of the side after. Unchanged at either end of the bar.
+ */
+export function step(widgets: readonly WidgetPref[], id: string, by: -1 | 1): WidgetPref[] {
+  const item = widgets.find(w => w.id === id)
+  if (!item) return [...widgets]
+  const shown = itemsOn(widgets, item.side)
+  const at = shown.findIndex(w => w.id === id)
+  const to = at + by
+  // Among the side's other items, the place it moves to is `to` either way.
+  if (to >= 0 && to < shown.length) return placeAt(widgets, id, item.side, to)
+  const next = SIDES[SIDES.indexOf(item.side) + by]
+  if (!next) return [...widgets]
+  return placeAt(widgets, id, next, by === 1 ? 0 : Number.MAX_SAFE_INTEGER)
+}
+
+/** Moves an item to another side, at its end. */
+export const moveToSide = (widgets: readonly WidgetPref[], id: string, which: Side): WidgetPref[] => placeAt(widgets, id, which, Number.MAX_SAFE_INTEGER)
+
+/** A new divider or spacer at the end of a side; returns the list and the new item's id. */
+export function addItem(widgets: readonly WidgetPref[], kind: "divider" | "spacer" | "flex", which: Side): { widgets: WidgetPref[]; id: string } {
+  const prefix = kind === "divider" ? "divider" : "spacer"
+  const used = widgets.filter(w => w.id.startsWith(`${prefix}:`)).map(w => Number(w.id.slice(prefix.length + 1)) || 0)
+  const id = `${prefix}:${Math.max(0, ...used) + 1}`
+  const item: WidgetPref = kind === "divider" ? { id, on: true, side: which } : kind === "flex" ? { id, on: true, side: which, flex: true } : { id, on: true, side: which, width: SPACER_WIDTH }
+  return { widgets: placeAt([...widgets, item], id, which, Number.MAX_SAFE_INTEGER), id }
+}
+
+/** Takes an item out of the bar: a widget stays in the Add menus with its place and options; a divider or spacer is deleted. */
+export function removeItem(widgets: readonly WidgetPref[], id: string): WidgetPref[] {
+  if (isLayoutItem(id)) return widgets.filter(w => w.id !== id)
+  return widgets.map(w => (w.id === id ? { ...w, on: false } : w))
+}
+
+/** A spacer made fixed (with its width) or flexible. */
+export function setSpacer(widgets: readonly WidgetPref[], id: string, change: { flex: boolean; width?: number }): WidgetPref[] {
+  return widgets.map(w => {
+    if (w.id !== id || kindOf(id) !== "spacer") return w
+    if (change.flex) return { id: w.id, on: true, side: w.side, flex: true }
+    return { id: w.id, on: true, side: w.side, width: inRange(change.width ?? w.width, SPACER_RANGE, SPACER_WIDTH) }
+  })
+}
+
+/** Puts a widget in the bar at the end of a side (an Add menu of the layout editor). */
+export const showWidget = (widgets: readonly WidgetPref[], id: string, which: Side): WidgetPref[] =>
+  placeAt(
+    widgets.map(w => (w.id === id ? { ...w, on: true } : w)),
+    id,
+    which,
+    Number.MAX_SAFE_INTEGER,
+  )
 
 /** Puts a widget in the bar: at the end of its side, after every widget shown there. */
 export function addWidget(widgets: readonly WidgetPref[], id: string): WidgetPref[] {

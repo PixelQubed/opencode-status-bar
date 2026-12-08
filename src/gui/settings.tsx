@@ -1,10 +1,9 @@
 /**
  * The bar's settings, on its own Settings page built from the host's settings components, so it looks and searches
  * like the app's own pages, in four tabs (Appearance, Widgets, Providers, Advanced). Every change applies at once;
- * nothing needs a restart. Appearance holds only what applies to the whole bar; what one widget shows is in that
- * widget's options, opened from its row in Widgets. Widgets are added from a menu and removed from their row, and
- * reorder by dragging their grip, or by buttons and Alt+Arrow keys, so reordering also works from the keyboard and with
- * a screen reader.
+ * nothing needs a restart. Appearance holds only what applies to the whole bar. Widgets is the bar's layout: the left,
+ * centre and right containers with their widgets, dividers and spacers, each widget's options in its box
+ * (layout-editor.tsx).
  */
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -23,7 +22,6 @@ import {
   PROVIDER_ICONS,
   RING_CENTERS,
   RING_WEIGHT_RANGE,
-  SIDES,
   SIZE_RANGE,
   SPACING_RANGE,
   TYPEFACES,
@@ -34,26 +32,19 @@ import {
   STALE_CHOICES,
   USAGE_REFRESH,
   WIDGETS,
-  addWidget,
-  moveShown,
-  moveTo,
   normalise,
-  resetWidget,
   scopeOf,
   type AcpRefresh,
   type Density,
   type Gauge,
   type GitRefresh,
   type Prefs,
-  type Side,
   type UsageRefresh,
-  type WidgetPref,
 } from "../core/prefs"
 import type { Status } from "./status"
 import type { SourceHealth } from "../core/telemetry"
-import { anyOverrides, hasOverrides, resetOptions } from "../core/widget-options"
-import { Popover } from "./popover"
-import { WidgetOptions } from "./widget-settings"
+import { anyOverrides, resetOptions } from "../core/widget-options"
+import { LayoutEditor } from "./layout-editor"
 import { Slider } from "./slider"
 
 export const PAGE = "status-bar"
@@ -79,7 +70,6 @@ export interface ExtraWidgets {
   forget(id: string): void
 }
 
-const same = (a: WidgetPref | undefined, b: WidgetPref | undefined) => a !== undefined && b !== undefined && a.on === b.on && a.side === b.side
 
 /** The settings window's shell, when the page is open in its own window: it has no bottom strip and so no bar. */
 export const SETTINGS_WINDOW_SHELL = "[data-slot=settings-window-shell]"
@@ -106,34 +96,11 @@ export function SettingsView(props: {
   const tn = (key: string, count: number) => t(`${key}.${count === 1 ? "one" : "other"}`, { count })
   const p = () => normalise(props.prefs.value)
   const save = (patch: Partial<Prefs>) => props.prefs.set(normalise({ ...p(), ...patch }))
-  const setWidget = (id: string, patch: Partial<WidgetPref>) => save({ widgets: p().widgets.map(w => (w.id === id ? { ...w, ...patch } : w)) })
+
   const builtIn = (id: string) => (WIDGETS as readonly string[]).includes(id)
   const nameOf = (id: string) => (builtIn(id) ? t(`widget.${id}`) : (props.extra?.label(id) ?? id))
   const describe = (id: string) => (builtIn(id) ? t(`widget.${id}.description`) : (props.extra?.description(id) ?? ""))
-  /** The widgets in the bar, in order, and those that can be added (each keeps its last place and side). */
-  const shownIds = createMemo(() => p().widgets.filter(w => w.on).map(w => w.id), [], { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) })
-  const addable = createMemo(() => p().widgets.filter(w => !w.on && (builtIn(w.id) || props.extra?.registered(w.id))))
 
-  // ---- One widget's options, in a popover beside its row (widget-settings.tsx). One at a time.
-  const ledger = props.diag.ledger("settings")
-  onCleanup(() => ledger.dispose())
-  const [optionsFor, setOptionsFor] = createSignal<string | undefined>()
-  let optionsAnchor: HTMLElement | undefined
-  const openOptions = (id: string, anchor: HTMLElement) => {
-    optionsAnchor = anchor
-    setOptionsFor(id)
-  }
-  const closeOptions = (refocus = false) => {
-    setOptionsFor(undefined)
-    if (refocus) optionsAnchor?.querySelector<HTMLElement>("button")?.focus()
-  }
-  /** Whether a widget has options of its own; for allowances, any provider's set counts too. */
-  const ownOptions = (id: string) => hasOverrides(p(), id) || (id === "allowance" && Object.keys(p().widgetOptions).some(k => k.startsWith("allowance:")))
-  const isDefault = (id: string) => {
-    const list = p().widgets
-    const reset = resetWidget(list, id)
-    return list.findIndex(w => w.id === id) === reset.findIndex(w => w.id === id) && same(list.find(w => w.id === id), reset.find(w => w.id === id))
-  }
 
   const captureNote = () =>
     props.status.link() === "unavailable" ? t("settings.capture.unavailable") : props.status.capture() ? t("settings.capture.on") : t("settings.capture.off")
@@ -247,42 +214,6 @@ export function SettingsView(props: {
     </div>
   )
 
-  // ---- Drag to reorder: a grip on each widget row. Buttons and Alt+Arrow keep working for keyboard and screen readers.
-  const [dragged, setDragged] = createSignal<string | undefined>()
-  const rowOfEl = (el: Element | null) => el?.closest<HTMLElement>('[data-component="settings-row"]') ?? undefined
-  const clearDrop = () => panels?.querySelectorAll("[data-osb-drop]").forEach(el => el.removeAttribute("data-osb-drop"))
-  const dropSide = (row: HTMLElement, event: DragEvent) => {
-    const box = row.getBoundingClientRect()
-    return event.clientY > box.top + box.height / 2
-  }
-  const dragTarget = (event: DragEvent) => {
-    const row = rowOfEl(event.target as Element)
-    const id = row?.querySelector<HTMLElement>("[data-osb-widget]")?.dataset.osbWidget
-    return row && id ? { row, id } : undefined
-  }
-  const onDragOver = (event: DragEvent) => {
-    const from = dragged()
-    const target = dragTarget(event)
-    if (!from || !target || target.id === from) return
-    event.preventDefault()
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
-    clearDrop()
-    target.row.setAttribute("data-osb-drop", dropSide(target.row, event) ? "after" : "before")
-  }
-  const onDrop = (event: DragEvent) => {
-    const from = dragged()
-    const target = dragTarget(event)
-    clearDrop()
-    setDragged(undefined)
-    if (!from || !target || target.id === from) return
-    event.preventDefault()
-    save({ widgets: moveTo(p().widgets, from, target.id, dropSide(target.row, event)) })
-  }
-  const endDrag = () => {
-    clearDrop()
-    setDragged(undefined)
-  }
-
   // ---- Providers: what each one reports, or why it does not.
   const explain = (id: string) => {
     const view = props.status.providers().find(v => v.providerID === id)
@@ -375,9 +306,6 @@ export function SettingsView(props: {
             <ctx.ui.SettingsRow id="spacing" title={t("settings.spacing")} description={t("settings.spacing.description")}>
               <Slider label={t("settings.spacing")} value={p().spacing} range={SPACING_RANGE} onChange={spacing => save({ spacing })} />
             </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="separators" title={t("settings.separators")} description={t("settings.separators.description")}>
-              <ctx.ui.Switch checked={p().separators} label={t("settings.separators")} hideLabel onChange={separators => save({ separators })} />
-            </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="label-case" title={t("settings.labelCase")} description={t("settings.labelCase.description")}>
               <ctx.ui.Select<LabelCase> label={t("settings.labelCase")} value={p().labelCase} options={choice(LABEL_CASES, v => `settings.labelCase.${v}`)} onChange={labelCase => save({ labelCase })} />
             </ctx.ui.SettingsRow>
@@ -386,160 +314,27 @@ export function SettingsView(props: {
 
         <Panel id="widgets">
           <ctx.ui.SettingsSection title={t("settings.section.widgets")} footer={<span>{t("settings.widgets.footer")}</span>}>
-            <For each={shownIds()}>
-              {(id, index) => {
-                const w = { id, get side() { return p().widgets.find(x => x.id === id)?.side ?? "end" } }
-                const name = () => nameOf(w.id)
-                const moveBy = (by: -1 | 1) => save({ widgets: moveShown(p().widgets, w.id, by) })
-                let grip: HTMLSpanElement | undefined
-                onMount(() => {
-                  const row = rowOfEl(grip ?? null)
-                  if (!row) return
-                  row.addEventListener("dragover", onDragOver)
-                  row.addEventListener("drop", onDrop)
-                  onCleanup(() => {
-                    row.removeEventListener("dragover", onDragOver)
-                    row.removeEventListener("drop", onDrop)
-                  })
-                })
-                let configure: HTMLSpanElement | undefined
-                return (
-                  <ctx.ui.SettingsRow id={`widget-${w.id}`} title={name()} description={props.extra?.note(w.id) ?? describe(w.id)}>
-                    <div
-                      class="osb-order"
-                      data-osb-widget={w.id}
-                      data-dragging={dragged() === w.id ? "" : undefined}
-                      onKeyDown={event => {
-                        if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return
-                        event.preventDefault()
-                        moveBy(event.key === "ArrowUp" ? -1 : 1)
-                      }}
-                    >
-                      <span
-                        ref={grip}
-                        class="osb-grip"
-                        draggable="true"
-                        title={t("settings.drag", { widget: name() })}
-                        aria-hidden="true"
-                        onDragStart={event => {
-                          setDragged(w.id)
-                          if (event.dataTransfer) {
-                            event.dataTransfer.effectAllowed = "move"
-                            event.dataTransfer.setData("text/plain", w.id)
-                            const row = rowOfEl(grip ?? null)
-                            if (row) event.dataTransfer.setDragImage(row, 16, row.offsetHeight / 2)
-                          }
-                        }}
-                        onDragEnd={endDrag}
-                      />
-                      <ctx.ui.IconButton icon="arrow-up" size="small" variant="ghost" label={t("settings.up", { widget: name() })} disabled={index() === 0} onClick={() => moveBy(-1)} />
-                      <ctx.ui.IconButton
-                        icon="chevron-down"
-                        size="small"
-                        variant="ghost"
-                        label={t("settings.down", { widget: name() })}
-                        disabled={index() === shownIds().length - 1}
-                        onClick={() => moveBy(1)}
-                      />
-                      <ctx.ui.Select<Side>
-                        label={t("settings.side", { widget: name() })}
-                        value={w.side}
-                        options={SIDES.map(value => ({ value, label: t(`settings.side.${value}`) }))}
-                        onChange={side => setWidget(w.id, { side })}
-                      />
-                      <Show when={props.extra?.faulted(w.id)}>
-                        <ctx.ui.IconButton icon="refresh" size="small" variant="ghost" label={t("contrib.retry", { widget: name() })} onClick={() => props.extra?.retry(w.id)} />
-                      </Show>
-                      {/* Its options. A dot on the button says the widget has options of its own. */}
-                        <span ref={configure} class="osb-configure" data-own={ownOptions(w.id) ? "" : undefined}>
-                          <ctx.ui.IconButton
-                            icon="sliders"
-                            size="small"
-                            variant="ghost"
-                            label={t("opt.configure", { widget: name() })}
-                            pressed={optionsFor() === w.id}
-                            onClick={() => (optionsFor() === w.id ? closeOptions() : openOptions(w.id, configure!))}
-                          />
-                        </span>
-                        <ctx.ui.IconButton
-                          icon="reset"
-                          size="small"
-                          variant="ghost"
-                          label={t("settings.resetWidget", { widget: name() })}
-                          disabled={isDefault(w.id)}
-                          onClick={() => save({ widgets: resetWidget(p().widgets, w.id) })}
-                        />
-                      {/* Out of the bar; it stays in the Add widget menu with its place. A contributed widget whose plugin is
-                          gone is forgotten instead. */}
-                      <Show
-                        when={builtIn(w.id) || !props.extra || props.extra.registered(w.id)}
-                        fallback={<ctx.ui.IconButton icon="trash" size="small" variant="ghost" label={t("contrib.forget", { widget: name() })} onClick={() => props.extra?.forget(w.id)} />}
-                      >
-                        <ctx.ui.IconButton
-                          icon="trash"
-                          size="small"
-                          variant="ghost"
-                          label={t("settings.remove", { widget: name() })}
-                          onClick={() => {
-                            if (optionsFor() === w.id) closeOptions()
-                            setWidget(w.id, { on: false })
-                          }}
-                        />
-                      </Show>
-                    </div>
-                  </ctx.ui.SettingsRow>
-                )
-              }}
-            </For>
-            <Show when={shownIds().length === 0}>
-              <ctx.ui.SettingsRow id="widgets-none" title={t("settings.widgets.empty")} description={t("settings.widgets.empty.description")}>
-                <span />
-              </ctx.ui.SettingsRow>
-            </Show>
-            <ctx.ui.SettingsRow id="widgets-add" title={t("settings.add")} description={addable().length > 0 ? t("settings.add.description") : t("settings.add.none")}>
-              <ctx.ui.Menu
-                label={t("settings.add.action")}
-                trigger="button"
-                icon="plus"
-                placement="bottom-end"
-                disabled={addable().length === 0}
-                items={addable().map(w => ({ label: nameOf(w.id), onSelect: () => save({ widgets: addWidget(p().widgets, w.id) }) }))}
-              />
-            </ctx.ui.SettingsRow>
+            <LayoutEditor
+              ctx={ctx}
+              t={t}
+              prefs={p}
+              save={save}
+              nameOf={nameOf}
+              describe={describe}
+              builtIn={builtIn}
+              extra={props.extra}
+              providers={() => providerIds().map(pid => ({ id: pid, name: rowOf(pid).name }))}
+            />
           </ctx.ui.SettingsSection>
 
           <ctx.ui.SettingsSection title={t("settings.section.widgetOptions")} footer={<span>{t("settings.widgetOptions.footer")}</span>}>
             <ctx.ui.SettingsRow id="reset-options" title={t("opt.resetAll")} description={t("opt.resetAll.description")}>
-              <ctx.ui.Button
-                size="small"
-                icon="reset"
-                disabled={!anyOverrides(p())}
-                onClick={() => {
-                  closeOptions()
-                  save({ widgetOptions: resetOptions(p().widgetOptions) })
-                }}
-              >
+              <ctx.ui.Button size="small" icon="reset" disabled={!anyOverrides(p())} onClick={() => save({ widgetOptions: resetOptions(p().widgetOptions) })}>
                 {t("opt.resetAll.action")}
               </ctx.ui.Button>
             </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
-          <Show when={tab() === "widgets" && optionsFor()}>
-            {id => (
-              <Popover anchor={optionsAnchor!} label={t("opt.title", { widget: nameOf(id()) })} closing={false} ledger={ledger} onClose={closeOptions} placement="auto" class="osb-pop-opts">
-                <WidgetOptions
-                  ctx={ctx}
-                  t={t}
-                  prefs={p}
-                  save={save}
-                  id={id()}
-                  name={nameOf(id())}
-                  providers={id() === "allowance" ? () => providerIds().map(pid => ({ id: pid, name: rowOf(pid).name })) : undefined}
-                />
-              </Popover>
-            )}
-          </Show>
         </Panel>
-
         <Panel id="providers">
           <ctx.ui.SettingsSection title={t("settings.section.allowances")}>
             <ctx.ui.SettingsRow id="scope" title={t("settings.scope")} description={t("settings.scope.description")}>

@@ -1,0 +1,316 @@
+/**
+ * The bar's layout, as three containers (left, centre and right) holding the items on that side in order: widgets,
+ * dividers and spacers. An item moves by dragging its grip (within a container or to another, an empty one included)
+ * or, with the grip focused, by the arrow keys: Up and Down move it one place, crossing into the next container at
+ * either end, and Page Up and Page Down move it to the container before or after. Each widget's options sit in its
+ * box. Every change applies to the bar at once, which is the preview.
+ */
+import { For, Show, createMemo, createSignal } from "solid-js"
+import type { Context } from "@opencode/plugin/gui"
+import {
+  SIDES,
+  SPACER_RANGE,
+  SPACER_WIDTH,
+  addItem,
+  itemsOn,
+  kindOf,
+  placeAt,
+  removeItem,
+  setSpacer,
+  showWidget,
+  step,
+  type Prefs,
+  type Side,
+  type WidgetPref,
+} from "../core/prefs"
+import { definitionsFor, hasOverrides, resetOptions } from "../core/widget-options"
+import type { ExtraWidgets } from "./settings"
+import { Slider } from "./slider"
+import { WidgetOptions } from "./widget-settings"
+
+type T = (key: string, params?: Record<string, string | number>) => string
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
+
+/** Eight dots, two rows of four: the drag handle. Drawn in the text colour, on whole pixels so none is ever clipped. */
+const GripDots = () => (
+  <svg class="osb-grip-dots" width="14" height="6" viewBox="0 0 14 6" aria-hidden="true">
+    <For each={[0, 1]}>{row => <For each={[0, 1, 2, 3]}>{col => <circle cx={1 + col * 4} cy={1 + row * 4} r="1" />}</For>}</For>
+  </svg>
+)
+
+export function LayoutEditor(props: {
+  ctx: Context
+  t: T
+  prefs: () => Prefs
+  save: (patch: Partial<Prefs>) => void
+  nameOf: (id: string) => string
+  describe: (id: string) => string
+  builtIn: (id: string) => boolean
+  extra?: ExtraWidgets
+  /** The providers there are, for an allowance's options per provider. */
+  providers: () => readonly { id: string; name: string }[]
+}) {
+  const { ctx, t } = props
+  const ui = ctx.ui
+  const countText = (n: number) => (n === 1 ? t("layout.count.one") : t("layout.count.other", { count: n }))
+  const widgets = () => props.prefs().widgets
+  const setWidgets = (next: WidgetPref[]) => props.save({ widgets: next })
+  const idsOn = (side: Side) => createMemo(() => itemsOn(widgets(), side).map(w => w.id), [], { equals: sameList })
+  const lists: Record<Side, () => string[]> = { start: idsOn("start"), centre: idsOn("centre"), end: idsOn("end") }
+  const item = (id: string) => widgets().find(w => w.id === id)
+  const labelOf = (id: string) => {
+    const kind = kindOf(id)
+    if (kind === "divider") return t("layout.divider")
+    if (kind === "spacer") return item(id)?.flex ? t("layout.spacer.flex") : t("layout.spacer")
+    return props.nameOf(id)
+  }
+  const addable = createMemo(() => widgets().filter(w => !w.on && kindOf(w.id) === "widget" && (props.builtIn(w.id) || props.extra?.registered(w.id))))
+
+  // ---- What a screen reader hears after a move, and where focus goes: the moved item's grip.
+  const [said, setSaid] = createSignal("")
+  let root: HTMLDivElement | undefined
+  const announce = (id: string) => {
+    const side = item(id)?.side
+    if (!side) return
+    const list = itemsOn(widgets(), side)
+    setSaid(t("layout.moved", { item: labelOf(id), side: t(`settings.side.${side}`), at: list.findIndex(w => w.id === id) + 1, count: list.length }))
+  }
+  const refocus = (id: string) => requestAnimationFrame(() => root?.querySelector<HTMLElement>(`[data-grip="${CSS.escape(id)}"]`)?.focus())
+  const moveTo = (id: string, next: WidgetPref[]) => {
+    if (sameList(next.map(w => `${w.id}:${w.side}`), widgets().map(w => `${w.id}:${w.side}`))) return
+    setWidgets(next)
+    announce(id)
+    refocus(id)
+  }
+
+  // ---- Drag and drop. Only the grip starts a drag; a container takes a drop anywhere in it, an empty one included.
+  const [dragged, setDragged] = createSignal<string>()
+  const [drop, setDrop] = createSignal<{ side: Side; index: number }>()
+  let droppedAt = 0
+  /** Where a drop would land: the place among the container's other items under the pointer. */
+  const dropAt = (zone: HTMLElement, side: Side, event: DragEvent) => {
+    const boxes = [...zone.querySelectorAll<HTMLElement>("[data-layout-item]")].filter(el => el.dataset.layoutItem !== dragged())
+    const index = boxes.findIndex(el => {
+      const r = el.getBoundingClientRect()
+      return event.clientY < r.top + r.height / 2
+    })
+    return { side, index: index < 0 ? boxes.length : index }
+  }
+  const onDragOver = (side: Side) => (event: DragEvent) => {
+    if (!dragged()) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+    const next = dropAt(event.currentTarget as HTMLElement, side, event)
+    const now = drop()
+    if (!now || now.side !== next.side || now.index !== next.index) setDrop(next)
+  }
+  const onDrop = (side: Side) => (event: DragEvent) => {
+    const id = dragged()
+    if (!id) return
+    event.preventDefault()
+    const at = dropAt(event.currentTarget as HTMLElement, side, event)
+    endDrag()
+    moveTo(id, placeAt(widgets(), id, at.side, at.index))
+  }
+  const endDrag = () => {
+    droppedAt = Date.now()
+    setDragged(undefined)
+    setDrop(undefined)
+  }
+  /** Whether the drop mark sits before this item (in its container, the dragged item not counted). */
+  const markBefore = (side: Side, id: string) => {
+    const d = drop()
+    if (!d || d.side !== side || id === dragged()) return false
+    return lists[side]().filter(x => x !== dragged())[d.index] === id
+  }
+  const markEnd = (side: Side) => {
+    const d = drop()
+    return d !== undefined && d.side === side && d.index >= lists[side]().filter(x => x !== dragged()).length
+  }
+
+  const onGripKey = (id: string) => (event: KeyboardEvent) => {
+    const side = item(id)?.side
+    if (!side) return
+    let next: WidgetPref[] | undefined
+    if (event.key === "ArrowUp") next = step(widgets(), id, -1)
+    else if (event.key === "ArrowDown") next = step(widgets(), id, 1)
+    else if (event.key === "PageUp" || event.key === "PageDown") {
+      const to = SIDES[SIDES.indexOf(side) + (event.key === "PageUp" ? -1 : 1)]
+      if (to) next = placeAt(widgets(), id, to, Number.MAX_SAFE_INTEGER)
+    } else if (event.key === "Home") next = placeAt(widgets(), id, side, 0)
+    else if (event.key === "End") next = placeAt(widgets(), id, side, Number.MAX_SAFE_INTEGER)
+    else return
+    event.preventDefault()
+    if (next) moveTo(id, next)
+  }
+
+  const Item = (p: { id: string; side: Side }) => {
+    const kind = kindOf(p.id)
+    const name = () => labelOf(p.id)
+    const hasOptions = () => kind === "widget" && definitionsFor(p.id).length > 0
+    const own = () => hasOverrides(props.prefs(), p.id) || (p.id === "allowance" && Object.keys(props.prefs().widgetOptions).some(k => k.startsWith("allowance:")))
+    const registered = () => kind !== "widget" || props.builtIn(p.id) || !props.extra || props.extra.registered(p.id)
+    const note = () => (kind === "widget" ? props.extra?.note(p.id) : undefined)
+    return (
+      <li
+        class="osb-li"
+        data-layout-item={p.id}
+        data-kind={kind}
+        data-dragging={dragged() === p.id ? "" : undefined}
+        data-drop-before={markBefore(p.side, p.id) ? "" : undefined}
+      >
+        <div class="osb-li-head">
+          <span
+            class="osb-grip"
+            role="button"
+            tabIndex={0}
+            draggable="true"
+            data-grip={p.id}
+            aria-label={t("layout.grip", { item: name() })}
+            aria-describedby="osb-layout-keys"
+            title={t("layout.grip", { item: name() })}
+            onKeyDown={onGripKey(p.id)}
+            onDragStart={event => {
+              setDragged(p.id)
+              if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "move"
+                event.dataTransfer.setData("text/plain", p.id)
+                const box = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-layout-item]")
+                if (box) event.dataTransfer.setDragImage(box, 16, 16)
+              }
+            }}
+            onDragEnd={endDrag}
+          >
+            <GripDots />
+          </span>
+          <span class="osb-li-text">
+            <span class="osb-li-name">{name()}</span>
+            <Show when={note() ?? (kind === "widget" ? undefined : t(`layout.${kind === "divider" ? "divider" : item(p.id)?.flex ? "spacer.flex" : "spacer"}.description`))}>
+              {text => <span class="osb-li-note">{text()}</span>}
+            </Show>
+          </span>
+          <Show when={kind === "spacer"}>
+            <span class="osb-li-controls">
+              <ui.Select
+                label={t("layout.spacer.kind", { item: name() })}
+                value={item(p.id)?.flex ? "flex" : "fixed"}
+                options={[
+                  { value: "fixed", label: t("layout.spacer.fixed") },
+                  { value: "flex", label: t("layout.spacer.flexible") },
+                ]}
+                onChange={v => setWidgets(setSpacer(widgets(), p.id, { flex: v === "flex" }))}
+              />
+              <Show when={!item(p.id)?.flex}>
+                <Slider
+                  label={t("layout.spacer.width", { item: name() })}
+                  value={item(p.id)?.width ?? SPACER_WIDTH}
+                  range={SPACER_RANGE}
+                  format={v => t("layout.px", { count: v })}
+                  onChange={width => setWidgets(setSpacer(widgets(), p.id, { flex: false, width }))}
+                />
+              </Show>
+            </span>
+          </Show>
+          <span class="osb-li-actions">
+            <Show when={props.extra?.faulted(p.id)}>
+              <ui.IconButton icon="refresh" size="small" variant="ghost" label={t("contrib.retry", { widget: name() })} onClick={() => props.extra?.retry(p.id)} />
+            </Show>
+            <Show when={hasOptions()}>
+              <ui.IconButton
+                icon="reset"
+                size="small"
+                variant="ghost"
+                label={t("opt.resetWidgetNamed", { widget: name() })}
+                disabled={!own()}
+                onClick={() => {
+                  let options = resetOptions(props.prefs().widgetOptions, p.id)
+                  if (p.id === "allowance") for (const k of Object.keys(options)) if (k.startsWith("allowance:")) options = resetOptions(options, k)
+                  props.save({ widgetOptions: options })
+                }}
+              />
+            </Show>
+            {/* At the far end and apart from the grip, so a drag can never press it; a click just after a drag is ignored. */}
+            <span class="osb-li-remove">
+              <ui.IconButton
+                icon="trash"
+                size="small"
+                variant="ghost"
+                label={registered() ? t("layout.remove", { item: name() }) : t("contrib.forget", { widget: name() })}
+                onClick={() => {
+                  if (Date.now() - droppedAt < 400) return
+                  if (!registered()) return props.extra?.forget(p.id)
+                  setWidgets(removeItem(widgets(), p.id))
+                  setSaid(t("layout.removed", { item: name() }))
+                }}
+              />
+            </span>
+          </span>
+        </div>
+        <Show when={hasOptions()}>
+          <div class="osb-li-body">
+            <WidgetOptions ctx={ctx} t={t} prefs={props.prefs} save={props.save} id={p.id} name={name()} providers={p.id === "allowance" ? props.providers : undefined} />
+          </div>
+        </Show>
+      </li>
+    )
+  }
+
+  const Zone = (z: { side: Side }) => {
+    const ids = lists[z.side]
+    const heading = `osb-zone-${z.side}`
+    return (
+      <section
+        class="osb-zone"
+        data-side={z.side}
+        aria-labelledby={heading}
+        data-drop-into={drop()?.side === z.side ? "" : undefined}
+        onDragOver={onDragOver(z.side)}
+        onDragLeave={event => {
+          if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) setDrop(undefined)
+        }}
+        onDrop={onDrop(z.side)}
+      >
+        <header class="osb-zone-head">
+          <h3 id={heading}>{t(`settings.side.${z.side}`)}</h3>
+          <span class="osb-zone-count">{countText(ids().filter(id => kindOf(id) === "widget").length)}</span>
+          <ui.Menu
+            label={t("layout.add", { side: t(`settings.side.${z.side}`) })}
+            trigger="icon"
+            icon="plus"
+            placement="bottom-end"
+            items={[
+              ...addable().map(w => ({ label: props.nameOf(w.id), onSelect: () => setWidgets(showWidget(widgets(), w.id, z.side)) })),
+              { label: t("layout.divider"), onSelect: () => setWidgets(addItem(widgets(), "divider", z.side).widgets) },
+              { label: t("layout.spacer"), onSelect: () => setWidgets(addItem(widgets(), "spacer", z.side).widgets) },
+              { label: t("layout.spacer.flex"), onSelect: () => setWidgets(addItem(widgets(), "flex", z.side).widgets) },
+            ]}
+          />
+        </header>
+        <ol class="osb-zone-list">
+          <For each={ids()}>{id => <Item id={id} side={z.side} />}</For>
+        </ol>
+        <Show when={ids().filter(id => id !== dragged()).length === 0}>
+          <div class="osb-zone-empty" data-drop-here={markEnd(z.side) ? "" : undefined}>
+            {t("layout.empty")}
+          </div>
+        </Show>
+        <Show when={ids().filter(id => id !== dragged()).length > 0 && markEnd(z.side)}>
+          <div class="osb-zone-end" aria-hidden="true" />
+        </Show>
+      </section>
+    )
+  }
+
+  return (
+    <div class="osb-layout" ref={root} data-setting="widgets-add" data-dragging={dragged() ? "" : undefined}>
+      <p id="osb-layout-keys" class="osb-sr">
+        {t("layout.keys")}
+      </p>
+      <div class="osb-sr" role="status" aria-live="polite">
+        {said()}
+      </div>
+      <For each={SIDES}>{side => <Zone side={side} />}</For>
+    </div>
+  )
+}

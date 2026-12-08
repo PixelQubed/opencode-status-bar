@@ -112,13 +112,12 @@ is never affected.
 | Cost | Off | The session's cost with its subagents | |
 | Clock | Off | Time of day in your locale | |
 
-A widget added from the **Add widget** menu takes the place shown: the model follows the branch, tokens sit beside the
-context window. Every widget can be on the left, in the centre or on the right, and reordered; one removed from the
-bar keeps its place and options for when it is added again.
+Every widget can be on the left, in the centre or on the right, in any order, with dividers and spacers between them
+(see Settings, Widgets). One removed from the bar keeps its options for when it is added again.
 All of them use data the window already holds, with no requests of their own, except the branch's optional commits
 ahead and behind, which the server part reads from the local repository (never fetching).
 
-Each widget's options button in the Widgets tab opens its own options, and everything about one widget is there: what
+Each widget's box in the Widgets tab holds its own options, and everything about one widget is there: what
 it shows (for the branch: icon, name, working-tree changes, file count, +/− lines, commits ahead and behind,
 separators; for the context window: icon, gauge, percentage, tokens, limit, and whether OpenCode's own context ring
 gives way), how it judges its figures (the context window's and each allowance's warning level, used or left), its
@@ -144,11 +143,14 @@ Four tabs (arrow keys move between them; settings search opens the right tab and
 
 - **Appearance**, only what applies to the whole bar: show or hide it; presentation (compact or detailed); usage
   gauges (ring or bar); what a ring holds (nothing, its percentage or a small icon); ring thickness, size and spacing
-  as percentage sliders; type; dividers; label style.
-- **Widgets**: the widgets in the bar, each placed on the left, in the centre or on the right and reordered by
-  dragging its grip, with the arrow buttons, or with Alt+Up and Alt+Down; each has its options, a button that restores
-  its default place, and one that removes it from the bar. **Add widget** puts one back. **Reset every widget's
-  options** returns all their options to the defaults.
+  as percentage sliders; type; label style.
+- **Widgets**: a layout editor with three containers, Left, Centre and Right, holding the bar's widgets, dividers and
+  spacers in order. Drag an item by its grip (the eight dots at its left) within a container or to another, an empty
+  one included; or focus the grip and use Up and Down (one place, on into the next container), Page Up and Page Down
+  (the container before or after), Home and End. Each container's **+** adds a widget, a divider, a fixed spacer (2 to
+  64 px) or a flexible one that takes the room to spare; the button at an item's right removes it. Each widget's
+  options are in its box, and every change shows on the bar at once. A divider shows only between two widgets with
+  something to show. **Reset every widget's options** returns all their options to the defaults.
 - **Providers**: which providers to show (those in use, or all with figures), whether to leave out providers that have
   not reported (on) and the stale limit; then each provider with its state (reporting, waiting, unavailable, failing
   or off) and the reason, a display name and a mark (its own logo by default, any of OpenCode's provider logos, its

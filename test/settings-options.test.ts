@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_PREFS, addWidget, barMetrics, hideHostContext, moveShown, normalise, resetWidget, side, stored } from "../src/core/prefs"
+import { DEFAULT_PREFS, addWidget, barMetrics, hideHostContext, kindOf, moveShown, normalise, resetWidget, side, stored } from "../src/core/prefs"
+
+/** The default layout as a store before revision 3 held it: widgets only. */
+const WIDGETS_ONLY = DEFAULT_PREFS.widgets.filter(w => kindOf(w.id) === "widget")
 import { WIDGET_OPTIONS, LAYOUT_OPTIONS, optionOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
@@ -24,9 +27,10 @@ describe("widgets in the bar", () => {
     expect(side(back, "centre")).toEqual(["branch"])
     expect(side(back, "start")).toEqual(["server"])
   })
-  test("placed dividers from 1.1.0 candidates are dropped", () => {
-    const widgets = [...DEFAULT_PREFS.widgets, { id: "divider:1", on: true, side: "start" as const }]
-    expect(normalise({ ...DEFAULT_PREFS, widgets }).widgets.some(w => w.id.startsWith("divider:"))).toBe(false)
+  test("a 1.1.0 candidate's placed dividers are kept as dividers, and gain no drawn ones", () => {
+    const widgets = [...WIDGETS_ONLY, { id: "divider:7", on: true, side: "start" as const }]
+    const p = normalise({ widgets } as never)
+    expect(p.widgets.filter(w => w.id.startsWith("divider:")).map(w => w.id)).toEqual(["divider:7"])
   })
 })
 
@@ -34,7 +38,7 @@ describe("revision 2 migration", () => {
   // A 1.0 store as it was written: every field, no revision.
   const v10 = {
     visible: true,
-    widgets: DEFAULT_PREFS.widgets,
+    widgets: WIDGETS_ONLY,
     warnAt: 80,
     staleMinutes: 30,
     allowanceDisplay: "used",

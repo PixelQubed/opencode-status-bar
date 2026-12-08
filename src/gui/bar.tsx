@@ -11,7 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
-import { barMetrics, hideHostContext, side, type Prefs } from "../core/prefs"
+import { barMetrics, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
@@ -155,7 +155,8 @@ function BarBody(props: BarProps) {
   const widgets = createWidgets(env, { isOpen, toggle, overflowed }, props.contrib)
   const details = createDetails(env, { close, openSettings: props.openSettings }, props.contrib)
 
-  const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "centre"), ...side(props.prefs(), "end")], [], { equals: sameList })
+  /** The widgets in the bar, left to right; placed dividers and spacers are not cells. */
+  const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "centre"), ...side(props.prefs(), "end")].filter(id => !isLayoutItem(id)), [], { equals: sameList })
   /** Every cell in the bar, left to right. */
   const cellOrder = () => enabledIds().flatMap(id => widgets.cellIds(id))
   const overflowItems = createMemo(() => {
@@ -207,9 +208,66 @@ function BarBody(props: BarProps) {
   const start = idsOf("start")
   const centre = idsOf("centre")
   const end = idsOf("end")
+  /** A centre group: some widget is in the centre (dividers and spacers alone make none). */
+  const centred = () => centre().some(id => !isLayoutItem(id))
+
+  // ---- Placed dividers and spacers. A divider shows only between two shown widgets on its side (a widget with
+  // nothing to show leaves an empty slot), and once between the same two: as the dividers the bar used to draw.
+  const markDividers = () => {
+    if (!bar) return
+    let changed = false
+    for (const group of bar.querySelectorAll<HTMLElement>(".osb-group")) {
+      const items = [...group.children] as HTMLElement[]
+      const shownWidget = (el: HTMLElement) => el.classList.contains("osb-slot") && el.childElementCount > 0
+      let widgetBefore = false
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i]!
+        if (shownWidget(el)) widgetBefore = true
+        if (!el.classList.contains("osb-divider")) continue
+        const show = widgetBefore && items.slice(i + 1).some(shownWidget)
+        if (show) widgetBefore = false
+        if (el.hasAttribute("data-off") === show) {
+          el.toggleAttribute("data-off", !show)
+          changed = true
+        }
+      }
+    }
+    if (changed) scheduleFit()
+  }
+  let markFrame = 0
+  onMount(() => {
+    if (!bar) return
+    markDividers()
+    const observer = new MutationObserver(() => {
+      if (markFrame) return
+      markFrame = requestAnimationFrame(() => {
+        markFrame = 0
+        markDividers()
+      })
+    })
+    observer.observe(bar, { childList: true, subtree: true })
+    onCleanup(
+      ledger.add("observers", () => {
+        observer.disconnect()
+        if (markFrame) cancelAnimationFrame(markFrame)
+      }),
+    )
+  })
 
   const Slot = (s: { id: string }) => {
-    const on = () => props.prefs().widgets.find(w => w.id === s.id)?.on === true
+    const item = () => props.prefs().widgets.find(w => w.id === s.id)
+    if (kindOf(s.id) === "divider") return <span class="osb-divider" data-item={s.id} data-off="" aria-hidden="true" />
+    if (kindOf(s.id) === "spacer")
+      return (
+        <span
+          class="osb-spacer"
+          data-item={s.id}
+          data-flex={item()?.flex ? "" : undefined}
+          style={item()?.flex ? undefined : { "--osb-spacer": `${Math.round(((item()?.width ?? 12) * props.prefs().size) / 100)}px` }}
+          aria-hidden="true"
+        />
+      )
+    const on = () => item()?.on === true
     return (
       <span class="osb-slot" data-slot={s.id} data-leaving={leaving().has(s.id) && !on() ? "" : undefined}>
         <For each={widgets.cellIds(s.id)}>
@@ -268,10 +326,10 @@ function BarBody(props: BarProps) {
         data-type={props.prefs().typeface}
         // Size, spacing and ring weight are percentages: their measurements are computed (core/prefs.ts barMetrics).
         style={barMetrics(props.prefs())}
-        data-sep={props.prefs().separators ? "" : undefined}
+
         data-case={props.prefs().labelCase}
         data-center={props.prefs().gauge === "ring" ? props.prefs().ringCenter : "none"}
-        data-centred={centre().length > 0 ? "" : undefined}
+        data-centred={centred() ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}
         onKeyDown={onKeyDown}
@@ -289,7 +347,7 @@ function BarBody(props: BarProps) {
           </Show>
           <For each={start()}>{id => <Slot id={id} />}</For>
         </div>
-        <Show when={centre().length > 0}>
+        <Show when={centred()}>
           <div class="osb-group" data-side="centre">
             <For each={centre()}>{id => <Slot id={id} />}</For>
           </div>

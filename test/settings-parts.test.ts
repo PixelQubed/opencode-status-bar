@@ -60,7 +60,7 @@ describe("settings page", () => {
     const en = i18n.en as Record<string, string>
     for (const tab of TABS) expect(en[`settings.tab.${tab}`]).toBeDefined()
     for (const state of ["reporting", "waiting", "unavailable", "error", "off"]) expect(en[`settings.provider.state.${state}`]).toBeDefined()
-    for (const key of ["settings.tabs", "settings.drag", "settings.provider.uncovered", "settings.provider.via"]) expect(en[key]).toBeDefined()
+    for (const key of ["settings.tabs", "layout.grip", "layout.keys", "settings.provider.uncovered", "settings.provider.via"]) expect(en[key]).toBeDefined()
   })
 })
 

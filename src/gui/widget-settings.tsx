@@ -1,13 +1,13 @@
 /**
- * One widget's options, opened from its row in the Widgets tab. Every change saves at once, and the bar (which
- * previews itself while settings is open) shows it. Each option says whether it follows the bar's own setting or is
- * set for this widget, and can be returned to the bar's setting on its own; the widget's options can be reset together.
- * Allowances have a set of options for every provider and one per provider over it.
+ * One widget's options, in its box in the layout editor: a compact grid, each option its name and control on one
+ * line. Every change saves at once, and the bar (the preview) shows it. An option set for this widget is marked and
+ * has its own reset; its description and whether it follows the default are its name's tooltip. Allowances have a set
+ * of options for every provider and one per provider over it.
  */
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Prefs } from "../core/prefs"
-import { definitionsFor, familyOf, hasOverrides, optionOf, resetOptions, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
+import { definitionsFor, familyOf, optionOf, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
 import { i18n } from "../i18n"
 import { Slider } from "./slider"
 
@@ -40,6 +40,7 @@ export function WidgetOptions(props: {
   name: string
   /** For allowances: the providers there are, to give one its own options. */
   providers?: () => readonly { id: string; name: string }[]
+
 }) {
   const { ctx, t } = props
   const ui = ctx.ui
@@ -72,63 +73,55 @@ export function WidgetOptions(props: {
     )
   }
 
+  const sourceText = (key: string, def: OptionDef) => {
+    const source = sourceOf(props.prefs(), target(), key)
+    return source === "own" ? t("opt.own") : source === "family" ? t("opt.family") : def.follows ? t("opt.inherited") : t("opt.default")
+  }
+  const helpOf = (key: string) => {
+    const k = `opt.${family()}.${key}.description`
+    return has(k) ? t(k) : undefined
+  }
+
   return (
-    <div class="osb-opts">
-      <div class="osb-opts-head">
-        <h2>{t("opt.title", { widget: props.name })}</h2>
+      <div class="osb-opts" data-inline="">
         <Show when={props.providers && props.providers().length > 0}>
           <div class="osb-opts-scope">
-            <ui.Select
-              label={t("opt.scope")}
-              value={target()}
-              options={[{ value: props.id, label: t("opt.scope.all") }, ...props.providers!().map(p => ({ value: `${props.id}:${p.id}`, label: p.name }))]}
-              onChange={setTarget}
-            />
+            <span class="osb-opt-name">{t("opt.scope")}</span>
+            <span class="osb-opt-control">
+              <ui.Select
+                label={t("opt.scope")}
+                value={target()}
+                options={[{ value: props.id, label: t("opt.scope.all") }, ...props.providers!().map(p => ({ value: `${props.id}:${p.id}`, label: p.name }))]}
+                onChange={setTarget}
+              />
+              {/* The room an option's reset takes, so this control lines up with theirs. */}
+              <span class="osb-opt-reset" data-hidden="" aria-hidden="true">
+                <ui.IconButton icon="reset" size="small" variant="ghost" label="" disabled />
+              </span>
+            </span>
           </div>
         </Show>
+        <div class="osb-opts-grid">
+          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g))}>
+            {def => {
+              const label = () => optionCopy(t, family(), def.key)
+              return (
+                <div class="osb-opt" data-own={own(def.key) ? "" : undefined} data-kind={def.kind}>
+                  <span class="osb-opt-name" title={[helpOf(def.key), sourceText(def.key, def)].filter(Boolean).join(" · ")}>
+                    {label()}
+                  </span>
+                  <span class="osb-opt-control">
+                    <Control def={def} />
+                    <span class="osb-opt-reset" data-hidden={own(def.key) ? undefined : ""}>
+                      <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
+                    </span>
+                  </span>
+                </div>
+              )
+            }}
+          </For>
+        </div>
       </div>
-      <For each={GROUPS.filter(g => defs().some(d => d.group === g))}>
-        {group => (
-          <section class="osb-opts-group" aria-label={t(`opt.group.${group}`)}>
-            <h3>{t(`opt.group.${group}`)}</h3>
-            <For each={defs().filter(d => d.group === group)}>
-              {def => {
-                const label = () => optionCopy(t, family(), def.key)
-                const help = () => {
-                  const key = `opt.${family()}.${def.key}.description`
-                  return has(key) ? t(key) : undefined
-                }
-                const source = () => sourceOf(props.prefs(), target(), def.key)
-                return (
-                  <div class="osb-opt" data-own={own(def.key) ? "" : undefined}>
-                    <div class="osb-opt-text">
-                      <span class="osb-opt-name">{label()}</span>
-                      <span class="osb-opt-source">
-                        {source() === "own" ? t("opt.own") : source() === "family" ? t("opt.family") : def.follows ? t("opt.inherited") : t("opt.default")}
-                      </span>
-                      <Show when={help()}>
-                        <span class="osb-opt-help">{help()}</span>
-                      </Show>
-                    </div>
-                    <div class="osb-opt-control">
-                      <Control def={def} />
-                      {/* Kept in place (hidden, not removed) so controls never shift as options are set and reset. */}
-                      <span class="osb-opt-reset" data-hidden={own(def.key) ? undefined : ""}>
-                        <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
-                      </span>
-                    </div>
-                  </div>
-                )
-              }}
-            </For>
-          </section>
-        )}
-      </For>
-      <div class="osb-opts-foot">
-        <ui.Button size="small" variant="ghost" icon="reset" disabled={!hasOverrides(props.prefs(), target())} onClick={() => props.save({ widgetOptions: resetOptions(props.prefs().widgetOptions, target()) })}>
-          {target() === props.id ? t("opt.resetWidget") : t("opt.resetProvider")}
-        </ui.Button>
-      </div>
-    </div>
-  )
+    )
+
 }

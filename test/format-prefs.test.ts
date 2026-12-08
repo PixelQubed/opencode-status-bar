@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { age, compact, countdown, middle, money, pct, usd } from "../src/core/format"
-import { DEFAULT_PREFS, WIDGETS, hideHostContext, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
+import { DEFAULT_PREFS, WIDGETS, hideHostContext, kindOf, move, normalise, resetWidget, scopeOf, side } from "../src/core/prefs"
 import { optionOf, optionsOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
@@ -41,7 +41,7 @@ describe("money", () => {
 describe("preferences", () => {
   test("defaults list every widget once", () => {
     expect(normalise(undefined)).toEqual(DEFAULT_PREFS)
-    expect(DEFAULT_PREFS.widgets.map(w => w.id).sort()).toEqual([...WIDGETS].sort())
+    expect(DEFAULT_PREFS.widgets.filter(w => kindOf(w.id) === "widget").map(w => w.id).sort()).toEqual([...WIDGETS].sort())
   })
   test("repairs saved values from another version", () => {
     const p = normalise({
@@ -56,13 +56,13 @@ describe("preferences", () => {
     expect(p.staleMinutes).toBe(60)
     expect(optionOf(p, "allowance", "display")).toBe("used")
     expect(p.widgets[0]).toEqual({ id: "tokens", on: false, side: "start" })
-    expect(p.widgets).toHaveLength(WIDGETS.length)
+    expect(p.widgets.filter(w => kindOf(w.id) === "widget")).toHaveLength(WIDGETS.length)
   })
   test("keeps contributed widget ids that are well formed and drops the rest", () => {
     const p = normalise({ widgets: [{ id: "acme.build", on: true, side: "start" }, { id: "Bad Id!", on: true, side: "end" }, { id: "../x", on: true, side: "end" }] })
     expect(p.widgets[0]).toEqual({ id: "acme.build", on: true, side: "start" })
     expect(p.widgets.some(w => w.id === "Bad Id!" || w.id === "../x")).toBe(false)
-    expect(p.widgets).toHaveLength(WIDGETS.length + 1)
+    expect(p.widgets.filter(w => kindOf(w.id) === "widget")).toHaveLength(WIDGETS.length + 1)
   })
   test("migrates the first candidate's labels flag", () => {
     expect(normalise({ labels: true } as never).density).toBe("detailed")
@@ -89,9 +89,10 @@ describe("preferences", () => {
     // Server and branch on the left; allowances, then the context window last on the right. Model, tokens and activity
     // are off, in place: the model after the branch, tokens beside the context window.
     expect(side(DEFAULT_PREFS, "start")).toEqual(["server", "branch"])
-    expect(side(DEFAULT_PREFS, "end")).toEqual(["allowance", "context"])
+    // The divider earlier versions drew before the context window is a placed one.
+    expect(side(DEFAULT_PREFS, "end")).toEqual(["allowance", "divider:1", "context"])
     for (const id of ["model", "tokens", "sessions"]) expect(DEFAULT_PREFS.widgets.find(w => w.id === id)?.on).toBe(false)
-    expect(DEFAULT_PREFS.widgets.map(w => w.id).slice(0, 6)).toEqual(["server", "branch", "model", "allowance", "tokens", "context"])
+    expect(DEFAULT_PREFS.widgets.map(w => w.id).slice(0, 7)).toEqual(["server", "branch", "model", "allowance", "tokens", "divider:1", "context"])
     const moved = move(DEFAULT_PREFS.widgets, "branch", -1)
     expect(moved.map(w => w.id).slice(0, 2)).toEqual(["branch", "server"])
     expect(move(DEFAULT_PREFS.widgets, "server", -1)).toEqual([...DEFAULT_PREFS.widgets])
@@ -139,8 +140,10 @@ describe("gauge and 0.1.x migration", () => {
 
 describe("look and extra widgets", () => {
   test("defaults match the host, and unknown choices fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: 100, spacing: 100, separators: false, labelCase: "sentence", ringCenter: "none", ringWeight: 100 })
-    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono", separators: true } as never)).toMatchObject({ size: 110, ringCenter: "icon", typeface: "mono", separators: true })
+    expect(normalise(undefined)).toMatchObject({ typeface: "host", size: 100, spacing: 100, labelCase: "sentence", ringCenter: "none", ringWeight: 100 })
+    expect(normalise({ size: "large", ringCenter: "icon", typeface: "mono" } as never)).toMatchObject({ size: 110, ringCenter: "icon", typeface: "mono" })
+    // The Dividers setting became placed dividers (layout.test.ts).
+    expect("separators" in normalise({ separators: true } as never)).toBe(false)
     expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3" } as never)).toMatchObject({ size: 100, ringCenter: "none", spacing: 100 })
   })
   test("the extra widgets are added to an older saved bar switched off, after what was saved", () => {
@@ -183,7 +186,7 @@ describe("0.1.x default layout", () => {
   test("an untouched 0.1.x layout moves to the current default; contributed widgets stay", () => {
     const moved = normalise({ widgets: [...OLD, ...OFF, { id: "acme.build", on: true, side: "end" }] as never })
     expect(side(moved, "start")).toEqual(["server", "branch"])
-    expect(side(moved, "end")).toEqual(["allowance", "context", "acme.build"])
+    expect(side(moved, "end")).toEqual(["allowance", "divider:1", "context", "acme.build"])
   })
   test("a layout the user arranged is kept", () => {
     const mine = [OLD[1], OLD[0], ...OLD.slice(2), ...OFF] as never

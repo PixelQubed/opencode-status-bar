@@ -58,6 +58,19 @@ const prefsSchema = Schema.Struct({
   sizePct: optional(Schema.Number),
   spacingPct: optional(Schema.Number),
   ringWeightPct: optional(Schema.Number),
+  // Revision 3: every item in order, placed dividers and spacers included. Earlier versions ignore it and read
+  // `widgets`, which holds the widgets alone.
+  layout: optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        on: Schema.Boolean,
+        side: Schema.Literals(["start", "centre", "end"]),
+        width: optional(Schema.Number),
+        flex: optional(Schema.Boolean),
+      }),
+    ),
+  ),
 })
 
 export default Plugin.define({
@@ -108,14 +121,13 @@ export default Plugin.define({
         { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native" },
         { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
         { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose compact dense slider" },
-        { id: "separators", title: ctx.t("settings.separators"), keywords: "status bar divider separator line" },
         { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
         { id: "ring-center", title: ctx.t("settings.ringCenter"), keywords: "status bar ring wheel centre center icon percent" },
         { id: "ring-weight", title: ctx.t("settings.ringWeight"), keywords: "status bar ring thickness stroke" },
         { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
         { id: "density", title: ctx.t("settings.density"), keywords: "status bar compact detailed labels" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets add remove order reorder drag move side left centre center right options context branch git allowance warning" },
+        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },

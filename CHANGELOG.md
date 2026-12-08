@@ -24,10 +24,26 @@
   29 px). Medium stays 28 px.
 
 ### Arranging the bar
-- Widgets are added from an "Add widget" menu in the Widgets tab and removed from their row, instead of being switched
-  on and off; the tab lists only the widgets in the bar. A removed widget keeps its place, side and options, and an
-  added one goes back at the end of the side it was last on. Stores from 1.0 need no change: a widget that was off is
-  simply not in the bar.
+- The Widgets tab is a layout editor: three containers, Left, Centre and Right, each holding its widgets, dividers and
+  spacers in the bar's order. An item moves by dragging its grip (eight dots at its far left) within a container or to
+  another, an empty one included; a line shows where it will land, and an empty container is a drop target of its
+  own. With the grip focused, Up and Down move it one place (on into the next container at either end), Page Up and
+  Page Down to the container before or after, Home and End to the start or end of its own; focus stays on the moved
+  item and a screen reader hears where it went. The reorder arrow buttons, Alt+Up and Alt+Down, and the per-widget
+  side and "restore place" controls are gone: the container an item is in is its side.
+- Each container's + menu adds a widget that is not in the bar, a divider, a fixed spacer or a flexible spacer. The
+  remove button sits at the far right of each item, apart from the grip, and a click on it straight after a drag is
+  ignored. A removed widget keeps its options and goes back where it is added; a removed divider or spacer is gone.
+- Dividers are items of their own instead of being drawn by the bar: one can go between any two items, and it shows
+  only when there is a widget with content on both sides of it in its group. A spacer is a fixed gap (2 to 64 px,
+  scaled with the bar's size) or flexible, taking the room its group has spare. The Appearance tab's Dividers switch
+  is gone.
+- Existing setups keep their look: a store from before this release gains a divider where the bar drew one (before
+  the context window, or before tokens when they sit next to it), and with the Dividers switch on, one before every
+  widget after the first on each side. This happens once; a divider removed after that stays removed. The full layout
+  is stored under a new optional `layout` key; `widgets` still holds the widgets alone as earlier versions read them,
+  and `separators` is written on when every widget after the first on its side has a divider, so an earlier version
+  reading the store keeps the nearest look.
 - A widget can be on the left, in the centre or on the right. The centre group is centred in the bar whatever the
   sides hold and takes the room it needs first; each side has half of what is left and gives way within it. A bar
   with nothing in the centre is laid out exactly as before. A centred widget is stored as the right side plus
@@ -48,7 +64,7 @@
 ### Each widget's own options
 - Everything about what one widget shows and how it judges its figures is now that widget's own option; the
   Appearance tab keeps only what applies to the whole bar (visibility, density, gauge, ring centre and thickness, type,
-  size, spacing, dividers and label case). The context window's icon, percentage, warning level and OpenCode's own
+  size, spacing and label case). The context window's icon, percentage, warning level and OpenCode's own
   context ring, the branch's working-tree changes, and the allowances' provider mark, used-or-left and warning level
   moved there from the global settings. The warning levels are sliders (context 50 to 94 %, allowances 50 to 99 %),
   and an allowance's can differ per provider.
@@ -59,11 +75,12 @@
   becomes the widget's own option only where it differs from that option's default, so most installs gain no options
   at all, and a widget's own choice is never replaced. The earlier fields are still written, from the current
   choices, so 1.0 reading the store keeps the nearest look.
-- Each row in the Widgets tab has an options button that opens that widget's options beside it. Every change applies
-  to the bar at once. Each option says whether it follows the bar's setting, has its own default, or is set for this
-  widget (or, for one provider's allowance, for every provider), and can be returned to its default on its own. A
-  widget's options, one provider's, or every widget's can be reset together. A dot on the button marks a widget with
-  options of its own. Places, sides and switches are not touched by these resets.
+- Each widget's options are in its box in the layout editor, as a compact grid of names and controls, with nothing to
+  open first. Every change applies to the bar at once. An option set for this widget has a dot before its name and a
+  reset beside it; its name's tooltip says what it does and whether it follows the bar's setting, has its own default,
+  or is set for this widget (or, for one provider's allowance, for every provider). The reset in a widget's head
+  returns all of its options (for the allowances, every provider's too), and every widget's can be reset together.
+  Places and sides are not touched by these resets.
 - The Widgets tab ends with "Widget options", which resets every widget's options at once.
 
 ### Git branch
