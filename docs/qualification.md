@@ -102,7 +102,7 @@ service API:
 | Settings page in the window | PASS (one background capture): the Desktop window, captured with `PrintWindow` while off-screen and not activated, showed the new description and the Widgets, Providers and Advanced tabs with the layout editor |
 | Rendered interaction in the window (Overrides, locks, widget boxes, gauges, multi-window, narrow and wide, zoom, themes, reduced motion, preview, cleanup) | NOT CHECKED: an off-screen window stops repainting (Chromium treats it as occluded), the packaged Desktop ignores remote debugging, and driving the window on screen would interfere with the owner's desktop. Needs the owner's go-ahead for an on-screen pass or a relaunch with occlusion tracking off |
 | Updater | The profile had downloaded Desktop 2.4.6 into its own updater folder; the installer (277 MB) was deleted so a restart-to-update cannot run an installer that closes every Desktop |
-| README captures | NOT RECAPTURED: `hero.png`, `allowance-detail.png` and `settings-bar.png` show 1.0's detail and settings and need a native capture; the bar captures from main (`882f273`) match 1.1.0's default look |
+| README captures | NOT RECAPTURED: `hero.png`, `allowance-detail.png` and `settings-bar.png` show 1.0's detail and settings and need a native capture. The bar captures come from main (`882f273`, 1.0 code); 1.1.0 keeps the default look, but they were not recaptured or compared |
 
 ## 1.1.0, 2026-12-08, worktree `feat/widget-configuration`
 
