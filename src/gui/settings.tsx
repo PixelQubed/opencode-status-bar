@@ -7,6 +7,7 @@
  * a screen reader.
  */
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
+import { Portal } from "solid-js/web"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
 import { age } from "../core/format"
@@ -80,11 +81,27 @@ export interface ExtraWidgets {
 
 const same = (a: WidgetPref | undefined, b: WidgetPref | undefined) => a !== undefined && b !== undefined && a.on === b.on && a.side === b.side
 
-export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: Status; diag: Diagnostics; extra?: ExtraWidgets; onPreview?: (on: boolean) => void }) {
+/** The settings window's shell, when the page is open in its own window: it has no bottom strip and so no bar. */
+export const SETTINGS_WINDOW_SHELL = "[data-slot=settings-window-shell]"
+
+export function SettingsView(props: {
+  ctx: Context
+  prefs: PrefsStore
+  status: Status
+  diag: Diagnostics
+  extra?: ExtraWidgets
+  onPreview?: (on: boolean) => void
+  /** The bar itself, for a settings window, which has no bar of its own to preview the page's changes in. */
+  preview?: () => JSX.Element
+}) {
   const { ctx } = props
   // The bar is this page's preview: while the page is open it shows sample figures where it has no live ones.
   onMount(() => props.onPreview?.(true))
   onCleanup(() => props.onPreview?.(false))
+  // In a settings window the bar is drawn where the main window draws it: the last thing in the window's shell, below
+  // the page and outside it, full width, so what the preview shows is what the bar will look like.
+  const [shell, setShell] = createSignal<HTMLElement>()
+  onMount(() => setShell(document.querySelector<HTMLElement>(SETTINGS_WINDOW_SHELL) ?? undefined))
   const t = (key: string, params?: Record<string, string | number>) => ctx.t(key, params)
   const tn = (key: string, count: number) => t(`${key}.${count === 1 ? "one" : "other"}`, { count })
   const p = () => normalise(props.prefs.value)
@@ -642,6 +659,13 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
           </ctx.ui.SettingsSection>
         </Panel>
       </div>
+      <Show when={props.preview && shell()}>
+        {mount => (
+          <Portal mount={mount()} ref={el => (el.className = "osb-preview-strip")}>
+            {props.preview!()}
+          </Portal>
+        )}
+      </Show>
     </ctx.ui.SettingsLayout>
   )
 }

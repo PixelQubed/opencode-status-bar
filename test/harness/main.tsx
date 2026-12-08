@@ -159,15 +159,28 @@ const status = data.status as unknown as Status
 // The host creates contributions inside the plugin's root; so does the harness, so their cleanups are owned.
 const contrib = createRoot(() => createContributions(diagnostics, t))
 
-const [page, setPage] = createSignal<"session" | "settings">("session")
+const [page, setPage] = createSignal<"session" | "settings" | "window">("session")
 const [previewing, setPreviewing] = createSignal(false)
 
 const style = document.createElement("style")
 style.textContent = styles
 document.head.append(style)
 
+// "window" is Desktop's settings window: the page alone in its own shell, with no bottom strip, so the page draws the bar.
+const barHere = () => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={() => setPage("settings")} diag={diagnostics} contrib={contrib} previewing={() => true} />
+
 render(
   () => (
+    <Show
+      when={page() !== "window"}
+      fallback={
+        <div class="osb-h-window" data-slot="settings-window-shell">
+          <main class="osb-h-main">
+            <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(() => undefined)} onPreview={setPreviewing} preview={barHere} />
+          </main>
+        </div>
+      }
+    >
     <div class="osb-h-window">
       <main class="osb-h-main">
         <Show when={page() === "settings"} fallback={<div class="osb-h-session" />}>
@@ -178,6 +191,7 @@ render(
         <Bar ctx={ctx} status={status} prefs={prefs} openSettings={() => setPage("settings")} diag={diagnostics} contrib={contrib} previewing={previewing} />
       </div>
     </div>
+    </Show>
   ),
   document.getElementById("root")!,
 )
@@ -191,7 +205,7 @@ window.osb = {
   resetPrefs: () => save(DEFAULT_PREFS),
   set: (patch: Partial<Scene>) => data.set(patch),
   now: (ms: number) => data.setNow(ms),
-  page: (p: "session" | "settings") => setPage(p),
+  page: (p: "session" | "settings" | "window") => setPage(p),
   locale: (l: string, d: "ltr" | "rtl" = "ltr") => (setLocale(l), setDir(d), (document.documentElement.dir = d)),
   measure,
 }

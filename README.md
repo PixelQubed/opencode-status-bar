@@ -137,6 +137,8 @@ widgets; neither plugin depends on the other. See [docs/interop.md](docs/interop
 so while it is open the bar fills the cells it has no live figure for with sample ones (a branch, a model, a context
 window, token use, and sample allowances when no provider has reported any) and shows a **Preview** tag at its start.
 Live figures always win; detail views stay closed meanwhile; leaving the page returns the bar to your own figures.
+When Settings opens in its own window, which has no bottom strip, the page draws the same bar at that window's
+bottom edge, below the page, exactly where the main window has it.
 
 Four tabs (arrow keys move between them; settings search opens the right tab and row):
 

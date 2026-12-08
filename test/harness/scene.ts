@@ -49,7 +49,7 @@ export interface Scene {
   context: { used: number; limit?: number; percent?: number } | undefined
   tokens: { input: number; output: number; reasoning: number; read: number; write: number; cost: number; count: number } | undefined
   activity: { state: "idle" | "running" | "waiting"; agent?: string; waiting: number; queued: number } | undefined
-  sessions: { sessions: number; subagents: number } | undefined
+  sessions: { sessions: number; subagents: number; items: { id: string; title?: string; parentID?: string }[] } | undefined
   connection: { name: string; connected: boolean; compatible: boolean; local: boolean; builtin: boolean; url: string } | undefined
   mcp: { total: number; connected: number; failed: string[]; needsAuth: string[] } | undefined
   title: string | undefined
@@ -92,7 +92,7 @@ const initial = (): Scene => ({
   context: { used: 84_000, limit: 200_000, percent: 42 },
   tokens: { input: 96_000, output: 28_400, reasoning: 3_600, read: 410_000, write: 12_000, cost: 1.84, count: 3 },
   activity: { state: "running", agent: "build", waiting: 0, queued: 0 },
-  sessions: { sessions: 2, subagents: 1 },
+  sessions: { sessions: 2, subagents: 1, items: [{ id: "ses_1", title: "Refit the status bar" }, { id: "ses_2", title: "Audit usage sources" }, { id: "ses_3", title: "Explore widgets", parentID: "ses_1" }] },
   connection: { name: "Local", connected: true, compatible: true, local: true, builtin: true, url: "http://127.0.0.1:4096" },
   mcp: { total: 3, connected: 3, failed: [], needsAuth: [] },
   title: "Fix the login form",

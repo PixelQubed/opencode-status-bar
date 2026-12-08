@@ -123,7 +123,17 @@ export default Plugin.define({
         { id: "usage-refresh", title: ctx.t("settings.usageRefresh"), keywords: "opencode go usage refresh" },
         { id: "diag-status", title: ctx.t("diag.status"), keywords: "diagnostics resources timers listeners" },
       ],
-      render: () => <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(forget)} onPreview={setPreviewing} />,
+      render: () => (
+        <SettingsView
+          ctx={ctx}
+          prefs={prefsStore}
+          status={status}
+          diag={diagnostics}
+          extra={contrib.extra(forget)}
+          onPreview={setPreviewing}
+          preview={() => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} previewing={() => true} />}
+        />
+      ),
     }))
     ctx.add(Command, (): Command => ({
       id: "toggle",

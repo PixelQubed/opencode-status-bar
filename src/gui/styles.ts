@@ -23,6 +23,9 @@ const popShadow = "0 2px 6px rgb(0 0 0 / 0.07), 0 12px 32px rgb(0 0 0 / 0.14)"
 const wash = (selector: string, colour: string) => `${selector} { color: ${colour}; background: color-mix(in srgb, ${colour} 13%, transparent); }`
 
 export const styles = `
+/* The bar in a settings window, where the main window has its bottom strip: a last child of the window's column, full
+   width, so the bar inside it lays out exactly as it does in the strip. */
+.osb-preview-strip { flex-shrink: 0; display: flex; flex-direction: column; min-width: 0; }
 .osb-bar {
   /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
   --osb-font: var(--v2-font-family-sans, system-ui, sans-serif);

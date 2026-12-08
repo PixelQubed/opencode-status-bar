@@ -40,6 +40,10 @@
   with compact mode on loads as exactly that, with the same 26 px bar.
 - The tightest spacing (0 %, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
   area reads as its own; Tight had none between them. Below 50 % the bar is the shorter compact height.
+- When Settings opens in its own window, which has no bottom strip, the page draws the bar where the main window does:
+  below the page, outside it, full width and at the bottom edge. It is the same bar, laid out by the same code, so
+  what the preview shows is what the bar looks like in use; the harness checks that its widths, height and cell
+  positions match the main window's bar for default, tight, large and centred layouts.
 
 ### Each widget's own options
 - Everything about what one widget shows and how it judges its figures is now that widget's own option; the
@@ -127,6 +131,8 @@
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.
+  It also mounts the page as Desktop's settings window does, and its sample running sessions have the shape the
+  service gives them (the Activity detail lists them).
 
 ## 1.0.0 (2026-12-07)
 
