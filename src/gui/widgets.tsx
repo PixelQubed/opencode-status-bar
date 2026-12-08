@@ -9,7 +9,7 @@ import type { IconName } from "@opencode/plugin/gui"
 import { classifyBalance, hasReset, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
-import { providerShown, scopeOf, type ProviderStyle } from "../core/prefs"
+import { paddingOf, providerShown, scopeOf, type ProviderStyle } from "../core/prefs"
 import { total, type Tokens } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
@@ -80,6 +80,10 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   }
   function CellBody(c: Parameters<typeof Cell>[0]) {
     let el: HTMLButtonElement | undefined
+    const padding = () => {
+      const own = Number(env.opt(c.id, "padding"))
+      return Number.isFinite(own) && own !== prefs().density ? paddingOf(own) : undefined
+    }
     // Every label gives way at once, so the bar never labels some cells and not others.
     const labelGone = env.sheddable(c.id, "label", { stage: 1, priority: c.priority, group: "label" })
     return (
@@ -91,6 +95,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             data-widget={c.id}
             data-priority={c.priority}
             data-tone={c.tone}
+            data-case={env.opt(c.id, "labelCase") === "upper" ? "upper" : undefined}
+            // The widget's own padding, where it differs from the bar's density.
+            style={padding()}
             aria-haspopup="dialog"
             aria-expanded={hooks.isOpen(c.id)}
             aria-label={c.tip}

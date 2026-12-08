@@ -202,6 +202,6 @@ describe("options follow what governs them", () => {
   })
   test("the presentation comes first: it decides what the rest are", () => {
     expect(definitionsFor("clock")[0]!.key).toBe("presentation")
-    expect(definitionsFor("acme.thing").map(d => d.key)).toEqual(["presentation", "yield", "keep"])
+    expect(definitionsFor("acme.thing").map(d => d.key)).toEqual(["presentation", "labelCase", "padding", "yield", "keep"])
   })
 })

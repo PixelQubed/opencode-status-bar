@@ -77,6 +77,13 @@ function BarBody(props: BarProps) {
       if (!known) byKey.set(p.key, { key: p.key, rank: p.rank, order: at })
       else byKey.set(p.key, { key: p.key, rank: Math.min(known.rank, p.rank), order: Math.max(known.order, at) })
     }
+    // A fixed spacer set to give way gives up its width first, before any detail or widget. (Left to the browser it
+    // would shrink only with its own side, while the other side's widgets were already giving way.)
+    const slots = [...start(), ...centre(), ...end()]
+    slots.forEach((id, i) => {
+      const w = props.prefs().widgets.find(x => x.id === id)
+      if (kindOf(id) === "spacer" && w && !w.flex && env.opt(id, "whenTight") === "shrink") byKey.set(id, { key: id, rank: 0, order: i })
+    })
     const cells = cellOrder().flatMap((id, i) => {
       const w = widgets.widgetFor(id)
       // A widget's keep option: its own priority for the overflow menu, or pinned (last to go).
@@ -256,13 +263,25 @@ function BarBody(props: BarProps) {
 
   const Slot = (s: { id: string }) => {
     const item = () => props.prefs().widgets.find(w => w.id === s.id)
-    if (kindOf(s.id) === "divider") return <span class="osb-divider" data-item={s.id} data-off="" aria-hidden="true" />
+    // A divider's line and a spacer's behaviour are their own options; the defaults draw what they always drew.
+    const o = (key: string) => Number(env.opt(s.id, key))
+    if (kindOf(s.id) === "divider")
+      return (
+        <span
+          class="osb-divider"
+          data-item={s.id}
+          data-off=""
+          aria-hidden="true"
+          style={{ "--osb-line-o": String(o("lineOpacity") / 100), "--osb-line-w": `${o("lineWeight")}px`, "--osb-line-h": `${o("lineHeight")}px`, "--osb-line-m": `${o("lineMargin")}px` }}
+        />
+      )
     if (kindOf(s.id) === "spacer")
       return (
         <span
           class="osb-spacer"
           data-item={s.id}
           data-flex={item()?.flex ? "" : undefined}
+          data-shed={!item()?.flex && env.shedKeys().has(s.id) ? "" : undefined}
           style={item()?.flex ? undefined : { "--osb-spacer": `${Math.round(((item()?.width ?? 12) * props.prefs().size) / 100)}px` }}
           aria-hidden="true"
         />
@@ -329,7 +348,6 @@ function BarBody(props: BarProps) {
         // Size and spacing are percentages: their measurements are computed (core/prefs.ts barMetrics). A custom font
         // replaces the bar's type, with the app's own after it.
         style={{ ...barMetrics(props.prefs(), anyCentred(props.prefs())), ...(customFont() ? { "--osb-font": customFont()! } : {}) }}
-        data-case={props.prefs().labelCase}
         data-centred={centred() ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}

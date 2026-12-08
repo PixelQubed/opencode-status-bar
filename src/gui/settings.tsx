@@ -1,10 +1,9 @@
 /**
  * The bar's settings, on its own Settings page built from the host's settings components, so it looks and searches
- * like the app's own pages, in four tabs (Appearance, Widgets, Providers, Advanced). Every change applies at once;
- * nothing needs a restart. Appearance holds only what applies to the whole bar (its type, size and spacing); everything about one widget is in its
- * box on the Widgets tab. Widgets is the bar's layout: the left,
- * centre and right containers with their widgets, dividers and spacers, each widget's options in its box
- * (layout-editor.tsx).
+ * like the app's own pages, in three tabs (Widgets, Providers, Advanced). Every change applies at once; nothing needs
+ * a restart. Widgets is the bar: first its size, density and type, then the organiser (layout-editor.tsx) with the
+ * defaults for every widget, and the left, centre and right containers with their widgets, dividers and spacers, each
+ * with its options in its box. Advanced holds whether the bar is shown, refresh intervals and diagnostics.
  */
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -17,14 +16,12 @@ import { hasLogo } from "./provider-logos"
 import {
   ACP_REFRESH,
   DEFAULT_PREFS,
-  LABEL_CASES,
+  DENSITY_RANGE,
   MAX_FONT,
   MAX_PROVIDER_NAME,
   PROVIDER_ICONS,
   SIZE_RANGE,
-  SPACING_RANGE,
   TYPEFACES,
-  type LabelCase,
   type Typeface,
   GIT_REFRESH,
   STALE_CHOICES,
@@ -39,13 +36,12 @@ import {
 } from "../core/prefs"
 import type { Status } from "./status"
 import type { SourceHealth } from "../core/telemetry"
-import { anyOverrides, resetOptions } from "../core/widget-options"
 import { LayoutEditor } from "./layout-editor"
 import { Slider } from "./slider"
 
 export const PAGE = "status-bar"
 
-export const TABS = ["appearance", "widgets", "providers", "advanced"] as const
+export const TABS = ["widgets", "providers", "advanced"] as const
 export type Tab = (typeof TABS)[number]
 
 export interface PrefsStore {
@@ -162,7 +158,7 @@ export function SettingsView(props: {
 
   // ---- Tabs. Every panel stays laid out (inactive ones clipped and inert), so the host's settings search can still
   // find a row on another tab; when it marks one, the page switches to that tab and brings the row into view.
-  const [tab, setTab] = createSignal<Tab>("appearance")
+  const [tab, setTab] = createSignal<Tab>("widgets")
   const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {}
   const select = (next: Tab, focus = false) => {
     setTab(next)
@@ -269,14 +265,15 @@ export function SettingsView(props: {
       </div>
 
       <div class="osb-panels" ref={panels}>
-        <Panel id="appearance">
-          <ctx.ui.SettingsSection title={t("settings.section.bar")}>
-            <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
-              <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
+        <Panel id="widgets">
+          {/* The bar's own look: no heading, as it is the first thing the tab shows. */}
+          <ctx.ui.SettingsSection>
+            <ctx.ui.SettingsRow id="size" title={t("settings.size")} description={t("settings.size.description")}>
+              <Slider label={t("settings.size")} value={p().size} range={SIZE_RANGE} onChange={size => save({ size })} />
             </ctx.ui.SettingsRow>
-          </ctx.ui.SettingsSection>
-
-          <ctx.ui.SettingsSection title={t("settings.section.look")}>
+            <ctx.ui.SettingsRow id="density" title={t("settings.density")} description={t("settings.density.description")}>
+              <Slider label={t("settings.density")} value={p().density} range={DENSITY_RANGE} onChange={density => save({ density })} />
+            </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="typeface" title={t("settings.typeface")} description={t("settings.typeface.description")}>
               <ctx.ui.Select<Typeface> label={t("settings.typeface")} value={p().typeface} options={choice(TYPEFACES, v => `settings.typeface.${v}`)} onChange={typeface => save({ typeface })} />
             </ctx.ui.SettingsRow>
@@ -295,19 +292,8 @@ export function SettingsView(props: {
                 />
               </ctx.ui.SettingsRow>
             </Show>
-            <ctx.ui.SettingsRow id="size" title={t("settings.size")} description={t("settings.size.description")}>
-              <Slider label={t("settings.size")} value={p().size} range={SIZE_RANGE} onChange={size => save({ size })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="spacing" title={t("settings.spacing")} description={t("settings.spacing.description")}>
-              <Slider label={t("settings.spacing")} value={p().spacing} range={SPACING_RANGE} onChange={spacing => save({ spacing })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="label-case" title={t("settings.labelCase")} description={t("settings.labelCase.description")}>
-              <ctx.ui.Select<LabelCase> label={t("settings.labelCase")} value={p().labelCase} options={choice(LABEL_CASES, v => `settings.labelCase.${v}`)} onChange={labelCase => save({ labelCase })} />
-            </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
-        </Panel>
 
-        <Panel id="widgets">
           <ctx.ui.SettingsSection title={t("settings.section.widgets")} footer={<span>{t("settings.widgets.footer")}</span>}>
             <LayoutEditor
               ctx={ctx}
@@ -320,14 +306,6 @@ export function SettingsView(props: {
               extra={props.extra}
               providers={() => providerIds().map(pid => ({ id: pid, name: rowOf(pid).name }))}
             />
-          </ctx.ui.SettingsSection>
-
-          <ctx.ui.SettingsSection title={t("settings.section.widgetOptions")} footer={<span>{t("settings.widgetOptions.footer")}</span>}>
-            <ctx.ui.SettingsRow id="reset-options" title={t("opt.resetAll")} description={t("opt.resetAll.description")}>
-              <ctx.ui.Button size="small" icon="reset" disabled={!anyOverrides(p())} onClick={() => save({ widgetOptions: resetOptions(p().widgetOptions) })}>
-                {t("opt.resetAll.action")}
-              </ctx.ui.Button>
-            </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
         </Panel>
         <Panel id="providers">
@@ -424,6 +402,12 @@ export function SettingsView(props: {
         </Panel>
 
         <Panel id="advanced">
+          <ctx.ui.SettingsSection>
+            <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
+              <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
+            </ctx.ui.SettingsRow>
+          </ctx.ui.SettingsSection>
+
           <ctx.ui.SettingsSection title={t("settings.section.refresh")} footer={<span>{t("settings.refresh.footer")}</span>}>
             <ctx.ui.SettingsRow id="git-refresh" title={t("settings.gitRefresh")} description={t("settings.gitRefresh.description")}>
               <ctx.ui.Select<GitRefresh> label={t("settings.gitRefresh")} value={p().gitRefresh} options={choice(GIT_REFRESH, v => `settings.gitRefresh.${v}`)} onChange={gitRefresh => save({ gitRefresh })} />

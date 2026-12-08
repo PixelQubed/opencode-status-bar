@@ -18,7 +18,7 @@ export function titleCase(text: string): string {
     .join(" ")
 }
 
-const WIDGET_IDS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"]
+const WIDGET_IDS = ["divider", "spacer", "server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"]
 /** Keys under `settings.` and `opt.` that are not titles: descriptions, buttons, formats and messages. */
 const NOT_TITLES = new Set(["settings.description", "settings.tabs", "settings.minutes", "settings.hours", "settings.reset", "opt.title", "opt.own", "opt.family", "opt.inherited", "opt.default", "opt.resetOne", "opt.resetWidget", "opt.resetWidgetNamed", "opt.resetProvider", "opt.characters"])
 
@@ -28,10 +28,10 @@ export function isTitleKey(key: string, optionKeys: ReadonlySet<string>): boolea
   const parts = key.split(".")
   if (parts[0] === "widget") return parts.length === 2
   if (parts[0] === "settings") return parts.length === 2 || (parts.length === 3 && (parts[1] === "tab" || parts[1] === "section"))
-  if (parts[0] === "layout") return key === "layout.divider" || key === "layout.spacer"
+  if (parts[0] === "layout") return ["layout.divider", "layout.spacer", "layout.every", "layout.gap", "layout.spacer.kindName", "layout.spacer.widthName"].includes(key)
   if (parts[0] === "diag") return ["diag.server", "diag.status", "diag.bar", "diag.contributions"].includes(key)
   if (parts[0] === "opt") {
-    if (parts.length === 2) return optionKeys.has(parts[1]!) || parts[1] === "scope" || parts[1] === "resetAll"
+    if (parts.length === 2) return optionKeys.has(parts[1]!) || parts[1] === "scope"
     return parts.length === 3 && WIDGET_IDS.includes(parts[1]!) && optionKeys.has(parts[2]!)
   }
   return false

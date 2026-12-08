@@ -50,14 +50,13 @@
   sides hold and takes the room it needs first; each side has half of what is left and gives way within it. A bar
   with nothing in the centre is laid out exactly as before. A centred widget is stored as the right side plus
   `centre: true`, so an earlier version reading the store puts it on the right instead of failing to read it.
-- Size and spacing are sliders, in percent: size from 80 % to 130 % of the medium size, spacing from 0 % to 200 % of
-  the normal spacing. The earlier steps sit on the sliders and draw exactly what they drew (small, medium and large at
-  90, 100 and 110 %; loose spacing at 200 %). The ring weight is each widget's gauge thickness now (see Gauges), and
+- Size and density are sliders, in percent: size from 80 % to 130 % of the medium size, density from 0 % to 200 % of
+  the normal room inside widgets (it replaces Spacing; see Settings). The earlier steps sit on the sliders and draw
+  exactly what they drew (small, medium and large at 90, 100 and 110 %; loose spacing at 200 %). The ring weight is each widget's gauge thickness now (see Gauges), and
   thin and bold become 65 % and 150 % there.
-- Compact mode is gone: its spacing is 50 % on the spacing slider (below 100 % the bar is also shorter, as compact
-  mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
+- Compact mode is gone: its spacing is 50 % density (below 100 % the bar is also shorter, as compact mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
   with compact mode on loads as exactly that, with the same 26 px bar.
-- The tightest spacing (0 %, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
+- The tightest spacing (0 % density with a 1 px gap, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
   area reads as its own; Tight had none between them. Below 50 % the bar is the shorter compact height.
 - When Settings opens in its own window, which has no bottom strip, the page draws the bar where the main window does:
   below the page, outside it, full width and at the bottom edge. It is the same bar, laid out by the same code, so
@@ -135,6 +134,28 @@
   height at every size and thickness and stays centred on its line.
 
 ### Settings
+- Three tabs: Widgets (now first), Providers and Advanced. The Appearance tab is gone: the bar's size, density and
+  type head the Widgets tab, without a heading of their own, above the organiser; **Show the Status Bar** is the first
+  row of Advanced; the label style is each widget's own option (Detailed presentation shows labels); the separate
+  Widget Options section and its reset are gone (the reset is in Every Widget).
+- **Density** replaces Spacing. It sets the room inside widgets and the height of the bar (below 100 % the bar is
+  shorter), not the room between them. The room between items is **Gap Between Items** (0 to 12 px) in the organiser,
+  and spacers and dividers add their own; nothing adds a divider or a spacer for you. A widget can have its own
+  **Padding**, which otherwise follows the density.
+- **Every Widget**, the first box in the organiser, holds the gap and the defaults every widget takes where it has
+  no choice of its own: presentation, label style, the gauge and its shape, colour, animation and narrow-window
+  behaviour, each listed while some widget in the bar uses it. A lock beside each enforces it: every widget it
+  applies to then takes it, its own choice shown locked and kept, and releasing the lock gives each widget its own
+  choice back. In a widget's box a dot marks its own choice and a square an enforced one; the name's tooltip says
+  where each value comes from (its own, every allowance's, Every Widget's, enforced, or the default).
+- Dividers and spacers open like widgets. A divider's line has a strength (opacity), thickness, height and padding
+  on each side; a fixed spacer its width and what it does when room runs out (keep its width, or give it up before
+  any detail or widget gives way). Their defaults draw what they always drew.
+- Existing setups keep their look: a store from before this version gets a density equal to its spacing and the gap
+  the spacing drew (kept to the tenth of a pixel), so the bar measures exactly as before at every spacing, and an
+  upper-case label style becomes the default label style for every widget. The new values are stored under new keys
+  (`densityPct`, `gapPx`, `widgetDefaults`, `widgetEnforced`); `spacingPct`, `spacing` and `labelCase` are still
+  written from them for an earlier version.
 - Settings titles (tabs, sections, rows, widget names and option names) are in title case ("Type of Tuning"); their
   descriptions and choices stay in sentence case. A test keeps new titles to it.
 - Look, Type: a custom font, by name, installed on the computer (several, comma-separated, are tried in order), with

@@ -76,12 +76,23 @@ export const styles = `
 .osb-group > :not(:empty) ~ :not(:empty) { margin-inline-start: var(--osb-gap); }
 /* A placed divider: the gap on each side of a 1 px line, so it is centred between its widgets. It is empty, so the
    gap rule above passes over it; the bar hides it (data-off) without a shown widget on one of its sides. */
-.osb-divider { width: 1px; height: 12px; margin-inline-start: var(--osb-gap); background: var(--v2-border-border-muted); flex-shrink: 0; }
+.osb-divider {
+  width: var(--osb-line-w, 1px);
+  height: var(--osb-line-h, 12px);
+  max-height: var(--osb-cell-h);
+  opacity: var(--osb-line-o, 1);
+  margin-inline: calc(var(--osb-gap) + var(--osb-line-m, 0px)) var(--osb-line-m, 0px);
+  border-radius: calc(var(--osb-line-w, 1px) / 2);
+  background: var(--v2-border-border-muted);
+  flex-shrink: 0;
+}
 .osb-divider[data-off] { display: none; }
 /* A spacer: room the user placed, added to the gap. A fixed one keeps its width; a flexible one takes what its side
    has left over, and gives it back first when the window narrows. */
 .osb-spacer { flex: 0 0 var(--osb-spacer, 12px); align-self: stretch; }
 .osb-spacer[data-flex] { flex: 1 1 0; min-width: 0; }
+/* A fixed spacer set to give way when room runs out: the bar's fit takes its width first, before any widget gives way. */
+.osb-spacer[data-shed] { flex-basis: 0; }
 /* A side with a flexible spacer reaches to the other side (or to the centre group), so the spacer has room to take. */
 .osb-group:has(> .osb-spacer[data-flex]) { flex: 1 1 auto; }
 .osb-group[data-side="end"]:has(> .osb-spacer[data-flex]) { margin-inline-start: 0; }
@@ -142,7 +153,7 @@ export const styles = `
   font-weight: 500;
   opacity: 0.7;
 }
-.osb-bar[data-case="upper"] .osb-label {
+.osb-cell[data-case="upper"] .osb-label {
   font-size: 0.91em;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -452,7 +463,15 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-opt { display: flex; align-items: center; justify-content: space-between; }
 .osb-opt-control { display: flex; align-items: center; gap: 2px; flex: none; }
 .osb-opt-reset[data-hidden] { visibility: hidden; }
-@media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before { background: Highlight; } }
+/* An option enforced for every widget: a square before its name rather than a dot (the shape tells them apart, not
+   only the colour), its control locked. In Every Widget the square marks the options the lock is on. */
+.osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name { color: var(--v2-text-text-base); }
+.osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 1.5px; vertical-align: 0; background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); }
+@media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before, .osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name::before { background: Highlight; } }
+/* An enforcing lock in Every Widget is drawn pressed, in the accent colour. */
+.osb-every .osb-opt[data-enforced] .osb-opt-reset button[aria-pressed="true"] { color: var(--v2-text-text-interactive, Highlight); }
+/* Every Widget: shaped like a widget's box, its icon where a widget's grip is. */
+.osb-every-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--v2-text-text-muted); }
 @media (prefers-reduced-motion: reduce) { .osb-layout, .osb-layout * { transition: none !important; } }
 :root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout * { transition: none !important; }
 .osb-g[data-motion="off"] *, :root[data-motion="reduce"] .osb-g * { transition: none !important; }.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }

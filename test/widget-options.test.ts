@@ -42,7 +42,7 @@ describe("allowance options", () => {
 
 describe("contributed widgets", () => {
   test("have the layout options only", () => {
-    expect(definitionsFor("acme.build").map(d => d.key)).toEqual(["presentation", "yield", "keep"])
+    expect(definitionsFor("acme.build").map(d => d.key)).toEqual(["presentation", "labelCase", "padding", "yield", "keep"])
     expect(optionOf(withOptions({ "acme.build": { keep: "pinned" } }), "acme.build", "keep")).toBe("pinned")
     expect(optionOf(DEFAULT_PREFS, "acme.build", "gauge")).toBeUndefined()
   })

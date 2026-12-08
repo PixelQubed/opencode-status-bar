@@ -67,7 +67,7 @@ or left.
 | ![Rings with names](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-ring-names.png) | Rings holding a small icon, with the name. |
 | ![Ring percentages](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-ring-percent.png) | Rings holding their percentage. |
 | ![Detailed](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-detailed.png) | Detailed presentation: text labels and each window's figure (`5h 64% · wk 87%`). |
-| ![Compact](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-compact.png) | 50 % spacing (a shorter bar) and the allowances' compact presentation: one gauge per provider, no countdowns. |
+| ![Compact](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-compact.png) | 50 % density (a shorter bar) and the allowances' compact presentation: one gauge per provider, no countdowns. |
 
 Whatever the setting, the bar measures itself and thins the allowances step by step as the window narrows (countdowns,
 then one gauge per provider, then the logo alone) before anything is clipped; low-priority widgets then move into a
@@ -149,24 +149,26 @@ Live figures always win; detail views stay closed meanwhile; leaving the page re
 When Settings opens in its own window, which has no bottom strip, the page draws the same bar at that window's
 bottom edge, below the page, exactly where the main window has it.
 
-Four tabs (arrow keys move between them; settings search opens the right tab and row):
+Three tabs (arrow keys move between them; settings search opens the right tab and row):
 
-- **Appearance**, only what applies to the whole bar: show or hide it; type (OpenCode's, monospace, or a custom font
-  installed on your computer); size and spacing as percentage sliders; label style. Everything about one widget,
-  its presentation and gauge included, is in its box on the Widgets tab.
-- **Widgets**: a layout editor with three containers, Left, Centre and Right, holding the bar's widgets, dividers and
+- **Widgets**: first the bar's size, density (the room inside widgets and the bar's height) and type (OpenCode's,
+  monospace, or a custom font installed on your computer); then a layout editor with three containers, Left, Centre and Right, holding the bar's widgets, dividers and
   spacers in order. Drag an item by its grip (the eight dots at its left) within a container or to another, an empty
   one included; or focus the grip and use Up and Down (one place, on into the next container), Page Up and Page Down
   (the container before or after), Home and End. Each container's **+** adds a widget, a divider, a fixed spacer (2 to
   64 px) or a flexible one that takes the room to spare; the button at an item's right removes it. Click a widget to
-  open its options; every change shows on the bar at once. A divider shows only between two widgets with
-  something to show. **Reset every widget's options** returns all their options to the defaults.
+  open its options; every change shows on the bar at once. Dividers open to their line (strength, thickness,
+  height, padding) and fixed spacers to their width and whether they give way first when room runs out. A divider
+  shows only between two widgets with something to show. The first box, **Every Widget**, holds the gap between
+  items and the defaults every widget takes where it has no choice of its own (presentation, label style, gauge and
+  the rest); the lock beside one enforces it for every widget until released, when each widget's own choice returns.
+  Its reset returns every widget's options to the defaults.
 - **Providers**: which providers to show (those in use, or all with figures), whether to leave out providers that have
   not reported (on) and the stale limit; then each provider with its state (reporting, waiting, unavailable, failing
   or off) and the reason, a display name and a mark (its own logo by default, any of OpenCode's provider logos, its
   initial or a host icon); then the usage sources: provider usage addresses (on), each with its state and, when it does
   not apply, why.
-- **Advanced**: how often the working tree, the Antigravity cooldown and OpenCode's own meters are read, and
+- **Advanced**: whether the bar is shown; how often the working tree, the Antigravity cooldown and OpenCode's own meters are read, and
   diagnostics: what the plugin currently holds (timers, listeners, observers, channels, subscriptions). Hiding the bar
   or disabling the plugin releases all of it.
 

@@ -1,13 +1,29 @@
 /**
  * One widget's options, in its box in the layout editor: a compact grid, each option its name and control on one
  * line. Every change saves at once, and the bar (the preview) shows it. An option set for this widget is marked and
- * has its own reset; its description and whether it follows the default are its name's tooltip. Allowances have a set
- * of options for every provider and one per provider over it.
+ * has its own reset; its description and where its value comes from are its name's tooltip. An option enforced for
+ * every widget shows the enforced value, locked, with the widget's own choice kept for when it is no longer enforced.
+ * Allowances have a set of options for every provider and one per provider over it.
+ *
+ * `EveryWidgetOptions` is the same grid for the defaults every widget takes, each with a lock that enforces it.
  */
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Prefs } from "../core/prefs"
-import { applies, definitionsFor, familyOf, optionOf, setOption, sourceOf, type OptionDef, type OptionValue } from "../core/widget-options"
+import {
+  applies,
+  definitionsFor,
+  everyApplies,
+  familyOf,
+  globalDefinitions,
+  globalOf,
+  isEnforced,
+  optionOf,
+  setOption,
+  sourceOf,
+  type OptionDef,
+  type OptionValue,
+} from "../core/widget-options"
 import { i18n } from "../i18n"
 import { Slider } from "./slider"
 
@@ -30,6 +46,37 @@ function valueLabel(t: T, family: string, def: OptionDef, value: OptionValue) {
   return optionCopy(t, family, def.key, `.${value}`)
 }
 
+/** An option's description: its widget's own wording, else the shared one. */
+const helpOf = (t: T, family: string, key: string) => {
+  const own = `opt.${family}.${key}.description`
+  const shared = `opt.${key}.description`
+  return has(own) ? t(own) : has(shared) ? t(shared) : undefined
+}
+
+/** One option's control: a slider, a choice or a switch. */
+function Control(c: { ctx: Context; t: T; family: string; def: OptionDef; value: OptionValue; disabled?: boolean; onChange: (value: OptionValue) => void }): JSX.Element {
+  const ui = c.ctx.ui
+  const label = () => optionCopy(c.t, c.family, c.def.key)
+  if (c.def.kind === "range") {
+    const format = (v: number) => (c.def.unit === "px" ? c.t("layout.px", { count: v }) : c.def.unit === "count" ? String(v) : `${v} %`)
+    return <Slider label={label()} value={Number(c.value)} range={c.def.range!} format={format} disabled={c.disabled} onChange={v => c.onChange(v)} />
+  }
+  return (
+    <Show when={c.def.kind === "choice"} fallback={<ui.Switch checked={c.value === true} label={label()} hideLabel disabled={c.disabled} onChange={v => c.onChange(v)} />}>
+      <ui.Select
+        label={label()}
+        value={String(c.value)}
+        disabled={c.disabled}
+        options={(c.def.choices ?? []).map(v => ({ value: String(v), label: valueLabel(c.t, c.family, c.def, v) }))}
+        onChange={v => {
+          const chosen = (c.def.choices ?? []).find(x => String(x) === v)
+          if (chosen !== undefined) c.onChange(chosen)
+        }}
+      />
+    </Show>
+  )
+}
+
 export function WidgetOptions(props: {
   ctx: Context
   t: T
@@ -40,7 +87,10 @@ export function WidgetOptions(props: {
   name: string
   /** For allowances: the providers there are, to give one its own options. */
   providers?: () => readonly { id: string; name: string }[]
-
+  /** Options left out here (a flexible spacer has no behaviour when room runs out). */
+  exclude?: (key: string) => boolean
+  /** Controls before the options (a spacer's kind and width, kept in the layout). */
+  before?: JSX.Element
 }) {
   const { ctx, t } = props
   const ui = ctx.ui
@@ -49,86 +99,126 @@ export function WidgetOptions(props: {
   const family = () => familyOf(target())
   const defs = createMemo(() => definitionsFor(target()))
   const set = (key: string, value: OptionValue | undefined) => props.save({ widgetOptions: setOption(props.prefs().widgetOptions, target(), key, value) })
-  const own = (key: string) => sourceOf(props.prefs(), target(), key) === "own"
-
-  const Control = (c: { def: OptionDef }): JSX.Element => {
-    const label = () => optionCopy(t, family(), c.def.key)
-    const value = () => optionOf(props.prefs(), target(), c.def.key)!
-    if (c.def.kind === "range") {
-      const format = (v: number) => (c.def.unit === "px" ? t("layout.px", { count: v }) : c.def.unit === "count" ? String(v) : `${v} %`)
-      return <Slider label={label()} value={Number(value())} range={c.def.range!} format={format} onChange={v => set(c.def.key, v)} />
-    }
-    return (
-      <Show
-        when={c.def.kind === "choice"}
-        fallback={<ui.Switch checked={value() === true} label={label()} hideLabel onChange={v => set(c.def.key, v)} />}
-      >
-        <ui.Select
-          label={label()}
-          value={String(value())}
-          options={(c.def.choices ?? []).map(v => ({ value: String(v), label: valueLabel(t, family(), c.def, v) }))}
-          onChange={v => {
-            const chosen = (c.def.choices ?? []).find(x => String(x) === v)
-            if (chosen !== undefined) set(c.def.key, chosen)
-          }}
-        />
-      </Show>
-    )
-  }
-
+  const source = (key: string) => sourceOf(props.prefs(), target(), key)
+  const own = (key: string) => source(key) === "own"
   const sourceText = (key: string, def: OptionDef) => {
-    const source = sourceOf(props.prefs(), target(), key)
-    return source === "own" ? t("opt.own") : source === "family" ? t("opt.family") : def.follows ? t("opt.inherited") : t("opt.default")
-  }
-  /** An option's description: its widget's own wording, else the shared one. */
-  const helpOf = (key: string) => {
-    const own = `opt.${family()}.${key}.description`
-    const shared = `opt.${key}.description`
-    return has(own) ? t(own) : has(shared) ? t(shared) : undefined
+    const s = source(key)
+    // An own choice set aside while the option is enforced is kept: say so.
+    if (s === "enforced") return props.prefs().widgetOptions[target()]?.[key] !== undefined ? t("opt.enforced.kept") : t("opt.enforced")
+    return s === "own" ? t("opt.own") : s === "family" ? t("opt.family") : s === "every" ? t("opt.every") : def.follows ? t("opt.inherited") : t("opt.default")
   }
 
   return (
-      <div class="osb-opts" data-inline="">
-        <Show when={props.providers && props.providers().length > 0}>
-          <div class="osb-opts-scope">
-            <span class="osb-opt-name">{t("opt.scope")}</span>
-            <span class="osb-opt-control">
-              <ui.Select
-                label={t("opt.scope")}
-                value={target()}
-                options={[{ value: props.id, label: t("opt.scope.all") }, ...props.providers!().map(p => ({ value: `${props.id}:${p.id}`, label: p.name }))]}
-                onChange={setTarget}
-              />
-              {/* The room an option's reset takes, so this control lines up with theirs. */}
-              <span class="osb-opt-reset" data-hidden="" aria-hidden="true">
-                <ui.IconButton icon="reset" size="small" variant="ghost" label="" disabled />
-              </span>
+    <div class="osb-opts" data-inline="">
+      <Show when={props.providers && props.providers().length > 0}>
+        <div class="osb-opts-scope">
+          <span class="osb-opt-name">{t("opt.scope")}</span>
+          <span class="osb-opt-control">
+            <ui.Select
+              label={t("opt.scope")}
+              value={target()}
+              options={[{ value: props.id, label: t("opt.scope.all") }, ...props.providers!().map(p => ({ value: `${props.id}:${p.id}`, label: p.name }))]}
+              onChange={setTarget}
+            />
+            {/* The room an option's reset takes, so this control lines up with theirs. */}
+            <span class="osb-opt-reset" data-hidden="" aria-hidden="true">
+              <ui.IconButton icon="reset" size="small" variant="ghost" label="" disabled />
             </span>
-          </div>
-        </Show>
-        <div class="osb-opts-grid">
-          {/* Only the options that apply as the others stand: a gauge's shape lists only what its style uses, a detail
-              only what the presentation shows. */}
-          <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g && applies(props.prefs(), target(), d)))}>
-            {def => {
-              const label = () => optionCopy(t, family(), def.key)
-              return (
-                <div class="osb-opt" data-own={own(def.key) ? "" : undefined} data-kind={def.kind}>
-                  <span class="osb-opt-name" title={[helpOf(def.key), sourceText(def.key, def)].filter(Boolean).join(" · ")}>
-                    {label()}
-                  </span>
-                  <span class="osb-opt-control">
-                    <Control def={def} />
+          </span>
+        </div>
+      </Show>
+      <div class="osb-opts-grid">
+        {props.before}
+        {/* Only the options that apply as the others stand: a gauge's shape lists only what its style uses, a detail
+            only what the presentation shows. */}
+        <For each={GROUPS.flatMap(g => defs().filter(d => d.group === g && !props.exclude?.(d.key) && applies(props.prefs(), target(), d)))}>
+          {def => {
+            const label = () => optionCopy(t, family(), def.key)
+            const enforced = () => source(def.key) === "enforced"
+            return (
+              <div class="osb-opt" data-own={own(def.key) ? "" : undefined} data-enforced={enforced() ? "" : undefined} data-kind={def.kind}>
+                <span class="osb-opt-name" title={[helpOf(t, family(), def.key), sourceText(def.key, def)].filter(Boolean).join(" · ")}>
+                  {label()}
+                </span>
+                <span class="osb-opt-control">
+                  <Control ctx={ctx} t={t} family={family()} def={def} value={optionOf(props.prefs(), target(), def.key)!} disabled={enforced()} onChange={v => set(def.key, v)} />
+                  <Show
+                    when={!enforced()}
+                    fallback={
+                      <span class="osb-opt-reset osb-opt-lock" title={t("opt.enforced")}>
+                        <ui.IconButton icon="lock" size="small" variant="ghost" label={t("opt.enforced.named", { option: label() })} disabled />
+                      </span>
+                    }
+                  >
                     <span class="osb-opt-reset" data-hidden={own(def.key) ? undefined : ""}>
                       <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
                     </span>
-                  </span>
-                </div>
-              )
-            }}
-          </For>
-        </div>
+                  </Show>
+                </span>
+              </div>
+            )
+          }}
+        </For>
       </div>
-    )
+    </div>
+  )
+}
 
+/**
+ * The defaults every widget takes where it has no choice of its own, each with a lock that enforces it for every
+ * widget it applies to. Releasing the lock gives each widget its own choice back.
+ */
+export function EveryWidgetOptions(props: { ctx: Context; t: T; prefs: () => Prefs; save: (patch: Partial<Prefs>) => void; children?: JSX.Element }) {
+  const { ctx, t } = props
+  const ui = ctx.ui
+  const defaultOf = (key: string) => globalOf(props.prefs(), key) ?? globalDefinitions().find(g => g.key === key)?.default(props.prefs())
+  const setDefault = (key: string, value: OptionValue | undefined) => {
+    const next: Record<string, OptionValue> = { ...props.prefs().widgetDefaults }
+    if (value === undefined) delete next[key]
+    else next[key] = value
+    props.save({ widgetDefaults: next })
+  }
+  const setEnforced = (key: string, on: boolean) => {
+    const was = props.prefs().widgetEnforced.filter(k => k !== key)
+    props.save({ widgetEnforced: on ? [...was, key] : was })
+  }
+  // Listed as they apply to the widgets in the bar: a ring's centre only while a widget draws a ring.
+  const listed = createMemo(() => globalDefinitions().filter(d => everyApplies(props.prefs(), d)))
+  return (
+    <div class="osb-opts" data-inline="">
+      <div class="osb-opts-grid">
+        {props.children}
+        <For each={listed()}>
+          {def => {
+            const label = () => optionCopy(t, "every", def.key)
+            const set = () => globalOf(props.prefs(), def.key) !== undefined
+            const locked = () => isEnforced(props.prefs(), def.key)
+            return (
+              <div class="osb-opt" data-own={set() ? "" : undefined} data-enforced={locked() ? "" : undefined} data-kind={def.kind}>
+                <span class="osb-opt-name" title={[helpOf(t, "every", def.key), locked() ? t("opt.every.enforced") : t("opt.every.default")].filter(Boolean).join(" · ")}>
+                  {label()}
+                </span>
+                <span class="osb-opt-control">
+                  <Control ctx={ctx} t={t} family="every" def={def} value={defaultOf(def.key)!} onChange={v => setDefault(def.key, v)} />
+                  <span class="osb-opt-reset">
+                    <ui.IconButton
+                      icon="lock"
+                      size="small"
+                      variant="ghost"
+                      pressed={locked()}
+                      label={t(locked() ? "opt.every.release" : "opt.every.enforce", { option: label() })}
+                      onClick={() => setEnforced(def.key, !locked())}
+                    />
+                  </span>
+                  <span class="osb-opt-reset" data-hidden={set() ? undefined : ""}>
+                    <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!set()} onClick={() => setDefault(def.key, undefined)} />
+                  </span>
+                </span>
+              </div>
+            )
+          }}
+        </For>
+      </div>
+    </div>
+  )
 }

@@ -75,6 +75,12 @@ const prefsSchema = Schema.Struct({
   // and the custom font's names.
   face: optional(Schema.Literals(["host", "mono", "custom"])),
   font: optional(Schema.String),
+  // Revision 5: Density (where Spacing was) and the gap between items; the defaults for every widget and the options
+  // enforced for every widget.
+  densityPct: optional(Schema.Number),
+  gapPx: optional(Schema.Number),
+  widgetDefaults: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
+  widgetEnforced: optional(Schema.Array(Schema.String)),
 })
 
 export default Plugin.define({
@@ -124,11 +130,10 @@ export default Plugin.define({
         { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native custom family" },
         { id: "font", title: ctx.t("settings.font"), keywords: "status bar custom font family typeface name installed" },
         { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
-        { id: "spacing", title: ctx.t("settings.spacing"), keywords: "status bar spacing gap padding tight loose compact dense slider" },
-        { id: "label-case", title: ctx.t("settings.labelCase"), keywords: "status bar labels uppercase sentence case" },
+        { id: "density", title: ctx.t("settings.density"), keywords: "status bar density spacing padding compact dense tight loose height slider" },
         { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed" },
+        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed every widget defaults enforce lock override gap label style uppercase padding divider line opacity thickness height spacer shrink" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },
