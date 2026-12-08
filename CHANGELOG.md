@@ -30,6 +30,14 @@
   reset to follow the global setting again. Allowances have options for every provider and per provider. Choices are
   stored sparsely in a new optional `widgetOptions` key, so stores from 1.0 load unchanged and look exactly as before;
   unknown or invalid entries are dropped when read.
+- Each row in the Widgets tab has an options button that opens that widget's options beside it. Every change applies
+  to the bar at once. Each option says whether it follows the bar's setting, has its own default, or is set for this
+  widget (or, for one provider's allowance, for every provider), and can be returned to its default on its own. A
+  widget's options, one provider's, or every widget's can be reset together. A dot on the button marks a widget with
+  options of its own. Places, sides and switches are not touched by these resets.
+- Dividers can be placed among the widgets from the Widgets tab ("Add a divider"), moved and switched like a widget,
+  and removed; up to 12. A divider shows only between two widgets that have something to show.
+- The global settings section of the Widgets tab is now "Every widget": the defaults each widget follows.
 
 ### Git branch
 - The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and

@@ -94,7 +94,7 @@ export class ContribRegistry {
     if (!widget || typeof widget !== "object") return { ok: false, reason: "not an object" }
     const id = widget.id
     if (typeof id !== "string" || !CONTRIBUTED_ID.test(id)) return { ok: false, reason: "invalid id" }
-    if (RESERVED.has(id) || id.startsWith("allowance:")) return { ok: false, reason: "reserved id" }
+    if (RESERVED.has(id) || id.startsWith("allowance:") || id.startsWith("divider:")) return { ok: false, reason: "reserved id" }
     if (typeof widget.label !== "string" || clamp(widget.label, LIMITS.label) === "") return { ok: false, reason: "missing label" }
     if (typeof widget.text !== "function") return { ok: false, reason: "missing text()" }
     if (!this.entries.has(id) && this.entries.size >= LIMITS.contributions) return { ok: false, reason: "too many contributions" }

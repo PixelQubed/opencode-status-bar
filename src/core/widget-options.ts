@@ -29,11 +29,19 @@ export interface OptionDef {
   readonly choices?: readonly OptionValue[]
   /** The value while the user has not chosen one: usually read from the global settings. */
   default(prefs: Prefs): OptionValue
+  /** Whether that default is one of the bar's own settings (else a fixed value). */
+  readonly follows: boolean
   /** The settings group it is listed under. */
   readonly group: "show" | "layout" | "judge"
 }
 
-const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean)): OptionDef => ({ key, kind: "bool", group, default: typeof d === "function" ? d : () => d })
+const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean)): OptionDef => ({
+  key,
+  kind: "bool",
+  group,
+  default: typeof d === "function" ? d : () => d,
+  follows: typeof d === "function",
+})
 /** `choices` may be a function, read when used: prefs.ts imports this module, so its lists are not there yet at load. */
 const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], choices: readonly T[] | (() => readonly T[]), d: T | ((p: Prefs) => T)): OptionDef => ({
   key,
@@ -43,6 +51,7 @@ const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], c
   },
   group,
   default: typeof d === "function" ? (d as (p: Prefs) => T) : () => d,
+  follows: typeof d === "function",
 })
 
 /** Every widget, built-in or contributed, has these. */

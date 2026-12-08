@@ -11,7 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
-import { hideHostContext, side, type Prefs } from "../core/prefs"
+import { hideHostContext, isDivider, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
@@ -209,6 +209,13 @@ function BarBody(props: BarProps) {
 
   const Slot = (s: { id: string }) => {
     const on = () => props.prefs().widgets.find(w => w.id === s.id)?.on === true
+    // A divider the user placed: drawn only between two widgets that show (styles.ts), never at an edge or alone.
+    if (isDivider(s.id))
+      return (
+        <span class="osb-slot" data-slot={s.id} data-divider="" aria-hidden="true">
+          <span class="osb-divider" />
+        </span>
+      )
     return (
       <span class="osb-slot" data-slot={s.id} data-leaving={leaving().has(s.id) && !on() ? "" : undefined}>
         <For each={widgets.cellIds(s.id)}>

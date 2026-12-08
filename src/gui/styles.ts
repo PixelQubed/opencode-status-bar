@@ -114,6 +114,12 @@ export const styles = `
   background: var(--v2-border-border-muted);
   flex-shrink: 0;
 }
+/* A divider the user placed among the widgets shows only with a widget before and after it in its group. */
+.osb-slot[data-divider] { display: none; }
+.osb-group > .osb-slot:not(:empty):not([data-divider]) ~ .osb-slot[data-divider]:has(~ .osb-slot:not(:empty):not([data-divider])) { display: inline-flex; }
+/* With dividers between every widget (Appearance), placed ones would double them. */
+.osb-bar[data-sep] .osb-slot[data-divider] { display: none !important; }
+.osb-divider { width: 1px; height: 12px; background: var(--v2-border-border-muted); flex-shrink: 0; }
 /* A divider sits in its slot, so the group's gap is on its one side and the slot's gap (the same) on the other: every
    divider is centred between its cells, and every gap between cells is the same. */
 .osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
@@ -371,6 +377,30 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-grip { width: 10px; height: 18px; margin-inline-end: 2px; cursor: grab; border-radius: 3px; opacity: .55; background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 1px / 5px 5px; color: var(--v2-text-text-muted); }
 .osb-grip:hover { opacity: 1; }
 .osb-order[data-dragging] { opacity: .5; }
+/* A widget's options button: a dot at its corner while the widget has options of its own. */
+.osb-configure { position: relative; display: inline-flex; }
+.osb-configure[data-own]::after {
+  content: ""; position: absolute; top: 3px; inset-inline-end: 3px; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); pointer-events: none;
+}
+@media (forced-colors: active) { .osb-configure[data-own]::after { background: Highlight; } }
+
+/* One widget's options (widget-settings.tsx), in a popover beside its row. */
+.osb-pop-opts { width: 340px; min-width: 0; padding: 12px 12px 10px; user-select: none; }
+.osb-opts-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.osb-opts-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osb-opts-scope { flex: none; }
+.osb-pop .osb-opts-group h3 { margin: 12px 0 2px; }
+.osb-pop .osb-opts-group:first-of-type h3 { margin-top: 4px; }
+.osb-opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; padding: 3px 0; }
+.osb-opt + .osb-opt { border-top: 1px solid ${hairline(5)}; }
+.osb-opt-text { display: grid; min-width: 0; }
+.osb-opt-name { font-weight: 500; }
+.osb-opt-source, .osb-opt-help { font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
+.osb-opt[data-own] .osb-opt-source { color: var(--v2-text-text-interactive, var(--v2-text-text-base)); }
+.osb-opt-control { display: flex; align-items: center; gap: 2px; flex: none; }
+.osb-opt-reset[data-hidden] { visibility: hidden; }
+.osb-opts-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid ${hairline(7)}; }
 [data-component="settings-row"][data-osb-drop="before"] { box-shadow: inset 0 2px 0 var(--v2-border-border-focus, Highlight); }
 [data-component="settings-row"][data-osb-drop="after"] { box-shadow: inset 0 -2px 0 var(--v2-border-border-focus, Highlight); }
 .osb-codex-controls { gap: 8px; max-width: 100%; min-width: 0; }

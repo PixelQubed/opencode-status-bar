@@ -168,6 +168,22 @@ export const ACP_SECONDS: Record<AcpRefresh, number> = { off: 0, "30s": 30, "1m"
 export const GIT_SECONDS: Record<GitRefresh, number> = { activity: 0, "1m": 60, "5m": 300 }
 
 const isBuiltin = (id: string): id is WidgetId => (WIDGETS as readonly string[]).includes(id)
+/** A divider the user placed among the widgets: `divider:<n>`. It has a place and a side, and no options. */
+export const DIVIDER_ID = /^divider:\d{1,3}$/
+export const isDivider = (id: string) => DIVIDER_ID.test(id)
+export const MAX_DIVIDERS = 12
+
+/** A new divider at the end of the list, on the given side; the list unchanged when there are already as many as allowed. */
+export function addDivider(widgets: readonly WidgetPref[], side: Side = "start"): WidgetPref[] {
+  const taken = widgets.filter(w => isDivider(w.id)).map(w => Number(w.id.slice("divider:".length)))
+  if (taken.length >= MAX_DIVIDERS) return [...widgets]
+  let n = 1
+  while (taken.includes(n)) n++
+  return [...widgets, { id: `divider:${n}`, on: true, side }]
+}
+/** The list without one item (a divider, or a contribution that is gone). */
+export const removeWidget = (widgets: readonly WidgetPref[], id: string): WidgetPref[] => widgets.filter(w => w.id !== id)
+
 /** Ids other plugins may contribute: lower case, namespaced with a dot, colon, dash or underscore. */
 export const CONTRIBUTED_ID = /^[a-z0-9][a-z0-9._:-]{0,47}$/
 const isKnownId = (id: string) => isBuiltin(id) || CONTRIBUTED_ID.test(id)
@@ -195,6 +211,7 @@ function normaliseSaved(saved: readonly WidgetPref[] | undefined): WidgetPref[] 
   const out: WidgetPref[] = []
   for (const item of saved ?? []) {
     if (!item || typeof item.id !== "string" || !isKnownId(item.id) || seen.has(item.id)) continue
+    if (isDivider(item.id) && out.filter(w => isDivider(w.id)).length >= MAX_DIVIDERS) continue
     seen.add(item.id)
     out.push({ id: item.id, on: item.on !== false, side: item.side === "start" ? "start" : "end" })
   }

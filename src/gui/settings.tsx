@@ -42,6 +42,10 @@ import {
   moveTo,
   normalise,
   resetWidget,
+  addDivider,
+  isDivider,
+  removeWidget,
+  MAX_DIVIDERS,
   scopeOf,
   type AcpRefresh,
   type Density,
@@ -54,6 +58,9 @@ import {
 } from "../core/prefs"
 import type { Status } from "./status"
 import type { SourceHealth } from "../core/telemetry"
+import { anyOverrides, hasOverrides, resetOptions } from "../core/widget-options"
+import { Popover } from "./popover"
+import { WidgetOptions } from "./widget-settings"
 
 export const PAGE = "status-bar"
 
@@ -90,8 +97,25 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
   const p = () => normalise(props.prefs.value)
   const save = (patch: Partial<Prefs>) => props.prefs.set(normalise({ ...p(), ...patch }))
   const setWidget = (id: string, patch: Partial<WidgetPref>) => save({ widgets: p().widgets.map(w => (w.id === id ? { ...w, ...patch } : w)) })
-  const nameOf = (id: string) => ((WIDGETS as readonly string[]).includes(id) ? t(`widget.${id}`) : (props.extra?.label(id) ?? id))
-  const describe = (id: string) => ((WIDGETS as readonly string[]).includes(id) ? t(`widget.${id}.description`) : (props.extra?.description(id) ?? ""))
+  const builtIn = (id: string) => (WIDGETS as readonly string[]).includes(id)
+  const nameOf = (id: string) => (isDivider(id) ? t("widget.divider") : builtIn(id) ? t(`widget.${id}`) : (props.extra?.label(id) ?? id))
+  const describe = (id: string) => (isDivider(id) ? t("widget.divider.description") : builtIn(id) ? t(`widget.${id}.description`) : (props.extra?.description(id) ?? ""))
+
+  // ---- One widget's options, in a popover beside its row (widget-settings.tsx). One at a time.
+  const ledger = props.diag.ledger("settings")
+  onCleanup(() => ledger.dispose())
+  const [optionsFor, setOptionsFor] = createSignal<string | undefined>()
+  let optionsAnchor: HTMLElement | undefined
+  const openOptions = (id: string, anchor: HTMLElement) => {
+    optionsAnchor = anchor
+    setOptionsFor(id)
+  }
+  const closeOptions = (refocus = false) => {
+    setOptionsFor(undefined)
+    if (refocus) optionsAnchor?.querySelector<HTMLElement>("button")?.focus()
+  }
+  /** Whether a widget has options of its own; for allowances, any provider's set counts too. */
+  const ownOptions = (id: string) => hasOverrides(p(), id) || (id === "allowance" && Object.keys(p().widgetOptions).some(k => k.startsWith("allowance:")))
   const isDefault = (id: string) => {
     const list = p().widgets
     const reset = resetWidget(list, id)
@@ -384,6 +408,7 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                     row.removeEventListener("drop", onDrop)
                   })
                 })
+                let configure: HTMLSpanElement | undefined
                 return (
                   <ctx.ui.SettingsRow id={`widget-${w.id}`} title={name()} description={props.extra?.note(w.id) ?? describe(w.id)}>
                     <div
@@ -434,17 +459,35 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
                       <Show when={props.extra?.faulted(w.id)}>
                         <ctx.ui.IconButton icon="refresh" size="small" variant="ghost" label={t("contrib.retry", { widget: name() })} onClick={() => props.extra?.retry(w.id)} />
                       </Show>
-                      <Show when={!(WIDGETS as readonly string[]).includes(w.id) && props.extra && !props.extra.registered(w.id)}>
+                      <Show when={!builtIn(w.id) && !isDivider(w.id) && props.extra && !props.extra.registered(w.id)}>
                         <ctx.ui.IconButton icon="trash" size="small" variant="ghost" label={t("contrib.forget", { widget: name() })} onClick={() => props.extra?.forget(w.id)} />
                       </Show>
-                      <ctx.ui.IconButton
-                        icon="reset"
-                        size="small"
-                        variant="ghost"
-                        label={t("settings.resetWidget", { widget: name() })}
-                        disabled={isDefault(w.id)}
-                        onClick={() => save({ widgets: resetWidget(p().widgets, w.id) })}
-                      />
+                      <Show
+                        when={!isDivider(w.id)}
+                        fallback={
+                          <ctx.ui.IconButton icon="trash" size="small" variant="ghost" label={t("settings.removeDivider")} onClick={() => save({ widgets: removeWidget(p().widgets, w.id) })} />
+                        }
+                      >
+                        {/* Its options. A dot on the button says the widget has options of its own. */}
+                        <span ref={configure} class="osb-configure" data-own={ownOptions(w.id) ? "" : undefined}>
+                          <ctx.ui.IconButton
+                            icon="sliders"
+                            size="small"
+                            variant="ghost"
+                            label={t("opt.configure", { widget: name() })}
+                            pressed={optionsFor() === w.id}
+                            onClick={() => (optionsFor() === w.id ? closeOptions() : openOptions(w.id, configure!))}
+                          />
+                        </span>
+                        <ctx.ui.IconButton
+                          icon="reset"
+                          size="small"
+                          variant="ghost"
+                          label={t("settings.resetWidget", { widget: name() })}
+                          disabled={isDefault(w.id)}
+                          onClick={() => save({ widgets: resetWidget(p().widgets, w.id) })}
+                        />
+                      </Show>
                       <ctx.ui.Switch checked={w.on} label={name()} hideLabel onChange={on => setWidget(w.id, { on })} />
                     </div>
                   </ctx.ui.SettingsRow>
@@ -453,7 +496,30 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
             </For>
           </ctx.ui.SettingsSection>
 
-          <ctx.ui.SettingsSection title={t("settings.section.widgetOptions")}>
+          <ctx.ui.SettingsSection title={t("settings.section.widgetOptions")} footer={<span>{t("settings.widgetOptions.footer")}</span>}>
+            <ctx.ui.SettingsRow id="add-divider" title={t("settings.addDivider")} description={t("settings.addDivider.description")}>
+              <ctx.ui.Button
+                size="small"
+                icon="plus"
+                disabled={p().widgets.filter(w => isDivider(w.id)).length >= MAX_DIVIDERS}
+                onClick={() => save({ widgets: addDivider(p().widgets) })}
+              >
+                {t("settings.addDivider.action")}
+              </ctx.ui.Button>
+            </ctx.ui.SettingsRow>
+            <ctx.ui.SettingsRow id="reset-options" title={t("opt.resetAll")} description={t("opt.resetAll.description")}>
+              <ctx.ui.Button
+                size="small"
+                icon="reset"
+                disabled={!anyOverrides(p())}
+                onClick={() => {
+                  closeOptions()
+                  save({ widgetOptions: resetOptions(p().widgetOptions) })
+                }}
+              >
+                {t("opt.resetAll.action")}
+              </ctx.ui.Button>
+            </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="context-warn" title={t("settings.contextWarn")} description={t("settings.contextWarn.description")}>
               <ctx.ui.Select
                 label={t("settings.contextWarn")}
@@ -475,6 +541,21 @@ export function SettingsView(props: { ctx: Context; prefs: PrefsStore; status: S
               <ctx.ui.Switch checked={p().gitStatus} label={t("settings.gitStatus")} hideLabel onChange={gitStatus => save({ gitStatus })} />
             </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
+          <Show when={tab() === "widgets" && optionsFor()}>
+            {id => (
+              <Popover anchor={optionsAnchor!} label={t("opt.title", { widget: nameOf(id()) })} closing={false} ledger={ledger} onClose={closeOptions} placement="auto" class="osb-pop-opts">
+                <WidgetOptions
+                  ctx={ctx}
+                  t={t}
+                  prefs={p}
+                  save={save}
+                  id={id()}
+                  name={nameOf(id())}
+                  providers={id() === "allowance" ? () => providerIds().map(pid => ({ id: pid, name: rowOf(pid).name })) : undefined}
+                />
+              </Popover>
+            )}
+          </Show>
         </Panel>
 
         <Panel id="providers">
