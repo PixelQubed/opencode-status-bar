@@ -70,8 +70,9 @@ Rules Status Bar enforces:
   one day) unless published again, and disappear when OpenCode restarts. Withdraw them when your plugin stops.
 - At most 16 windows and 8 balances per contribution, 8 providers per contributor, 16 contributors, and one publish
   per provider and account every 2 seconds (`too-frequent`). Text is clamped and control characters removed.
-- Never send credentials, raw provider answers or personal data. Settings, Usage sources lists each contributor
-  with its last result, so a user can see who supplied a figure.
+- Never send credentials, raw provider answers or personal data. A provider's detail view names the plugin that
+  supplied its figures, and with Developer mode on, Settings, Providers, Telemetry Sources lists each contributor
+  with its last result.
 
 Refusal reasons: `contract`, `contributor`, `provider`, `account`, `observed-at` (more than a day old or in the
 future), `empty`, `too-many`, `too-frequent`.

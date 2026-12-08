@@ -5,7 +5,8 @@ Every allowance, balance and throttle the bar shows comes from one service in th
 offer what, and why some are unavailable, is in [providers.md](providers.md); the design is recorded in
 [decisions/0001-unified-telemetry.md](decisions/0001-unified-telemetry.md).
 
-Parsers ignore anything they do not recognise. A source that cannot apply says why in Settings; nothing is ever
+Parsers ignore anything they do not recognise. A provider whose usage cannot be read says why in Settings, Providers (Developer
+mode lists every source, its state and schedule); nothing is ever
 shown as 0 % or 100 % when it is not known.
 
 ## The service
