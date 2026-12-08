@@ -105,6 +105,11 @@
   frames for OpenCode's own account, without a process; Antigravity's per-bucket shares are no longer shown (its
   cooldown still is). Figures the tools stored are dropped when the server part loads, and the stored switch is
   ignored. A 0.1.x window's local-read switch is accepted and changes nothing.
+- A window that has reset since its figure was seen no longer leads a provider's cell. Checked against a live store
+  (read-only) where every figure was a day old: Claude's five-hour window had reset 28 hours earlier at 53 % and,
+  being the most used, led the cell as "53 %" over the weekly window still running at 23 %. It now comes after every
+  other window, gets no gauge, and when nothing else is left the cell shows no figure and its tooltip says the window
+  has reset. The detail view still lists its last figure, marked "Window reset since this was seen".
 
 ### Allowance details
 - Each window in a provider's detail now has a graph of its current period, read left to right: the share left as

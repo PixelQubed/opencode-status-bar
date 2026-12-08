@@ -33,6 +33,15 @@ test("headline leads with the most severe current window", () => {
   expect(headline([], opts)).toBeUndefined()
 })
 
+test("headline never leads with a window that has reset since it was seen", () => {
+  // As a live store held them: both a day old, the five-hour window over 28 hours ago, the weekly still running.
+  const old = now - 30 * 3600_000
+  const windows = [w({ id: "5h", usedPercent: 53, observedAt: old, resetsAt: now - 28 * 3600_000 }), w({ id: "7d", kind: "weekly", usedPercent: 23, observedAt: old, resetsAt: now + 31 * 3600_000 })]
+  expect(headline(windows, opts)!.id).toBe("7d")
+  // With nothing else to show it still leads, and the bar says it has reset (gui/widgets.tsx).
+  expect(headline([windows[0]!], opts)!.id).toBe("5h")
+})
+
 test("helpers", () => {
   expect(usedFrom(200, 50)).toBe(75)
   expect(usedFrom(0, 0)).toBeUndefined()

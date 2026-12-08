@@ -162,12 +162,20 @@ export function classifyBalance(balance: Balance | undefined, options: ClassifyO
   return "ok"
 }
 
+/** The window has reset since its figure was observed: the figure describes a window that is over. */
+export function hasReset(window: AllowanceWindow, now: number): boolean {
+  return window.resetsAt !== undefined && window.resetsAt <= now
+}
+
 /** Severity order for choosing what a compact chip shows first. */
 const rank: Record<AllowanceState, number> = { exhausted: 4, warning: 3, ok: 2, stale: 1, unknown: 0 }
 
-/** The window a compact chip leads with: the most severe current one, then the most used, then the shortest. */
+/**
+ * The window a compact chip leads with: the most severe current one, then the most used, then the shortest. A window
+ * that has reset since it was seen comes last, so an old figure from a window that is over never leads a running one.
+ */
 export function headline(windows: readonly AllowanceWindow[], options: ClassifyOptions): AllowanceWindow | undefined {
-  const order = (w: AllowanceWindow) => [rank[classify(w, options)], w.usedPercent ?? -1, -(w.windowSeconds ?? Number.MAX_SAFE_INTEGER)] as const
+  const order = (w: AllowanceWindow) => [hasReset(w, options.now) ? -1 : rank[classify(w, options)], w.usedPercent ?? -1, -(w.windowSeconds ?? Number.MAX_SAFE_INTEGER)] as const
   return [...windows].sort((a, b) => {
     const x = order(a)
     const y = order(b)

@@ -6,7 +6,7 @@
  */
 import { ErrorBoundary, For, Match, Show, Switch, createMemo, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
-import { classifyBalance, headline, ordered, type AllowanceWindow } from "../core/allowance"
+import { classifyBalance, hasReset, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
 import { providerShown, scopeOf, type ProviderStyle } from "../core/prefs"
@@ -638,6 +638,8 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       const h = head()
       const b = balance()
       if (!h) return b ? `${b.basis === "estimated" ? "≈" : ""}${money(b.amount, b.currency, locale())}` : t("na")
+      // A window that is over has no figure for now; its last one stays in the detail view, marked as such.
+      if (hasReset(h, status.now())) return t("na")
       // An estimate (only ever a contributor's) is marked, so it is never read as a reported figure.
       if (h.usedPercent !== undefined) return `${env.basisOf(h) === "estimated" ? "≈" : ""}${pct(env.shown(h.usedPercent, id), locale())}`
       if (h.limited) return t("allowance.state.exhausted")
@@ -649,6 +651,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       if (!h && b) return [name(), t("allowance.balance"), money(b.amount, b.currency, locale()), t(`allowance.basis.${state() === "stale" ? "stale" : b.basis}`)].join(" · ")
       if (!h) return `${name()}: ${t("allowance.unknown")}`
       const parts = [`${name()} · ${env.windowName(h)}`]
+      if (hasReset(h, status.now())) return [...parts, t("allowance.reset.passed")].join(" · ")
       if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent, id))
       if (reset()) parts.push(t("allowance.resets", { time: reset()! }))
       parts.push(t(`allowance.basis.${state() === "stale" ? "stale" : env.basisOf(h)}`))
@@ -663,9 +666,10 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
      * "auto" is two, and one when compact or when the bar needs the room.
      */
     const meters = () => {
-      const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined)
+      // A window that has reset since it was seen gets no gauge: its share is of a window that is over.
+      const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined && !hasReset(w, status.now()))
       const h = head()
-      const one = h && h.usedPercent !== undefined ? [h] : withShare.slice(0, 1)
+      const one = h && h.usedPercent !== undefined && !hasReset(h, status.now()) ? [h] : withShare.slice(0, 1)
       const which = o("windows")
       if (which === "headline" || metersGone()) return one
       if (which === "all") return withShare.slice(0, 6)
