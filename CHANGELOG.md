@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 (unreleased)
+
+### Fitting the window
+- The bar measures what fits instead of switching at fixed window widths. When the cells do not fit it gives way one
+  step at a time, measuring after each: countdowns and tertiary figures first, then every label at once, then
+  secondary figures and second gauges; then low-priority widgets move into the "…" menu; then provider names give way
+  to their marks and a percentage to its gauge; then medium and high-priority widgets move. A wide window shows
+  everything again. Widgets were previously moved below 900 and 680 px whatever their size, labels and secondary
+  figures were hidden below 680 px by a style rule, and the two halves of the bar could clip each other when the
+  detailed layout was wider than the window.
+- Values are never cut with an ellipsis any more (long names are still shortened in the middle before they reach the
+  bar), and a figure that ticks keeps the room of its widest likely value, so 9 % becoming 10 % or a countdown gaining
+  a digit no longer moves the widgets beside it.
+- Cells are exactly as tall as their largest mark and the bar leaves a pixel above them; they were 20 px in a 19 px
+  space, so their top edge (and the hover surface) was cut by a pixel.
+- Gaps between widgets are even: a divider now sits centred between its neighbours (it had the gap on one side and
+  twice the gap on the other), and a widget with nothing to show, or moved to the menu, no longer leaves a double gap.
+- Compact mode keeps a small gap between widgets and slightly more room inside each, so every hover area reads as its
+  own; it is 26 px tall (was 25 px). Small is 24 px (was 25 px), large 32 px (was 33 px), and a ring that holds its
+  figure makes the bar 30 px (was 29 px). Medium stays 28 px.
+
+### Development
+- A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
+  fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.
+
 ## 1.0.0 (2026-12-07)
 
 First stable release, accepted by the owner, and the version scheme brought in line with the other OpenCode plugins.

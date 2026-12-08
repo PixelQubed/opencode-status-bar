@@ -1,16 +1,17 @@
 /**
  * What every bar part needs: translation, locale, the allowance judging options, and the shared wording helpers.
  */
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import { classify, type AllowanceState, type AllowanceWindow } from "../core/allowance"
 import { pct } from "../core/format"
+import { shedRank, type Priority, type Stage } from "../core/layout"
 import type { Prefs } from "../core/prefs"
 import { basisOf } from "../core/provenance"
 import type { Status } from "./status"
 
 export type Tone = "success" | "warning" | "danger" | "muted" | undefined
-export type Priority = "high" | "medium" | "low"
+export type { Priority }
 
 export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const t = (key: string, params?: Record<string, string | number>) => ctx.t(key, params)
@@ -19,12 +20,25 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const locale = () => ctx.locale.locale()
   const opts = () => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: prefs().warnAt })
   const detailed = () => prefs().density === "detailed"
+  // ---- Fitting the window (see core/layout.ts). Cells register the parts that can give way; the bar measures and
+  // decides which parts are hidden and which cells move to the overflow menu.
+  const [shedKeys, setShedKeys] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
+  const [outCells, setOutCells] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
+  const registry = new Map<symbol, Sheddable>()
   /**
-   * How much the allowance cells have been thinned to fit the window (0 none, 1 no countdowns, 2 one gauge each, 3 icon
-   * instead of name). The bar sets it by measuring; compact mode starts at 2.
+   * Registers one optional part of a cell and returns whether it is hidden now. Call it while the cell renders; it is
+   * unregistered with the cell. Parts sharing a `group` give way together (every label at once, so the bar never shows
+   * labels on some cells and not on others). `compact` parts are hidden in compact mode from the start.
    */
-  const [fit, setFit] = createSignal(0)
-  const squeeze = () => Math.max(prefs().compact ? 2 : 0, fit())
+  const sheddable = (cell: string, name: string, o: { stage: Stage; priority: Priority; group?: string; compact?: boolean }) => {
+    const key = o.group ?? `${cell}:${name}`
+    const token = Symbol(key)
+    registry.set(token, { key, cell, rank: shedRank({ priority: o.group ? "low" : o.priority }, o.stage) })
+    onCleanup(() => registry.delete(token))
+    return () => (o.compact === true && prefs().compact) || shedKeys().has(key)
+  }
+  const parts = () => [...registry.values()]
+  const isOut = (cell: string) => outCells().has(cell)
   const shown = (p: number) => (prefs().allowanceDisplay === "left" ? 100 - p : p)
   const shownText = (p: number) => t(prefs().allowanceDisplay === "left" ? "allowance.left" : "allowance.used", { value: pct(shown(p), locale()) })
   const stateOf = (w: AllowanceWindow | undefined): AllowanceState => classify(w, opts())
@@ -35,8 +49,16 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
     if (w.kind === "minute" && w.unit) return `${base} · ${t(`unit.${w.unit}`)}`
     return base
   }
-  return { ctx, status, prefs, t, tn, locale, opts, detailed, squeeze, setFit, shown, shownText, stateOf, windowName, basisOf }
+  return { ctx, status, prefs, t, tn, locale, opts, detailed, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowName, basisOf }
 }
+
+export interface Sheddable {
+  readonly key: string
+  readonly cell: string
+  readonly rank: number
+}
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every(v => b.has(v))
 
 export type Env = ReturnType<typeof createEnv>
 

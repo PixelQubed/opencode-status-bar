@@ -13,6 +13,7 @@ import { providerShown, scopeOf } from "../core/prefs"
 import { total } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
+import type { Stage } from "../core/layout"
 import { shortProviderName } from "../core/provider-logo"
 import { Gauge, ProviderMark, Tick } from "./parts"
 import type { ProviderView } from "./status"
@@ -20,7 +21,8 @@ import type { ProviderView } from "./status"
 export interface CellHooks {
   isOpen(id: string): boolean
   toggle(id: string, el: HTMLElement): void
-  overflowed(priority: Priority): boolean
+  /** Whether the cell has moved to the overflow menu to fit the window. */
+  overflowed(cell: string): boolean
 }
 
 export interface Widget {
@@ -68,9 +70,17 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     tip: string
     children: JSX.Element
   }) {
-    let el: HTMLButtonElement | undefined
     return (
-      <Show when={!hooks.overflowed(c.priority)}>
+      <Show when={!hooks.overflowed(c.id)}>
+        <CellBody {...c} />
+      </Show>
+    )
+  }
+  function CellBody(c: Parameters<typeof Cell>[0]) {
+    let el: HTMLButtonElement | undefined
+    // Every label gives way at once, so the bar never labels some cells and not others.
+    const labelGone = env.sheddable(c.id, "label", { stage: 1, priority: c.priority, group: "label" })
+    return (
         <ctx.ui.Tooltip value={c.tip} placement="top">
           <button
             ref={el}
@@ -94,15 +104,16 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
                 </span>
               )}
             </Show>
-            <Show when={env.detailed() && c.label}>
+            <Show when={env.detailed() && c.label && !labelGone()}>
               <span class="osb-label">{c.label}</span>
             </Show>
             {c.children}
           </button>
         </ctx.ui.Tooltip>
-      </Show>
     )
   }
+  /** Registers one optional part of a cell (see core/layout.ts for the stages) and returns whether it is hidden now. */
+  const part = (cell: string, name: string, stage: Stage, priority: Priority, compact = false) => env.sheddable(cell, name, { stage, priority, compact })
 
   // ---- Server and runtime health
   const serverTone = (): Tone => {
@@ -132,10 +143,11 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           const m = () => status.mcp()
           const issues = () => (m() ? m()!.failed.length + m()!.needsAuth.length : 0)
           const tip = () => `${c().name} · ${serverWord()}${issues() > 0 ? ` · ${t("server.mcp.issues", { count: issues() })}` : ""}`
+          const mcpGone = part("server", "mcp", 0, server.priority)
           return (
             <Cell id="server" priority={server.priority} dot={serverTone()} tone={server.tone()} label={t("label.server")} tip={tip()}>
               <span class="osb-value">{middle(c().builtin ? t("server.local") : c().name, 18)}</span>
-              <Show when={env.detailed() && m() && m()!.total > 0}>
+              <Show when={env.detailed() && m() && m()!.total > 0 && !mcpGone()}>
                 <span class="osb-sub">{t("server.mcp.short", { connected: m()!.connected, total: m()!.total })}</span>
               </Show>
             </Cell>
@@ -166,13 +178,15 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         {v => {
           const name = () => v().branch.current ?? t("branch.detached")
           const tip = () => `${t("branch.current")}: ${name()}${dirty() ? ` · ${tn("branch.tree.files", dirty()!.files)} · +${dirty()!.additions} −${dirty()!.deletions}` : ""}`
+          // The counts give way to a single mark; the mark itself stays while the tree has changes.
+          const countsGone = part("branch", "counts", 2, branch.priority)
           return (
             <Cell id="branch" priority={branch.priority} icon="branch" label={t("label.branch")} tip={tip()} tone={branch.tone()}>
               <span class="osb-value">{middle(name(), 28)}</span>
               <Show when={dirty()}>
                 {d => (
                   <span class="osb-sub osb-dirty" aria-hidden="true">
-                    {env.detailed() ? `${d().files} +${compact(d().additions, locale())} −${compact(d().deletions, locale())}` : "*"}
+                    {env.detailed() && !countsGone() ? `${d().files} +${compact(d().additions, locale())} −${compact(d().deletions, locale())}` : "*"}
                   </span>
                 )}
               </Show>
@@ -204,13 +218,15 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           const dot = (): Tone => (state() === "running" ? "success" : state() === "waiting" ? "warning" : "muted")
           const value = () => (a()?.agent ? middle(a()!.agent!, 14) : activityWord())
           const tip = () => `${activityWord()}${a()?.agent ? ` · ${a()!.agent}` : ""} · ${t("sessions.tip", { sessions: s().sessions, subagents: s().subagents })}`
+          const subagentsGone = part("sessions", "subagents", 2, sessions.priority)
+          const othersGone = part("sessions", "others", 0, sessions.priority)
           return (
             <Cell id="sessions" priority={sessions.priority} dot={dot()} pulse={state() !== "idle"} tone={sessions.tone()} label={t("label.sessions")} tip={tip()}>
               <Tick value={value()} />
-              <Show when={s().subagents > 0}>
+              <Show when={s().subagents > 0 && !subagentsGone()}>
                 <span class="osb-sub">+{s().subagents}</span>
               </Show>
-              <Show when={env.detailed() && s().sessions > (state() === "running" ? 1 : 0)}>
+              <Show when={env.detailed() && s().sessions > (state() === "running" ? 1 : 0) && !othersGone()}>
                 <span class="osb-sub">{t("sessions.others", { count: s().sessions - (state() === "running" ? 1 : 0) })}</span>
               </Show>
             </Cell>
@@ -237,13 +253,15 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         {m => {
           const variant = () => (m().observed ? m().observedVariant : m().selected?.variant)
           const tip = () => [m().provider, m().name, variant()].filter(Boolean).join(" · ")
+          const providerGone = part("model", "provider", 0, model.priority)
+          const variantGone = part("model", "variant", 2, model.priority)
           return (
             <Cell id="model" priority={model.priority} icon="models" label={t("label.model")} tip={tip()}>
-              <Show when={env.detailed()}>
+              <Show when={env.detailed() && !providerGone()}>
                 <span class="osb-sub">{middle(m().provider, 14)}</span>
               </Show>
               <Tick value={middle(m().name, 26)} />
-              <Show when={variant()}>
+              <Show when={variant() && !variantGone()}>
                 <span class="osb-sub">{variant()}</span>
               </Show>
             </Cell>
@@ -292,6 +310,9 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         {c => {
           const tip = () =>
             c().limit ? `${t("widget.context")}: ${whole(c().used, locale())} / ${whole(c().limit!, locale())} (${pct(c().percent!, locale())})` : `${t("widget.context")}: ${whole(c().used, locale())}`
+          const amountGone = part("context", "amount", 0, context.priority)
+          // The gauge already shows the share; its percentage is the last detail to go.
+          const percentGone = part("context", "percent", 3, context.priority)
           return (
             <Cell
               id="context"
@@ -303,11 +324,11 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             >
               <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
                 <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} center={contextCentre()} />
-                <Show when={prefs().contextPercent}>
-                  <Tick value={pct(c().percent!, locale())} />
+                <Show when={prefs().contextPercent && !percentGone()}>
+                  <Tick value={pct(c().percent!, locale())} reserve />
                 </Show>
               </Show>
-              <Show when={env.detailed() && c().limit}>
+              <Show when={env.detailed() && c().limit && !amountGone()}>
                 <span class="osb-sub">
                   {compact(c().used, locale())}/{compact(c().limit!, locale())}
                 </span>
@@ -332,7 +353,10 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     tone: () => undefined,
     cell: () => (
       <Show when={status.session() && status.tokens()}>
-        {k => (
+        {k => {
+          const inoutGone = part("tokens", "inout", 2, tokens.priority)
+          const costGone = part("tokens", "cost", 0, tokens.priority)
+          return (
           <Cell
             id="tokens"
             priority={tokens.priority}
@@ -340,17 +364,18 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             icon="window-analytics"
             tip={`${t("tokens.total")}: ${whole(total(k().tokens), locale())}${k().cost > 0 ? ` · ${usd(k().cost, locale())}` : ""}`}
           >
-            <Tick value={compact(total(k().tokens), locale())} />
-            <Show when={env.detailed()}>
+            <Tick value={compact(total(k().tokens), locale())} reserve />
+            <Show when={env.detailed() && !inoutGone()}>
               <span class="osb-sub">
                 {t("tokens.inout", { input: compact(k().tokens.input + k().tokens.cache.read, locale()), output: compact(k().tokens.output, locale()) })}
               </span>
-              <Show when={k().cost > 0}>
-                <span class="osb-sub">{usd(k().cost, locale())}</span>
-              </Show>
+            </Show>
+            <Show when={env.detailed() && k().cost > 0 && !costGone()}>
+              <span class="osb-sub">{usd(k().cost, locale())}</span>
             </Show>
           </Cell>
-        )}
+          )
+        }}
       </Show>
     ),
   }
@@ -490,9 +515,13 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       parts.push(t(`allowance.basis.${state() === "stale" ? "stale" : env.basisOf(h)}`))
       return parts.join(" · ")
     }
+    // Registered when the cell renders (inside `cell`), so they leave with it.
+    let resetGone = () => false
+    let metersGone = () => false
+    let nameGone = () => false
     const meters = () => {
       const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined)
-      if (env.squeeze() >= 2) {
+      if (metersGone()) {
         const h = head()
         return h && h.usedPercent !== undefined ? [h] : withShare.slice(0, 1)
       }
@@ -500,7 +529,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     }
     /** How the provider is named in the cell: the user's own name as typed, else OpenCode's, shortened. */
     const label = () => prefs().providerNames[providerID] ?? shortProviderName(name())
-    const style = () => (env.squeeze() >= 3 ? "icon" : prefs().providerStyle)
+    const style = () => (nameGone() ? "icon" : prefs().providerStyle)
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {
       id: `allowance:${providerID}`,
@@ -514,7 +543,14 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       tone: () => toneOf(state()),
       cell: () => (
         <Show when={provider()}>
-          <Cell id={`allowance:${providerID}`} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
+          {(() => {
+            const id = `allowance:${providerID}`
+            // A countdown and the second gauge go first (and are off in compact mode); the name gives way to the mark last.
+            resetGone = part(id, "reset", 0, ALLOWANCE_PRIORITY, true)
+            metersGone = part(id, "meters", 2, ALLOWANCE_PRIORITY, true)
+            nameGone = part(id, "name", 3, ALLOWANCE_PRIORITY)
+            return (
+          <Cell id={id} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
             <Show when={style() !== "name"}>
               <Glyph providerID={providerID} name={name()} />
             </Show>
@@ -523,8 +559,8 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             </Show>
             <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
             <Show
-              when={env.detailed() && env.squeeze() < 2 && meters().length > 1}
-              fallback={<Tick value={value()} stale={state() === "stale"} />}
+              when={env.detailed() && !metersGone() && meters().length > 1}
+              fallback={<Tick value={value()} stale={state() === "stale"} reserve />}
             >
               <Tick
                 value={meters()
@@ -533,10 +569,12 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
                 stale={state() === "stale"}
               />
             </Show>
-            <Show when={reset() && state() !== "stale" && env.squeeze() < 1}>
-              <span class="osb-sub">{reset()}</span>
+            <Show when={reset() && state() !== "stale" && !resetGone()}>
+              <Tick class="osb-sub" value={reset()!} reserve />
             </Show>
           </Cell>
+            )
+          })()}
         </Show>
       ),
     }

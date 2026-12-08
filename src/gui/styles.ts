@@ -2,8 +2,8 @@
  * The bar follows the host's own inline debug bar (the only built-in `window.bottom` content in 2.4.5): 20 px cells,
  * monospaced tabular values, 10 px uppercase labels at reduced opacity, a raised-surface hover and the focus border
  * token for keyboard focus. Colours come from the host's `--v2-*` theme tokens only, so light, dark and custom
- * themes apply. Which widgets fit is decided by the bar's own width (see bar.tsx), not by hiding cells in CSS; labels,
- * secondary figures and meters thin out by container query as space shrinks.
+ * themes apply. What fits is measured by the bar (see bar.tsx and core/layout.ts), not decided here: CSS never hides a
+ * part or clips a value, so what the bar shows is always whole.
  *
  * Motion: opacity, colour and transform only, 120–200 ms, on state changes. Nothing waits for it, and the bar's height
  * never changes. All of it is off under `prefers-reduced-motion` and the host's `data-motion="reduce"`.
@@ -27,20 +27,20 @@ export const styles = `
   /* The look is a handful of variables, set by the user's choices below. Defaults: the host's own type, medium size. */
   --osb-font: var(--v2-font-family-sans, system-ui, sans-serif);
   --osb-fs: 11px;
-  --osb-size-h: 28px;
   --osb-size-cell: 18px;
   --osb-trim: 0px;
-  --osb-base-h: calc(var(--osb-size-h) - var(--osb-trim));
   --osb-ring-n: 14;
   --osb-ring: calc(var(--osb-ring-n) * 1px);
-  --osb-cell-h: calc(var(--osb-size-cell) - var(--osb-trim) / 1.5);
+  /* A cell is exactly this tall, enough for its largest mark; the bar is the cell plus 1 px above and 9 px below, so a
+     cell (and its hover and focus surface) is never clipped by the bar. */
+  --osb-cell-h: max(calc(var(--osb-size-cell) - var(--osb-trim) / 2), calc(var(--osb-ring) + 2px));
   --osb-gap: 4px;
   --osb-padx: 8px;
   --osb-inner: 5px;
   --osb-ring-px: 1.5;
   --osb-ring-font: 6.5px;
   --osb-ring-glyph: 8px;
-  --osb-h: max(var(--osb-base-h), calc(var(--osb-ring) + 11px));
+  --osb-h: calc(var(--osb-cell-h) + 10px);
   container-type: inline-size;
   display: flex;
   align-items: center;
@@ -49,7 +49,7 @@ export const styles = `
   box-sizing: border-box;
   height: var(--osb-h);
   min-height: var(--osb-h);
-  padding: 0 10px 9px;
+  padding: 1px 10px 9px;
   color: var(--v2-text-text-muted);
   font-family: var(--osb-font);
   font-size: var(--osb-fs);
@@ -60,10 +60,11 @@ export const styles = `
   overflow: hidden;
 }
 .osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
-.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-size-h: 25px; --osb-ring-n: 12; --osb-size-cell: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
-.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-size-h: 33px; --osb-ring-n: 18; --osb-size-cell: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
-/* Compact: a shorter bar and tight spacing (an explicit spacing choice below still wins). */
-.osb-bar[data-compact] { --osb-trim: 4px; --osb-gap: 0px; --osb-padx: 3px; --osb-inner: 3px; }
+.osb-bar[data-size="small"] { --osb-fs: 10px; --osb-ring-n: 12; --osb-size-cell: 16px; --osb-ring-font: 5.5px; --osb-ring-glyph: 7px; }
+.osb-bar[data-size="large"] { --osb-fs: 12px; --osb-ring-n: 18; --osb-size-cell: 22px; --osb-ring-font: 8px; --osb-ring-glyph: 10px; }
+/* Compact: a shorter bar, slimmer cells and closer marks, but still a gap between cells so each hover area reads as
+   its own (an explicit spacing choice below still wins). */
+.osb-bar[data-compact] { --osb-trim: 4px; --osb-gap: 2px; --osb-padx: 5px; --osb-inner: 4px; }
 /* A ring that holds something is larger, and the bar grows with it. */
 .osb-bar[data-center="percent"], .osb-bar[data-center="icon"] { --osb-ring-n: 18; }
 .osb-bar[data-center="percent"][data-size="small"], .osb-bar[data-center="icon"][data-size="small"] { --osb-ring-n: 16; }
@@ -72,13 +73,16 @@ export const styles = `
 .osb-bar[data-space="loose"] { --osb-gap: 10px; --osb-padx: 12px; --osb-inner: 8px; }
 .osb-bar[data-weight="thin"] { --osb-ring-px: 1; }
 .osb-bar[data-weight="bold"] { --osb-ring-px: 2.25; }
-.osb-group { display: flex; align-items: center; gap: var(--osb-gap); min-width: 0; overflow: hidden; }
+/* The groups clip only as a last resort (a single cell wider than the window); the bar's fit keeps them whole. */
+.osb-group { display: flex; align-items: center; min-width: 0; overflow: hidden; }
+/* The gap between widgets is a leading margin on every non-empty item after another, not a flex gap: a widget with
+   nothing to show, or moved to the overflow menu, leaves an empty slot that then takes no room at all. */
+.osb-group > :not(:empty) ~ :not(:empty) { margin-inline-start: var(--osb-gap); }
 .osb-bar[data-sep] .osb-group > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before,
 .osb-bar[data-sep] .osb-group[data-side="end"] > .osb-slot:not(:empty) ~ .osb-slot:not(:empty)::before {
   content: "";
   width: 1px;
   height: 12px;
-  margin-inline-end: var(--osb-gap);
   background: var(--v2-border-border-muted);
   flex-shrink: 0;
 }
@@ -105,11 +109,13 @@ export const styles = `
   content: "";
   width: 1px;
   height: 12px;
-  margin-inline: 2px var(--osb-gap);
   background: var(--v2-border-border-muted);
   flex-shrink: 0;
 }
+/* A divider sits in its slot, so the group's gap is on its one side and the slot's gap (the same) on the other: every
+   divider is centred between its cells, and every gap between cells is the same. */
 .osb-slot { display: inline-flex; align-items: center; gap: var(--osb-gap); flex-shrink: 0; }
+
 
 .osb-cell {
   all: unset;
@@ -117,25 +123,21 @@ export const styles = `
   display: inline-flex;
   align-items: center;
   gap: var(--osb-inner);
-  min-height: var(--osb-cell-h);
-  max-width: 260px;
+  height: var(--osb-cell-h);
   flex-shrink: 0;
-  padding: 1px var(--osb-padx);
+  padding: 0 var(--osb-padx);
   border-radius: 4px;
   color: var(--v2-text-text-muted);
   white-space: nowrap;
   cursor: pointer;
   min-width: 0;
 }
-/* An allowance says everything it has to; the bar thins it step by step when space runs out, so it is never cut with an ellipsis. */
-.osb-cell[data-widget^="allowance"] { max-width: none; }
-.osb-cell[data-widget^="allowance"] .osb-value { overflow: visible; text-overflow: clip; }
 .osb-cell:hover, .osb-cell[aria-expanded="true"] {
   background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-base);
 }
 .osb-cell:focus-visible { outline: ${focus}; outline-offset: -2px; }
-.osb-cell [data-component="icon"], .osb-cell svg { flex-shrink: 0; opacity: 0.85; }
+.osb-cell [data-slot="icon-svg"], .osb-cell svg { flex-shrink: 0; opacity: 0.85; }
 .osb-cell[data-tone="success"] .osb-icon { color: var(--v2-state-fg-success); }
 /* A warning or danger state colours the marks (icon, gauge, dot), never the text beside them. */
 .osb-cell[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
@@ -177,7 +179,12 @@ export const styles = `
   flex-shrink: 0;
 }
 .osb-ring-glyph .osb-initial { width: auto; height: auto; background: none; font-size: calc(var(--osb-ring-font) * 1.5); font-weight: 700; }
-.osb-value { overflow: hidden; text-overflow: ellipsis; min-width: 0; border-radius: 3px; padding-block: 1px; }
+/* Values are shortened in words (middle ellipsis) before they reach the cell, never cut here. */
+.osb-value { border-radius: 3px; }
+/* A ticking figure keeps the room of its widest likely value (an invisible copy beneath it), aligned to its end. */
+[data-reserve] { display: inline-grid; justify-items: end; }
+[data-reserve] > * { grid-area: 1 / 1; }
+.osb-ghost { visibility: hidden; }
 .osb-sub { opacity: 0.7; }
 .osb-dirty { color: ${warnText}; }
 /* A figure the bar did not observe or read itself (estimated by a contributor) carries a mark; calculated resets say so in the detail. */
@@ -208,7 +215,7 @@ export const styles = `
 .osb-ring circle { fill: none; stroke-width: calc(var(--osb-ring-px) * 14 / var(--osb-ring-n)); }
 .osb-ring-centre { position: relative; color: var(--v2-text-text-muted); font-size: var(--osb-ring-font); line-height: 1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .osb-ring-glyph { display: inline-flex; font-size: 0; }
-.osb-ring-glyph [data-component="icon"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
+.osb-ring-glyph [data-slot="icon-svg"], .osb-ring-glyph svg { width: var(--osb-ring-glyph); height: var(--osb-ring-glyph); opacity: 0.9; }
 .osb-ring-track { stroke: var(--v2-background-bg-layer-03, var(--v2-border-border-muted)); }
 .osb-ring-arc { stroke: currentColor; stroke-linecap: round; opacity: 0.9; }
 .osb-ring[data-tone="muted"] .osb-ring-arc { opacity: 0.35; }
@@ -373,15 +380,6 @@ ${wash('.osb-source-ok', successText)}
 ${wash('.osb-source-error', dangerText)}
 .osb-source-off, .osb-source-none { color: var(--v2-text-text-faint); background: transparent; box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted); }
 .osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
-
-/* Narrow windows: secondary text first, then meters. Whole widgets move to the overflow menu (bar.tsx). */
-@container (max-width: 680px) {
-  .osb-label, .osb-sub { display: none; }
-}
-@container (max-width: 420px) {
-  .osb-meter, .osb-ring { display: none; }
-  .osb-cell { max-width: 140px; }
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }

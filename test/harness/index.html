@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="oc-2" data-color-scheme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <title>Status bar harness</title>
+    <!-- The installed Desktop's own stylesheet and fonts, copied locally by extract-host.mjs (git-ignored). -->
+    <link rel="stylesheet" href="/host/main.css" />
+    <style>
+      html, body { margin: 0; height: 100%; }
+      body { background: var(--v2-background-bg-deep, #080808); color: var(--v2-text-text-base); font-family: var(--v2-font-family-sans); font-size: 12px; }
+      #root { height: 100%; }
+      .osb-h-window { display: flex; flex-direction: column; height: 100%; }
+      .osb-h-main { flex: 1; min-height: 0; overflow: auto; margin: 8px 8px 0; border-radius: 10px; background: var(--v2-background-bg-base, #141414); }
+      .osb-h-bottom { flex-shrink: 0; display: flex; padding-top: 6px; }
+      .osb-h-page { max-width: 720px; margin: 0 auto; padding: 40px 24px; display: flex; flex-direction: column; gap: 24px; }
+      .osb-h-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+      .osb-h-head h1 { font-size: 16px; margin: 0 0 4px; }
+      .osb-h-head p { margin: 0; color: var(--v2-text-text-muted); font-size: 13px; }
+      .osb-h-sections { display: flex; flex-direction: column; gap: 24px; }
+      .osb-h-section h2 { font-size: 13px; margin: 0 0 8px; font-weight: 500; }
+      .osb-h-list { border: 1px solid var(--v2-border-border-muted); border-radius: 8px; }
+      .osb-h-footer { color: var(--v2-text-text-muted); font-size: 12px; margin-top: 8px; }
+      [data-component="settings-row"] { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; min-height: 36px; }
+      [data-component="settings-row"] + [data-component="settings-row"] { border-top: 1px solid var(--v2-border-border-muted); }
+      .osb-h-title { font-size: 13px; }
+      .osb-h-desc { font-size: 12px; color: var(--v2-text-text-muted); margin-top: 2px; }
+      .osb-h-control { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+      .osb-h-select, .osb-h-input { height: 28px; background: var(--v2-background-bg-layer-02); color: inherit; border: 1px solid var(--v2-border-border-muted); border-radius: 6px; padding: 0 8px; font: inherit; }
+      [data-component="icon-button-v2"], [data-component="button-v2"] { all: unset; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 6px; color: var(--v2-text-text-muted); cursor: pointer; }
+      [data-component="icon-button-v2"]:hover, [data-component="button-v2"]:hover { background: var(--v2-background-bg-layer-02); }
+      [data-component="icon-button-v2"]:disabled { opacity: .4; }
+    </style>
+    <script type="module">
+      window.__icons = await (await fetch("/host/icons.json")).json()
+      await import("/main.tsx")
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

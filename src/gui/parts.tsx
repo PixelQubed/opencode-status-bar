@@ -1,6 +1,7 @@
 /** Small pieces shared by the cells and the detail views. */
 import { Match, Show, Switch, createMemo, type JSX } from "solid-js"
 import type { IconName } from "@opencode/plugin/gui"
+import { ghostOf } from "../core/layout"
 import { choiceLogo, logoFor } from "../core/provider-logo"
 import type { Env, Tone } from "./env"
 import { hasLogo, PROVIDER_LOGOS, resolveLogo } from "./provider-logos"
@@ -53,11 +54,19 @@ export const Row = (r: { k: string; children: JSX.Element }) => (
   </>
 )
 
-/** A cell value. It changes in place with no highlight: a box flashing on every refresh read as noise. */
-export function Tick(props: { value: string; class?: string; stale?: boolean }) {
+/**
+ * A cell value. It changes in place with no highlight: a box flashing on every refresh read as noise. A figure that
+ * ticks (`reserve`) keeps the room of its widest likely value, drawn invisibly beneath it, so its neighbours never move.
+ */
+export function Tick(props: { value: string; class?: string; stale?: boolean; reserve?: boolean }) {
   return (
-    <span class={props.class ?? "osb-value"} classList={{ "osb-stale": props.stale === true }}>
-      {props.value}
+    <span class={props.class ?? "osb-value"} classList={{ "osb-stale": props.stale === true }} data-reserve={props.reserve ? "" : undefined}>
+      <Show when={props.reserve} fallback={props.value}>
+        <span class="osb-ghost" aria-hidden="true">
+          {ghostOf(props.value)}
+        </span>
+        <span>{props.value}</span>
+      </Show>
     </span>
   )
 }

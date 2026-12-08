@@ -1,0 +1,141 @@
+/**
+ * A scripted Status for the harness: every accessor the bar, its detail views and the settings page read, backed by
+ * one store the measuring script changes through `window.osb.set`. Shapes follow src/gui/status.ts; values default to
+ * a busy session with three reporting providers.
+ */
+import { createSignal } from "solid-js"
+import type { AllowanceWindow, Balance } from "../../src/core/allowance"
+import type { TreeSummary } from "../../src/core/workspace"
+import type { ProviderView } from "../../src/gui/status"
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const START = Date.UTC(2026, 11, 8, 10, 0, 0)
+
+export interface Scene {
+  session: boolean
+  branch: string | undefined
+  defaultBranch: string | undefined
+  tree: TreeSummary | undefined
+  sync: { ahead: number; behind: number; upstream?: string } | undefined
+  model: { name: string; provider: string; variant?: string; selectedVariant?: string; observed: boolean } | undefined
+  context: { used: number; limit?: number; percent?: number } | undefined
+  tokens: { input: number; output: number; reasoning: number; read: number; write: number; cost: number; count: number } | undefined
+  activity: { state: "idle" | "running" | "waiting"; agent?: string; waiting: number; queued: number } | undefined
+  sessions: { sessions: number; subagents: number } | undefined
+  connection: { name: string; connected: boolean; compatible: boolean; local: boolean; builtin: boolean; url: string } | undefined
+  mcp: { total: number; connected: number; failed: string[]; needsAuth: string[] } | undefined
+  title: string | undefined
+  directory: string | undefined
+  providers: ProviderView[]
+}
+
+export const window5h = (id: string, kind: AllowanceWindow["kind"], usedPercent: number | undefined, resetsIn: number, extra: Partial<AllowanceWindow> = {}) =>
+  ({ id, kind, usedPercent, resetsAt: START + resetsIn, basis: "reported", source: "header", observedAt: START - MIN, fields: [], ...extra }) as unknown as AllowanceWindow
+
+export const provider = (providerID: string, name: string, windows: AllowanceWindow[], balances: Balance[] = []): ProviderView => ({
+  providerID,
+  name,
+  defaultName: name,
+  windows,
+  balances,
+  others: 0,
+  active: true,
+  installed: true,
+  observedAt: START - MIN,
+})
+
+export const SAMPLE_PROVIDERS = (): ProviderView[] => [
+  provider("anthropic", "Anthropic", [window5h("5h", "five-hour", 34, 2.2 * HOUR), window5h("7d", "weekly", 81, 84 * HOUR)]),
+  provider("openai", "OpenAI", [window5h("5h", "five-hour", 9, 4.6 * HOUR), window5h("7d", "weekly", 47, 50 * HOUR)]),
+  provider("openrouter", "OpenRouter", [], [{ id: "credit", amount: 12.48, currency: "USD", basis: "reported", source: "endpoint", observedAt: START - MIN, fields: [] } as unknown as Balance]),
+]
+
+const initial = (): Scene => ({
+  session: true,
+  branch: "feat/widget-configuration",
+  defaultBranch: "main",
+  tree: { files: 12, added: 2, modified: 9, deleted: 1, additions: 248, deletions: 32, top: [] },
+  sync: { ahead: 2, behind: 1, upstream: "origin/feat/widget-configuration" },
+  model: { name: "Claude Sonnet 4.5", provider: "Anthropic", variant: "high", observed: true },
+  context: { used: 84_000, limit: 200_000, percent: 42 },
+  tokens: { input: 96_000, output: 28_400, reasoning: 3_600, read: 410_000, write: 12_000, cost: 1.84, count: 3 },
+  activity: { state: "running", agent: "build", waiting: 0, queued: 0 },
+  sessions: { sessions: 2, subagents: 1 },
+  connection: { name: "Local", connected: true, compatible: true, local: true, builtin: true, url: "http://127.0.0.1:4096" },
+  mcp: { total: 3, connected: 3, failed: [], needsAuth: [] },
+  title: "Fix the login form",
+  directory: "C:/projects/app",
+  providers: SAMPLE_PROVIDERS(),
+})
+
+export function scene() {
+  const [s, setS] = createSignal<Scene>(initial())
+  const [now, setNow] = createSignal(START)
+  const [fast, setFast] = createSignal(false)
+  const status = {
+    now,
+    setFast,
+    fast,
+    session: () => (s().session ? { id: "ses_1", directory: s().directory, local: true, background: [] } : undefined),
+    connection: () => s().connection,
+    mcp: () => s().mcp,
+    vcs: () => (s().branch === undefined && !s().session ? undefined : { branch: { current: s().branch, default: s().defaultBranch } }),
+    tree: () => s().tree,
+    treeAt: () => now() - 20_000,
+    sync: () => s().sync,
+    syncAt: () => now() - 20_000,
+    refreshGit: () => undefined,
+    directory: () => s().directory,
+    worktree: () => false,
+    model: () => {
+      const m = s().model
+      return m
+        ? {
+            id: "model",
+            providerID: "anthropic",
+            name: m.name,
+            provider: m.provider,
+            observedVariant: m.observed ? m.variant : undefined,
+            observed: m.observed,
+            reasoning: 0,
+            selected: { id: "model", providerID: "anthropic", variant: m.selectedVariant ?? m.variant },
+            limit: { context: 200_000, output: 64_000 },
+          }
+        : undefined
+    },
+    context: () => {
+      const c = s().context
+      const k = s().tokens
+      return c ? { ...c, tokens: k ? { input: k.input, output: k.output, reasoning: k.reasoning, cache: { read: k.read, write: k.write } } : undefined } : undefined
+    },
+    compaction: () => undefined,
+    tokens: () => {
+      const k = s().tokens
+      return k ? { tokens: { input: k.input, output: k.output, reasoning: k.reasoning, cache: { read: k.read, write: k.write } }, cost: k.cost, count: k.count, last: undefined } : undefined
+    },
+    sessions: () => (s().sessions ? { ...s().sessions!, background: [] } : undefined),
+    activity: () => s().activity,
+    facts: () => (s().session ? { title: s().title, created: now() - 38 * MIN, updated: now(), busy: s().activity?.state === "running" ? now() - 95_000 : undefined } : undefined),
+    providers: () => s().providers,
+    seenOf: () => undefined,
+    serverCurrent: () => true,
+    sources: () => [],
+    sourceSettings: () => ({ endpoints: false, tools: false, codexPath: "", codexFound: false }),
+    setSources: async () => undefined,
+    refresh: async () => undefined,
+    link: () => "ready",
+    capture: () => true,
+    snapshotAt: () => now() - 5_000,
+    usageSynced: () => true,
+    reload: async () => undefined,
+    refreshOpencode: () => undefined,
+    refreshOpencodeOnOpen: () => undefined,
+  }
+  return {
+    status,
+    set: (patch: Partial<Scene>) => setS(prev => ({ ...prev, ...patch })),
+    reset: () => setS(initial()),
+    setNow,
+  }
+}

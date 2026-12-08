@@ -3,9 +3,10 @@
  * view at a time. Which widgets show, where, and how much they say is the user's preference; what a cell contains is
  * in `widgets.tsx`, what a detail view contains in `details.tsx`.
  *
- * Narrow windows: the bar measures its own width (one ResizeObserver, no polling) and moves low-priority widgets, then
- * medium ones, into the "…" menu, so nothing overlaps or wraps. Every resource is held in a ledger and released when
- * the bar is hidden or the plugin is disabled.
+ * Narrow windows: the bar measures its own width (one ResizeObserver, no polling) and, when the cells do not fit, hides
+ * their optional parts stage by stage and then moves whole cells into the "…" menu, lowest priority first (the order is
+ * in core/layout.ts), so nothing overlaps, wraps or is cut. Every resource is held in a ledger and released when the
+ * bar is hidden or the plugin is disabled.
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
@@ -13,7 +14,8 @@ import type { Diagnostics } from "../core/ledger"
 import { hideHostContext, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
-import { createEnv, toneOf, type Env, type Priority, type Tone } from "./env"
+import { fit as fitLayout, overflowRank } from "../core/layout"
+import { createEnv, toneOf, type Env, type Tone } from "./env"
 import { CLOSE_MS, LEAVE_MS, reducedMotion } from "./motion"
 import { Popover } from "./popover"
 import { withPreview } from "./preview"
@@ -24,10 +26,6 @@ interface Open {
   readonly id: string
   readonly el: HTMLElement
 }
-
-/** Window widths (px) below which low, then medium priority widgets move into the overflow menu. */
-const TIER_LOW = 900
-const TIER_MEDIUM = 680
 
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 
@@ -49,11 +47,10 @@ function BarBody(props: BarProps) {
   const ledger = props.diag.ledger("bar")
   onCleanup(() => ledger.dispose())
 
-  // ---- Width tiers
+  // ---- Width
   let bar: HTMLDivElement | undefined
   const [width, setWidth] = createSignal(Infinity)
-  const tier = createMemo(() => (width() < TIER_MEDIUM ? 2 : width() < TIER_LOW ? 1 : 0))
-  const overflowed = (priority: Priority) => (tier() >= 1 && priority === "low") || (tier() >= 2 && priority === "medium")
+  const overflowed = (cell: string) => env.isOut(cell)
   onMount(() => {
     if (!bar) return
     setWidth(bar.clientWidth)
@@ -62,15 +59,40 @@ function BarBody(props: BarProps) {
     onCleanup(ledger.add("observers", () => observer.disconnect()))
   })
 
-  // ---- Fit: when the cells do not fit, thin the allowances step by step (no countdowns, one gauge each, icon for name)
-  // before anything is clipped. Measured, not guessed: the groups report whether their content overflows.
+  // ---- Fit: measured, not guessed. Start from everything shown, then hide parts and move cells one step at a time
+  // until neither group overflows. Solid updates the DOM synchronously, so each step is measured before the next and
+  // the browser paints only the result.
   const fit = () => {
     if (!bar) return
-    const overflows = () => [...bar!.querySelectorAll<HTMLElement>(".osb-group")].some(g => g.scrollWidth > g.clientWidth + 1)
-    let level = 0
-    env.setFit(level)
-    while (overflows() && level < 3) env.setFit(++level)
+    const groups = [...bar.querySelectorAll<HTMLElement>(".osb-group")]
+    const overflow = () => groups.reduce((sum, g) => sum + Math.max(0, g.scrollWidth - g.clientWidth), 0)
+    env.setOutCells(new Set<string>())
+    env.setShedKeys(new Set<string>())
+    const order = new Map(cellOrder().map((id, i) => [id, i]))
+    // Parts sharing a key (every label) give way as one, at the earliest rank among them.
+    const byKey = new Map<string, { key: string; rank: number; order: number }>()
+    for (const p of env.parts()) {
+      const at = order.get(p.cell) ?? 0
+      const known = byKey.get(p.key)
+      if (!known) byKey.set(p.key, { key: p.key, rank: p.rank, order: at })
+      else byKey.set(p.key, { key: p.key, rank: Math.min(known.rank, p.rank), order: Math.max(known.order, at) })
+    }
+    const cells = cellOrder().flatMap((id, i) => {
+      const w = widgets.widgetFor(id)
+      return w ? [{ id, rank: overflowRank(w.priority), order: i }] : []
+    })
+    const shed = new Set<string>()
+    const out = new Set<string>()
+    const result = fitLayout({
+      parts: [...byKey.values()],
+      cells,
+      overflow,
+      shed: p => env.setShedKeys(new Set(shed.add(p.key))),
+      out: c => env.setOutCells(new Set(out.add(c.id))),
+    })
+    setFitState({ shed: result.shed.length, out: result.out.length, overflow: Math.round(result.overflow) })
   }
+  const [fitState, setFitState] = createSignal({ shed: 0, out: 0, overflow: 0 })
   let fitTimer: ReturnType<typeof ledger.timeout> | undefined
   const scheduleFit = () => {
     fitTimer?.()
@@ -83,7 +105,7 @@ function BarBody(props: BarProps) {
       .providers()
       .map(p => `${p.providerID}:${p.name}:${p.windows.map(w => `${w.kind}${String(Math.round(w.usedPercent ?? -1)).length}`).join(",")}`)
       .join(";")
-    return `${width()}|${tier()}|${JSON.stringify(props.prefs())}|${widths}`
+    return `${width()}|${JSON.stringify(props.prefs())}|${widths}`
   })
   createEffect(() => {
     fitKey()
@@ -118,12 +140,12 @@ function BarBody(props: BarProps) {
     if (id === "allowance:opencode") status.refreshOpencodeOnOpen()
     if (id.startsWith("allowance:")) void status.reload()
   }
-  // A tier change can remove the cell a detail view hangs from.
   createEffect(() => {
     if (status.previewing()) finishClose()
   })
+  // A refit can move the cell a detail view hangs from into the overflow menu.
   createEffect(() => {
-    tier()
+    env.outCells()
     const current = open()
     if (current && !current.el.isConnected) finishClose()
   })
@@ -133,13 +155,15 @@ function BarBody(props: BarProps) {
   const details = createDetails(env, { close, openSettings: props.openSettings }, props.contrib)
 
   const enabledIds = createMemo(() => [...side(props.prefs(), "start"), ...side(props.prefs(), "end")], [], { equals: sameList })
+  /** Every cell in the bar, left to right. */
+  const cellOrder = () => enabledIds().flatMap(id => widgets.cellIds(id))
   const overflowItems = createMemo(() => {
-    if (tier() === 0) return []
+    if (env.outCells().size === 0) return []
     const items: { id: string; name: string; summary: string; tone: Tone }[] = []
     for (const prefID of enabledIds()) {
       for (const cid of widgets.cellIds(prefID)) {
         const w = widgets.widgetFor(cid)
-        if (!w || !overflowed(w.priority)) continue
+        if (!w || !overflowed(cid)) continue
         const summary = w.summary()
         if (summary !== undefined) items.push({ id: cid, name: w.name, summary, tone: w.tone() })
       }
@@ -237,7 +261,8 @@ function BarBody(props: BarProps) {
         class="osb-bar"
         role="toolbar"
         aria-label={t("bar")}
-        data-tier={tier()}
+        data-shed={fitState().shed || undefined}
+        data-out={fitState().out || undefined}
         data-type={props.prefs().typeface}
         data-size={props.prefs().size}
         data-space={props.prefs().spacing}
@@ -249,6 +274,9 @@ function BarBody(props: BarProps) {
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}
         onKeyDown={onKeyDown}
+        // A slot that animates in or out changes width over 160 ms; fit again once it has its final size.
+        onAnimationEnd={e => (e.target as HTMLElement).classList?.contains("osb-slot") && scheduleFit()}
+        onTransitionEnd={e => (e.target as HTMLElement).classList?.contains("osb-slot") && e.propertyName === "max-width" && scheduleFit()}
       >
         <div class="osb-group" data-side="start">
           <Show when={status.previewing()}>

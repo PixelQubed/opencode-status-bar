@@ -48,7 +48,8 @@
     "build": "vite build",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "check": "bun run typecheck && bun test && bun run build"
+    "check": "bun run typecheck && bun test && bun run build",
+    "harness": "node test/harness/extract-host.mjs && vite --config test/harness/vite.config.ts"
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.4.5",
