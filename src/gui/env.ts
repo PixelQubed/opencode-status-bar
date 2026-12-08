@@ -6,6 +6,7 @@ import type { Context } from "@opencode/plugin/gui"
 import { classify, type AllowanceState, type AllowanceWindow } from "../core/allowance"
 import { pct } from "../core/format"
 import { shedRank, type Priority, type Stage } from "../core/layout"
+import { optionOf } from "../core/widget-options"
 import type { Prefs } from "../core/prefs"
 import { basisOf } from "../core/provenance"
 import type { Status } from "./status"
@@ -20,6 +21,19 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const locale = () => ctx.locale.locale()
   const opts = () => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: prefs().warnAt })
   const detailed = () => prefs().density === "detailed"
+  /** One option of one widget: its own choice, else the global setting it defaults to (core/widget-options.ts). */
+  const opt = (id: string, key: string) => optionOf(prefs(), id, key)
+  const flag = (id: string, key: string) => opt(id, key) === true
+  /** Whether a widget says more (labels, secondary figures): its own presentation, else the global density. */
+  const detailedFor = (id: string) => {
+    const p = opt(id, "presentation")
+    return p === "detailed" || (p !== "compact" && detailed())
+  }
+  /** Whether a widget is compact (one gauge, no countdowns): its own presentation, else the global compact mode. */
+  const compactFor = (id: string) => {
+    const p = opt(id, "presentation")
+    return p === "compact" || (p !== "detailed" && prefs().compact)
+  }
   // ---- Fitting the window (see core/layout.ts). Cells register the parts that can give way; the bar measures and
   // decides which parts are hidden and which cells move to the overflow menu.
   const [shedKeys, setShedKeys] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
@@ -35,7 +49,7 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
     const token = Symbol(key)
     registry.set(token, { key, cell, rank: shedRank({ priority: o.group ? "low" : o.priority }, o.stage) })
     onCleanup(() => registry.delete(token))
-    return () => (o.compact === true && prefs().compact) || shedKeys().has(key)
+    return () => (o.compact === true && compactFor(cell)) || shedKeys().has(key)
   }
   const parts = () => [...registry.values()]
   const isOut = (cell: string) => outCells().has(cell)
@@ -49,7 +63,7 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
     if (w.kind === "minute" && w.unit) return `${base} · ${t(`unit.${w.unit}`)}`
     return base
   }
-  return { ctx, status, prefs, t, tn, locale, opts, detailed, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowName, basisOf }
+  return { ctx, status, prefs, t, tn, locale, opts, detailed, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowName, basisOf }
 }
 
 export interface Sheddable {

@@ -104,7 +104,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
                 </span>
               )}
             </Show>
-            <Show when={env.detailed() && c.label && !labelGone()}>
+            <Show when={env.detailedFor(c.id) && c.label && !labelGone()}>
               <span class="osb-label">{c.label}</span>
             </Show>
             {c.children}
@@ -157,10 +157,21 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     ),
   }
 
-  // ---- Git branch and working tree
+  // ---- Git branch, working tree and upstream. Two different things, told apart in the cell: the working tree's
+  // uncommitted changes (a mark, or files and +/− lines in the add and delete colours) and the commits ahead of and
+  // behind the upstream (arrows, in the text colour).
   const dirty = () => {
-    const tree = prefs().gitStatus ? status.tree() : undefined
+    const tree = env.flag("branch", "status") ? status.tree() : undefined
     return tree && tree.files > 0 ? tree : undefined
+  }
+  const ahead = () => {
+    const s = env.flag("branch", "sync") ? status.sync() : undefined
+    return s && (s.ahead > 0 || s.behind > 0) ? s : undefined
+  }
+  const syncText = () => {
+    const s = env.flag("branch", "sync") ? status.sync() : undefined
+    if (!s) return undefined
+    return s.ahead === 0 && s.behind === 0 ? t("branch.sync.even", { upstream: s.upstream ?? "" }) : t("branch.sync.value", { ahead: s.ahead, behind: s.behind, upstream: s.upstream ?? "" })
   }
   const branch: Widget = {
     id: "branch",
@@ -170,25 +181,67 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       const v = status.session() && status.vcs()
       if (!v) return undefined
       const name = v.branch.current ?? t("branch.detached")
-      return dirty() ? `${name} · ${tn("branch.tree.files", dirty()!.files)}` : name
+      return [name, dirty() ? tn("branch.tree.files", dirty()!.files) : undefined, ahead() ? `↑${ahead()!.ahead} ↓${ahead()!.behind}` : undefined].filter(Boolean).join(" · ")
     },
     tone: () => (status.vcs()?.branch.current ? undefined : "warning"),
     cell: () => (
       <Show when={status.session() && status.vcs()}>
         {v => {
           const name = () => v().branch.current ?? t("branch.detached")
-          const tip = () => `${t("branch.current")}: ${name()}${dirty() ? ` · ${tn("branch.tree.files", dirty()!.files)} · +${dirty()!.additions} −${dirty()!.deletions}` : ""}`
+          const tip = () =>
+            [
+              `${t("branch.current")}: ${name()}`,
+              dirty() ? `${t("branch.tree")}: ${tn("branch.tree.files", dirty()!.files)}, +${dirty()!.additions} −${dirty()!.deletions}` : undefined,
+              syncText(),
+            ]
+              .filter(Boolean)
+              .join(" · ")
           // The counts give way to a single mark; the mark itself stays while the tree has changes.
           const countsGone = part("branch", "counts", 2, branch.priority)
+          const syncGone = part("branch", "sync", 2, branch.priority)
+          const counts = () => env.detailedFor("branch") && !countsGone() && (env.flag("branch", "files") || env.flag("branch", "lines"))
+          const Divider = () => (
+            <Show when={env.flag("branch", "separators")}>
+              <span class="osb-sep" aria-hidden="true" />
+            </Show>
+          )
           return (
-            <Cell id="branch" priority={branch.priority} icon="branch" label={t("label.branch")} tip={tip()} tone={branch.tone()}>
-              <span class="osb-value">{middle(name(), 28)}</span>
+            <Cell id="branch" priority={branch.priority} icon={env.flag("branch", "icon") ? "branch" : undefined} label={t("label.branch")} tip={tip()} tone={branch.tone()}>
+              <Show when={env.flag("branch", "name") || (!dirty() && !ahead())}>
+                <span class="osb-value">{middle(name(), 28)}</span>
+              </Show>
               <Show when={dirty()}>
                 {d => (
-                  <span class="osb-sub osb-dirty" aria-hidden="true">
-                    {env.detailed() && !countsGone() ? `${d().files} +${compact(d().additions, locale())} −${compact(d().deletions, locale())}` : "*"}
-                  </span>
+                  <>
+                    <Show when={env.flag("branch", "name")}>
+                      <Divider />
+                    </Show>
+                    <Show when={counts()} fallback={<span class="osb-sub osb-dirty" aria-hidden="true">*</span>}>
+                      <span class="osb-git osb-tree" aria-hidden="true">
+                        <Show when={env.flag("branch", "files")}>
+                          <Tick class="osb-sub osb-dirty" value={whole(d().files, locale())} reserve />
+                        </Show>
+                        <Show when={env.flag("branch", "lines")}>
+                          <span class="osb-add">+{compact(d().additions, locale())}</span>
+                          <span class="osb-del">−{compact(d().deletions, locale())}</span>
+                        </Show>
+                      </span>
+                    </Show>
+                  </>
                 )}
+              </Show>
+              <Show when={ahead() && !syncGone()}>
+                <Show when={env.flag("branch", "name") || dirty()}>
+                  <Divider />
+                </Show>
+                <span class="osb-git osb-sync" aria-hidden="true">
+                  <Show when={ahead()!.ahead > 0}>
+                    <span>↑{ahead()!.ahead}</span>
+                  </Show>
+                  <Show when={ahead()!.behind > 0}>
+                    <span>↓{ahead()!.behind}</span>
+                  </Show>
+                </span>
               </Show>
             </Cell>
           )

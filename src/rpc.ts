@@ -3,6 +3,7 @@
  * - `state`: the telemetry service's normalised figures per provider and account, the health of every source and the
  *   source settings (version 2; validated by the window in core/telemetry.ts);
  * - `setSources`, `refresh`: the source switches and a manual refresh;
+ * - `gitSync`: commits ahead of and behind the branch's upstream, read locally where the repository is (1.1.0);
  * - `report`: the two readings only a window can make (OpenCode's usage route, the Antigravity plugin's cooldown);
  * - `changed`: a new revision exists, so windows re-read only when something changed.
  * For other plugins (telemetry contract 1, src/core/public.ts and docs/interop.md): `telemetry`, a read-only,
@@ -73,6 +74,11 @@ export const StatusRpc = Rpc.define({
       output: { type: "object" },
     },
     refresh: { input: empty, output: { type: "object" } },
+    // 1.1.0: commits ahead of and behind the upstream, for the branch widget's opt-in option (core/git-sync.ts).
+    gitSync: {
+      input: { type: "object", properties: { directory: { type: "string", maxLength: 1000 } }, required: ["directory"], additionalProperties: false },
+      output: { type: "object" },
+    },
     report: {
       input: {
         type: "object",

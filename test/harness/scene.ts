@@ -85,6 +85,7 @@ export function scene() {
     treeAt: () => now() - 20_000,
     sync: () => s().sync,
     syncAt: () => now() - 20_000,
+    syncProblem: () => (s().sync ? undefined : "no-upstream"),
     refreshGit: () => undefined,
     directory: () => s().directory,
     worktree: () => false,

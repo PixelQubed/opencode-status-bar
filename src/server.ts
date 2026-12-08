@@ -15,6 +15,7 @@ import { resolveCodex, type CodexFs } from "./core/codex-path"
 import { json } from "./core/json"
 import type { ToolSource } from "./core/tools"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
+import { GitSyncCache, acceptableDirectory, readGitSync } from "./core/git-sync"
 import { TelemetryService, type Connection, type ServiceDeps } from "./telemetry/service"
 
 const accessible = (path: string) => {
@@ -155,6 +156,7 @@ export default Plugin.define({
     await service.start()
 
     const state = () => json(service.state())
+    const gitSync = new GitSyncCache(directory => readGitSync((file, args, env) => run(file, args, env), directory), () => Date.now())
     const rpc = await ctx.rpc.register(StatusRpc, {
       state: async () => state(),
       setSources: async input => {
@@ -164,6 +166,11 @@ export default Plugin.define({
       refresh: async () => {
         await service.refresh()
         return state()
+      },
+      gitSync: async input => {
+        const directory = isObj(input) ? input.directory : undefined
+        if (!acceptableDirectory(directory)) return { ok: false, reason: "unavailable" }
+        return json(await gitSync.get(directory))
       },
       report: async input => ({ accepted: service.report(input) }),
       telemetry: async () => json(service.telemetry()),

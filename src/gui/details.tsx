@@ -376,10 +376,24 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                 </span>
               </Row>
               <Row k={t("branch.sync")}>
-                <span class="osb-faint">{t("branch.sync.unavailable")}</span>
+                <Show
+                  when={env.flag("branch", "sync")}
+                  fallback={<span class="osb-faint">{t("branch.sync.off")}</span>}
+                >
+                  <Show
+                    when={status.sync()}
+                    fallback={<span class="osb-faint">{status.syncProblem() === "no-upstream" ? t("branch.sync.none") : t("branch.sync.unavailable")}</span>}
+                  >
+                    {s => (
+                      <span title={t("branch.sync.note")}>
+                        {s().ahead === 0 && s().behind === 0 ? t("branch.sync.even", { upstream: s().upstream ?? "" }) : t("branch.sync.value", { ahead: s().ahead, behind: s().behind, upstream: s().upstream ?? "" })}
+                      </span>
+                    )}
+                  </Show>
+                </Show>
               </Row>
             </dl>
-            <Show when={prefs().gitStatus}>
+            <Show when={env.flag("branch", "status")}>
               <h3>{t("branch.tree")}</h3>
               <Show when={status.tree()} fallback={<p class="osb-note">{t("branch.tree.reading")}</p>}>
                 {tree => (
@@ -414,7 +428,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               <p class="osb-meta">{status.treeAt() !== undefined ? t("branch.tree.read", { age: age(status.now() - status.treeAt()!) }) : ""}</p>
             </Show>
             <div class="osb-actions">
-              <Show when={prefs().gitStatus}>
+              <Show when={env.flag("branch", "status") || env.flag("branch", "sync")}>
                 <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => status.refreshGit()}>
                   {t("branch.refresh")}
                 </ctx.ui.Button>

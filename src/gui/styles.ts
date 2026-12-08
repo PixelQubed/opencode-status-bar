@@ -187,6 +187,12 @@ export const styles = `
 .osb-ghost { visibility: hidden; }
 .osb-sub { opacity: 0.7; }
 .osb-dirty { color: ${warnText}; }
+/* The branch's figures: working-tree lines in the add and delete colours, upstream commits in the text colour. */
+.osb-git { display: inline-flex; align-items: center; gap: 0.35em; }
+.osb-cell .osb-add { color: ${successText}; }
+.osb-cell .osb-del { color: ${dangerText}; }
+.osb-sync { opacity: 0.85; }
+.osb-cell .osb-sep { height: 10px; margin: 0; }
 /* A figure the bar did not observe or read itself (estimated by a contributor) carries a mark; calculated resets say so in the detail. */
 .osb-approx { opacity: 0.75; margin-inline-end: 0.08em; }
 .osb-sep { width: 1px; height: 12px; background: var(--v2-border-border-muted); margin: 0 3px; flex-shrink: 0; }

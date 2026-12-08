@@ -420,7 +420,12 @@ const en = {
   "server.note": "Health is what OpenCode reports; nothing here is probed.",
 
   "branch.sync": "Ahead / behind",
-  "branch.sync.unavailable": "Not reported by OpenCode",
+  "branch.sync.unavailable": "Could not be read",
+  "branch.sync.value": "{{ahead}} ahead, {{behind}} behind {{upstream}}",
+  "branch.sync.even": "Up to date with {{upstream}}",
+  "branch.sync.none": "No upstream branch",
+  "branch.sync.off": "Off: turn on Ahead and behind in the branch widget's options",
+  "branch.sync.note": "Against the upstream as last fetched; the bar never fetches.",
   "branch.tree": "Working tree",
   "branch.tree.reading": "Reading the working tree…",
   "branch.tree.clean": "Clean",

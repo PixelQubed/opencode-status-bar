@@ -28,6 +28,17 @@
   stored sparsely in a new optional `widgetOptions` key, so stores from 1.0 load unchanged and look exactly as before;
   unknown or invalid entries are dropped when read.
 
+### Git branch
+- The branch widget's options: its icon, the branch name, the working-tree mark, the changed-file count, the added and
+  removed lines, dividers between them, and commits ahead of and behind the upstream. Working-tree changes and commits
+  are told apart: uncommitted changes show as a mark (compact) or a file count with +/− lines in the add and delete
+  colours (detailed); commits show as ↑ ahead and ↓ behind in the text colour, and the tooltip and detail name the
+  upstream.
+- Ahead and behind is off by default. On, this plugin's server part reads it where the repository is, with two local,
+  read-only Git commands (no shell, no network, no repository locks), at the moments the working tree is read anyway;
+  one answer per folder serves every window for 20 seconds. It is against the upstream as last fetched: the bar never
+  fetches. A branch without an upstream says so in the detail.
+
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.

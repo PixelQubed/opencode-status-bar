@@ -27,6 +27,8 @@ import { sharedValue, type Shared } from "../core/shared"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, legacyState, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
 import { UNATTRIBUTED, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
 import { activityState, compactions, mcpHealth, summariseTree, type TreeSummary } from "../core/workspace"
+import { parseGitSync, type GitSyncResult } from "../core/git-sync"
+import { optionOf } from "../core/widget-options"
 import { AntigravityRpc, StatusRpc } from "../rpc"
 
 export type Link = "ready" | "unavailable" | "loading"
@@ -250,11 +252,14 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   const [tree, setTree] = createSignal<TreeSummary | undefined>()
   const [treeAt, setTreeAt] = createSignal<number | undefined>()
   let gitShared: Shared | undefined
-  const gitWanted = () => {
+  const branchOn = () => {
     const p = prefs()
-    const w = p.widgets.find(item => item.id === "branch")
-    return p.visible && p.gitStatus && w?.on === true
+    return p.visible && p.widgets.find(item => item.id === "branch")?.on === true
   }
+  // The branch widget's own options decide (each defaults to the global settings): working-tree status, and the opt-in
+  // commits ahead of and behind the upstream.
+  const gitWanted = () => branchOn() && optionOf(prefs(), "branch", "status") === true
+  const syncWanted = () => branchOn() && optionOf(prefs(), "branch", "sync") === true
   createKeyed(
     () => {
       const s = server()
@@ -283,7 +288,11 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     },
     { equals: (a, b) => a.s === b.s && a.directory === b.directory && a.refresh === b.refresh },
   )
-  const refreshGit = () => gitShared?.refresh()
+  let readSync = () => {}
+  const refreshGit = () => {
+    gitShared?.refresh()
+    readSync()
+  }
   // Files change while the agent works: read again when the routed session stops running, and on a branch change.
   createKeyed(
     () => (activity()?.state === "running" ? "running" : undefined),
@@ -357,6 +366,45 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   )
   /** The server part answers with this version's state, so it is the current one. */
   const serverCurrent = () => link() === "ready" && !legacy()
+
+  // ---- Commits ahead of and behind the upstream: read by this plugin's server part, where the repository is, only
+  // while the option is on; at the moments the working tree is read (activity stops, branch change, focus, the Git
+  // timer) and at most once every 20 seconds per directory for all windows (the server part keeps the answer).
+  const [sync, setSync] = createSignal<GitSyncResult | undefined>()
+  const [syncAt, setSyncAt] = createSignal<number | undefined>()
+  let syncFor: { directory: string } | undefined
+  readSync = () => {
+    const key = syncFor
+    if (!key || !serverCurrent()) return
+    void rpc()
+      .gitSync({ directory: key.directory })
+      .then(value => {
+        if (syncFor !== key) return
+        setSync(parseGitSync(value))
+        setSyncAt(Date.now())
+      })
+      // A server part from before 1.1.0 has no such method; the option then shows nothing.
+      .catch(() => syncFor === key && setSync(undefined))
+  }
+  createKeyed(
+    () => {
+      const r = ref()
+      return r && syncWanted() && vcs()?.branch.current && serverCurrent() ? { directory: r.directory, refresh: prefs().gitRefresh } : undefined
+    },
+    key => {
+      syncFor = key
+      setSync(undefined)
+      setSyncAt(undefined)
+      readSync()
+      const every = GIT_SECONDS[key.refresh]
+      if (every > 0) onCleanup(ledger.interval(readSync, every * 1000))
+      onCleanup(() => {
+        if (syncFor === key) syncFor = undefined
+        setSync(undefined)
+      })
+    },
+    { equals: (a, b) => a.directory === b.directory && a.refresh === b.refresh },
+  )
   const canReport = () => link() === "ready" && !legacy()
 
   // ---- OpenCode's own usage route (Go meters, Console budgets): what the host has synced, or what another window of
@@ -630,6 +678,17 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     vcs,
     tree,
     treeAt,
+    /** Commits ahead of and behind the upstream, while the branch widget's option asks for them. */
+    sync: () => {
+      const s = sync()
+      return s?.ok ? s.sync : undefined
+    },
+    /** Why there are no such figures: the branch has no upstream, or they could not be read. */
+    syncProblem: () => {
+      const s = sync()
+      return s && !s.ok ? s.reason : undefined
+    },
+    syncAt,
     refreshGit,
     directory: () => session()?.directory,
     worktree: () => session()?.local === false,
