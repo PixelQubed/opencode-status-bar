@@ -65,8 +65,12 @@ Whatever the setting, the bar measures itself and thins the allowances step by s
 then one gauge per provider, then the logo alone) before anything is clipped; low-priority widgets then move into a
 "…" menu.
 
-Click an allowance for its detail: each window as a card with its share, a meter, when it resets and where the figure
-came from, then the other providers with their logos.
+Click an allowance for its detail: that provider only, each window as a card with its share, when it resets, and a
+graph of its current period: the share as recorded locally, the even pace that would use it all exactly at the reset,
+and where the pace so far leads ("At this pace, 61 % used by the reset"). The history is kept by the plugin's server
+part from the figures it already records; nothing extra is fetched. Where a figure came from is in the window name's
+tooltip. The refresh button in the corner asks for fresh figures where the provider can be asked (OpenCode's usage
+route, a documented endpoint or a local tool, at most once a minute) and otherwise reads the bar's figures again.
 
 ![An allowance detail: each window's use, reset time, basis and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/allowance-detail.png)
 
@@ -80,11 +84,11 @@ subscription usage is never inferred from token counts.
 The context window is the session's own figure, not a provider allowance, so it sits apart: last on the bar, after a
 divider. It shows the context used by the latest step against the model's limit, warns at a threshold you choose, and
 shows "—" until the session's first step, because the figure is not known before then. Two switches in Settings,
-Widgets, Widget options control what sits beside its gauge: **Context window percentage** (on) and **Context window
-icon** (off; OpenCode's own context icon).
+Widgets, Every widget control what sits beside its gauge by default: **Context window percentage** (on) and **Context
+window icon** (off; OpenCode's own context icon). The context widget's own options can override both.
 
 While the context widget is on, OpenCode's own context ring at the top right of a session is hidden, so the figure is
-not shown twice. **Hide OpenCode's context ring** in Widget options turns this off; the Context tab in the side panel
+not shown twice. **Hide OpenCode's context ring** in Every widget turns this off; the Context tab in the side panel
 is never affected.
 
 ## Widgets
@@ -94,7 +98,7 @@ is never affected.
 | Server | On, left | Connection state of the routed session's server | Name, address, local or remote, compatibility |
 | Branch | On, left | Current Git branch of the session's workspace, with changed files and added and removed lines | Default branch, directory, worktree |
 | Model | Off, left after the branch | Active model and the reasoning variant observed on the last step | Selected versus observed model and variant, context and output limits |
-| Allowances | On, right | Five-hour, weekly and other windows per provider, with reset countdowns | Each window: state, use, remaining and limit, reset time, source, age |
+| Allowances | On, right | Five-hour, weekly and other windows per provider, with reset countdowns | Each window: state, use, remaining and limit, reset time, and a graph of its period with a projection to the reset |
 | Tokens | Off, right beside the context window | Tokens and cost across the session and its subagents | Input, output, reasoning, cache read and write, cost |
 | Context window | On, right, last | Context use of the latest step against the model's limit | Token classes of that step, compaction |
 | Activity | Off, left | The session's state, its agent, and running sessions and subagents | Each running session, background tasks |
@@ -107,8 +111,15 @@ is never affected.
 | Clock | Off | Time of day in your locale | |
 
 A widget switched on keeps the place shown: the model follows the branch, tokens sit beside the context window. Every
-widget can be moved to either side and reordered. All of them use data the window already holds, with no requests of
-their own.
+widget can be moved to either side and reordered, and dividers can be placed between them (Widgets, **Add a divider**).
+All of them use data the window already holds, with no requests of their own, except the branch's optional commits
+ahead and behind, which the server part reads from the local repository (never fetching).
+
+Each widget's options button in the Widgets tab opens its own options: what it shows (for the branch: icon, name,
+working-tree changes, file count, +/− lines, commits ahead and behind, separators), its presentation (as the bar,
+compact or detailed), when its details give way in a narrow window, and whether it keeps its place to the last.
+Allowances have options for every provider and per provider. Until you change one, a widget follows the bar's
+settings, so an existing setup looks the same after updating.
 
 Other plugins can read the bar's normalised usage figures, publish figures for a provider it cannot read, or add
 widgets; neither plugin depends on the other. See [docs/interop.md](docs/interop.md).

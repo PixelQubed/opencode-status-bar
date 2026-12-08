@@ -144,7 +144,7 @@ export const TOOLS: readonly ToolSource[] = [
     binaries: ["codex.exe", "codex"],
     args: ["app-server", "--listen", "stdio://"],
     input: [
-      '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"opencode-status-bar","title":"Status Bar","version":"1.0.0"},"capabilities":{"experimentalApi":true}}}',
+      '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"opencode-status-bar","title":"Status Bar","version":"1.1.0"},"capabilities":{"experimentalApi":true}}}',
       '{"method":"initialized"}',
       `{"id":${CODEX_ANSWER_ID},"method":"account/rateLimits/read"}`,
     ],

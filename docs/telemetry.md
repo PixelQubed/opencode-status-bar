@@ -23,7 +23,7 @@ shown as 0 % or 100 % when it is not known.
 - **Scheduling.** One scheduler for every source that has to ask: one request at a time, each source no more often
   than its own interval (with jitter), exponential backoff after a failure up to one hour, a provider's
   `retry-after` always honoured, a slow 30-minute recheck for a source that does not apply, and a pause when no window
-  has asked for figures for 15 minutes. A manual "Read again" is honoured at most once a minute per source.
+  has asked for figures for 15 minutes. A manual refresh (the button in a provider's detail) asks only the open provider's own sources, and each at most once a minute; a provider whose figures come only with model responses has nothing to ask, so the bar reads its figures again.
 - **Isolation.** A failing source changes only its own health; the others carry on.
 - **Storage.** `telemetry.v2` in the plugin's own storage: figures only, at most 200 provider-account entries, 64
   figures each, kept 14 days. The 0.1.x stores (`allowances.v1`, `active.v1`, and the window's own `usage` cache) are
