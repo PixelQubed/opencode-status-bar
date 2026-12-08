@@ -100,7 +100,7 @@ export function scene() {
             observedVariant: m.observed ? m.variant : undefined,
             observed: m.observed,
             reasoning: 0,
-            selected: { id: "model", providerID: "anthropic", variant: m.selectedVariant ?? m.variant },
+            selected: { id: "model", providerID: "anthropic", variant: m.selectedVariant ?? m.variant, name: m.name, provider: m.provider },
             limit: { context: 200_000, output: 64_000 },
           }
         : undefined
@@ -113,7 +113,10 @@ export function scene() {
     compaction: () => undefined,
     tokens: () => {
       const k = s().tokens
-      return k ? { tokens: { input: k.input, output: k.output, reasoning: k.reasoning, cache: { read: k.read, write: k.write } }, cost: k.cost, count: k.count, last: undefined } : undefined
+      const tokens = k ? { input: k.input, output: k.output, reasoning: k.reasoning, cache: { read: k.read, write: k.write } } : undefined
+      // The routed session alone: about two thirds of the tree in this scene.
+      const own = tokens ? { input: Math.round(tokens.input * 0.6), output: Math.round(tokens.output * 0.6), reasoning: Math.round(tokens.reasoning * 0.6), cache: { read: Math.round(tokens.cache.read * 0.6), write: Math.round(tokens.cache.write * 0.6) } } : undefined
+      return k ? { tokens, cost: k.cost, count: k.count, own: { tokens: own!, cost: k.cost * 0.6, count: 1 }, last: undefined } : undefined
     },
     sessions: () => (s().sessions ? { ...s().sessions!, background: [] } : undefined),
     activity: () => s().activity,

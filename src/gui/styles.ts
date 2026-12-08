@@ -86,7 +86,9 @@ export const styles = `
   background: var(--v2-border-border-muted);
   flex-shrink: 0;
 }
-.osb-group[data-side="end"] { margin-inline-start: auto; justify-content: flex-end; }
+/* The end group is pushed to the end by its margin, not by justify-content: overflow then runs to the inline end, where
+   the bar's measurement (scrollWidth) sees it; with flex-end it ran to the start and went unseen. */
+.osb-group[data-side="end"] { margin-inline-start: auto; }
 /* While Status bar settings is open the bar previews itself with sample figures; the tag says so. */
 .osb-bar:not([data-sep]) .osb-slot[data-slot="tokens"]:not(:empty) + .osb-slot[data-slot="context"]::before { content: none; }
 .osb-preview-tag {

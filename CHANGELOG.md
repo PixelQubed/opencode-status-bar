@@ -15,6 +15,9 @@
   a digit no longer moves the widgets beside it.
 - Cells are exactly as tall as their largest mark and the bar leaves a pixel above them; they were 20 px in a 19 px
   space, so their top edge (and the hover surface) was cut by a pixel.
+- With every widget on one side of the bar the fit now sees the overflow: the end group was aligned with
+  `justify-content: flex-end`, so its overflow ran towards the start, out of sight of the measurement, and the first
+  widgets were cut off.
 - Gaps between widgets are even: a divider now sits centred between its neighbours (it had the gap on one side and
   twice the gap on the other), and a widget with nothing to show, or moved to the menu, no longer leaves a double gap.
 - Compact mode keeps a small gap between widgets and slightly more room inside each, so every hover area reads as its
@@ -38,6 +41,21 @@
   read-only Git commands (no shell, no network, no repository locks), at the moments the working tree is read anyway;
   one answer per folder serves every window for 20 seconds. It is against the upstream as last fetched: the bar never
   fetches. A branch without an upstream says so in the detail.
+
+### Every widget's options
+- Server: connection dot, name, local or remote, MCP count.
+- Activity: agent, state, elapsed time of the running turn, subagents, other running sessions.
+- Model: provider as a name, a logo, both or neither; model name; reasoning variant; which model (the latest step's,
+  the one selected for the next prompt, or the first while there is no step yet). The tooltip names the next model
+  when it differs from the latest step's.
+- Context: icon, gauge (bar, ring or none), percentage, tokens in the window, its size, and its own warning level.
+- Tokens: total, input, output, reasoning, cache reads, cache writes and cost, for the session and its subagents or
+  the routed session alone (from figures OpenCode already holds).
+- Allowances, for every provider and per provider: mark (name, logo or both), which windows (the headline, two, or
+  all), gauge (bar, ring or none), percentage, reset countdown, balance, and used or left.
+- Project folder (the folder or its parent too), session title (length), time (turn, session or either), clock (12 or
+  24 hours, date), MCP (only when a server needs attention), cost and requests (icon).
+- The project folder is now found with either path separator.
 
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,

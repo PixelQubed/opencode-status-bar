@@ -9,8 +9,8 @@ import type { IconName } from "@opencode/plugin/gui"
 import { classifyBalance, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
-import { providerShown, scopeOf } from "../core/prefs"
-import { total } from "../core/session-stats"
+import { providerShown, scopeOf, type ProviderStyle } from "../core/prefs"
+import { total, type Tokens } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
 import type { Stage } from "../core/layout"
@@ -144,10 +144,18 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           const issues = () => (m() ? m()!.failed.length + m()!.needsAuth.length : 0)
           const tip = () => `${c().name} · ${serverWord()}${issues() > 0 ? ` · ${t("server.mcp.issues", { count: issues() })}` : ""}`
           const mcpGone = part("server", "mcp", 0, server.priority)
+          const kindGone = part("server", "kind", 2, server.priority)
+          // With every part switched off the connection dot still shows, so the cell is never empty.
+          const dot = () => (env.flag("server", "dot") || (!env.flag("server", "name") && !env.flag("server", "kind")) ? serverTone() : undefined)
           return (
-            <Cell id="server" priority={server.priority} dot={serverTone()} tone={server.tone()} label={t("label.server")} tip={tip()}>
-              <span class="osb-value">{middle(c().builtin ? t("server.local") : c().name, 18)}</span>
-              <Show when={env.detailed() && m() && m()!.total > 0 && !mcpGone()}>
+            <Cell id="server" priority={server.priority} dot={dot()} tone={server.tone()} label={t("label.server")} tip={tip()}>
+              <Show when={env.flag("server", "name")}>
+                <span class="osb-value">{middle(c().builtin ? t("server.local") : c().name, 18)}</span>
+              </Show>
+              <Show when={env.flag("server", "kind") && !kindGone() && !(c().builtin && env.flag("server", "name"))}>
+                <span class="osb-sub">{t(c().local ? "server.kind.local" : "server.kind.remote")}</span>
+              </Show>
+              <Show when={env.flag("server", "mcp") && env.detailedFor("server") && m() && m()!.total > 0 && !mcpGone()}>
                 <span class="osb-sub">{t("server.mcp.short", { connected: m()!.connected, total: m()!.total })}</span>
               </Show>
             </Cell>
@@ -269,17 +277,26 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           const a = () => status.activity()
           const state = () => a()?.state ?? "idle"
           const dot = (): Tone => (state() === "running" ? "success" : state() === "waiting" ? "warning" : "muted")
-          const value = () => (a()?.agent ? middle(a()!.agent!, 14) : activityWord())
+          const agentShown = () => env.flag("sessions", "agent") && a()?.agent !== undefined
+          const value = () => (agentShown() ? middle(a()!.agent!, 14) : env.flag("sessions", "state") ? activityWord() : undefined)
+          // How long the current turn has run, from the session's own busy time.
+          const elapsed = () => (env.flag("sessions", "elapsed") && sinceBusy() !== undefined ? age(sinceBusy()!) : undefined)
+          const elapsedGone = part("sessions", "elapsed", 2, sessions.priority)
           const tip = () => `${activityWord()}${a()?.agent ? ` · ${a()!.agent}` : ""} · ${t("sessions.tip", { sessions: s().sessions, subagents: s().subagents })}`
           const subagentsGone = part("sessions", "subagents", 2, sessions.priority)
           const othersGone = part("sessions", "others", 0, sessions.priority)
           return (
             <Cell id="sessions" priority={sessions.priority} dot={dot()} pulse={state() !== "idle"} tone={sessions.tone()} label={t("label.sessions")} tip={tip()}>
-              <Tick value={value()} />
-              <Show when={s().subagents > 0 && !subagentsGone()}>
+              <Show when={value()}>
+                <Tick value={value()!} />
+              </Show>
+              <Show when={elapsed() && !elapsedGone()}>
+                <Tick class="osb-sub" value={elapsed()!} reserve />
+              </Show>
+              <Show when={env.flag("sessions", "subagents") && s().subagents > 0 && !subagentsGone()}>
                 <span class="osb-sub">+{s().subagents}</span>
               </Show>
-              <Show when={env.detailed() && s().sessions > (state() === "running" ? 1 : 0) && !othersGone()}>
+              <Show when={env.flag("sessions", "running") && env.detailedFor("sessions") && s().sessions > (state() === "running" ? 1 : 0) && !othersGone()}>
                 <span class="osb-sub">{t("sessions.others", { count: s().sessions - (state() === "running" ? 1 : 0) })}</span>
               </Show>
             </Cell>
@@ -304,20 +321,43 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     cell: () => (
       <Show when={status.session() && status.model()}>
         {m => {
-          const variant = () => (m().observed ? m().observedVariant : m().selected?.variant)
-          const tip = () => [m().provider, m().name, variant()].filter(Boolean).join(" · ")
+          // Which model: the latest step's (observed), the one selected for the next prompt, or the first while there
+          // is no step yet (auto).
+          const shown = () => {
+            const src = env.opt("model", "source")
+            const sel = m().selected
+            if (src === "selected" && sel) return { name: sel.name, provider: sel.provider, providerID: sel.providerID, variant: sel.variant }
+            if (src === "observed" && !m().observed) return undefined
+            return { name: m().name, provider: m().provider, providerID: m().providerID, variant: m().observed ? m().observedVariant : sel?.variant }
+          }
+          const tip = () => {
+            const s = shown()
+            const sel = m().selected
+            const differs = m().observed && sel && (sel.id !== m().id || sel.variant !== m().observedVariant)
+            return [s?.provider, s?.name, s?.variant].filter(Boolean).join(" · ") + (differs ? ` · ${t("model.next", { model: [sel!.name, sel!.variant].filter(Boolean).join(" · ") })}` : "")
+          }
           const providerGone = part("model", "provider", 0, model.priority)
           const variantGone = part("model", "variant", 2, model.priority)
+          const providerStyle = () => env.opt("model", "provider")
           return (
-            <Cell id="model" priority={model.priority} icon="models" label={t("label.model")} tip={tip()}>
-              <Show when={env.detailed() && !providerGone()}>
-                <span class="osb-sub">{middle(m().provider, 14)}</span>
-              </Show>
-              <Tick value={middle(m().name, 26)} />
-              <Show when={variant() && !variantGone()}>
-                <span class="osb-sub">{variant()}</span>
-              </Show>
-            </Cell>
+            <Show when={shown()}>
+              {s => (
+                <Cell id="model" priority={model.priority} icon={providerStyle() === "logo" || providerStyle() === "both" ? undefined : "models"} label={t("label.model")} tip={tip()}>
+                  <Show when={providerStyle() === "logo" || providerStyle() === "both"}>
+                    <Glyph providerID={s().providerID} name={s().provider} />
+                  </Show>
+                  <Show when={(providerStyle() === "name" || providerStyle() === "both") && env.detailedFor("model") && !providerGone()}>
+                    <span class="osb-sub">{middle(s().provider, 14)}</span>
+                  </Show>
+                  <Show when={env.flag("model", "name")}>
+                    <Tick value={middle(s().name, 26)} />
+                  </Show>
+                  <Show when={env.flag("model", "variant") && s().variant && !variantGone()}>
+                    <span class="osb-sub">{s().variant}</span>
+                  </Show>
+                </Cell>
+              )}
+            </Show>
           )
         }}
       </Show>
@@ -335,7 +375,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   const contextTone = (): Tone => {
     const c = status.context()
     if (!c || c.percent === undefined) return undefined
-    return c.percent >= 95 ? "danger" : c.percent >= prefs().contextWarnAt ? "warning" : undefined
+    return c.percent >= 95 ? "danger" : c.percent >= Number(env.opt("context", "warnAt")) ? "warning" : undefined
   }
   const context: Widget = {
     id: "context",
@@ -355,7 +395,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
         <Show
           when={status.context()}
           fallback={
-            <Cell id="context" priority={context.priority} icon={prefs().contextIcon ? CONTEXT_ICON : undefined} label={t("label.context")} tone="muted" tip={`${t("widget.context")}: ${t("context.none")}`}>
+            <Cell id="context" priority={context.priority} icon={env.flag("context", "icon") ? CONTEXT_ICON : undefined} label={t("label.context")} tone="muted" tip={`${t("widget.context")}: ${t("context.none")}`}>
               <Tick value={t("na")} />
             </Cell>
           }
@@ -364,27 +404,36 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
           const tip = () =>
             c().limit ? `${t("widget.context")}: ${whole(c().used, locale())} / ${whole(c().limit!, locale())} (${pct(c().percent!, locale())})` : `${t("widget.context")}: ${whole(c().used, locale())}`
           const amountGone = part("context", "amount", 0, context.priority)
+          const gauge = () => env.opt("context", "gauge")
+          /** Tokens in the window and its size, as the options ask: "84k/200k", "84k", or "/200k". */
+          const amount = () => {
+            const used = env.flag("context", "used")
+            const limit = env.flag("context", "limit") && c().limit ? c().limit : undefined
+            if (!used && !limit) return undefined
+            return `${used ? compact(c().used, locale()) : ""}${limit ? `/${compact(limit, locale())}` : ""}`
+          }
           // The gauge already shows the share; its percentage is the last detail to go.
           const percentGone = part("context", "percent", 3, context.priority)
           return (
             <Cell
               id="context"
               priority={context.priority}
-              icon={prefs().contextIcon ? CONTEXT_ICON : undefined}
+              icon={env.flag("context", "icon") ? CONTEXT_ICON : undefined}
               label={t("label.context")}
               tone={contextTone()}
               tip={tip()}
             >
-              <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} />}>
-                <Gauge kind={prefs().gauge} value={c().percent!} tone={contextTone()} center={contextCentre()} />
-                <Show when={prefs().contextPercent && !percentGone()}>
+              <Show when={c().percent !== undefined} fallback={<Tick value={compact(c().used, locale())} reserve />}>
+                <Show when={gauge() !== "none"}>
+                  <Gauge kind={gauge() as "bar" | "ring"} value={c().percent!} tone={contextTone()} center={contextCentre()} />
+                </Show>
+                {/* Without a gauge the percentage is the figure, so it stays. */}
+                <Show when={gauge() === "none" || (env.flag("context", "percent") && !percentGone())}>
                   <Tick value={pct(c().percent!, locale())} reserve />
                 </Show>
               </Show>
-              <Show when={env.detailed() && c().limit && !amountGone()}>
-                <span class="osb-sub">
-                  {compact(c().used, locale())}/{compact(c().limit!, locale())}
-                </span>
+              <Show when={env.detailedFor("context") && amount() && !amountGone()}>
+                <Tick class="osb-sub" value={amount()!} reserve />
               </Show>
             </Cell>
           )
@@ -394,18 +443,37 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     ),
   }
 
-  // ---- Tokens
+  // ---- Tokens: the session and its subagents (the tree), or the routed session alone, as the widget's scope says
+  const tokenFigures = () => {
+    const k = status.session() ? status.tokens() : undefined
+    if (!k) return undefined
+    return env.opt("tokens", "scope") === "session" && k.own ? k.own : k
+  }
+  /** The classes the options ask for, in one short line. Input includes cache reads unless those are shown apart. */
+  const tokenBreakdown = (x: Tokens) => {
+    const f = (n: number) => compact(n, locale())
+    const apart = env.flag("tokens", "cacheRead")
+    return [
+      env.flag("tokens", "input") ? t("tokens.short.input", { value: f(x.input + (apart ? 0 : x.cache.read)) }) : undefined,
+      env.flag("tokens", "output") ? t("tokens.short.output", { value: f(x.output) }) : undefined,
+      env.flag("tokens", "reasoning") && x.reasoning > 0 ? t("tokens.short.reasoning", { value: f(x.reasoning) }) : undefined,
+      apart ? t("tokens.short.cacheRead", { value: f(x.cache.read) }) : undefined,
+      env.flag("tokens", "cacheWrite") ? t("tokens.short.cacheWrite", { value: f(x.cache.write) }) : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · ")
+  }
   const tokens: Widget = {
     id: "tokens",
     priority: BUILTIN_PRIORITY.tokens!,
     name: t("widget.tokens"),
     summary: () => {
-      const k = status.session() && status.tokens()
+      const k = tokenFigures()
       return k ? `${compact(total(k.tokens), locale())}${k.cost > 0 ? ` · ${usd(k.cost, locale())}` : ""}` : undefined
     },
     tone: () => undefined,
     cell: () => (
-      <Show when={status.session() && status.tokens()}>
+      <Show when={tokenFigures()}>
         {k => {
           const inoutGone = part("tokens", "inout", 2, tokens.priority)
           const costGone = part("tokens", "cost", 0, tokens.priority)
@@ -417,13 +485,14 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             icon="window-analytics"
             tip={`${t("tokens.total")}: ${whole(total(k().tokens), locale())}${k().cost > 0 ? ` · ${usd(k().cost, locale())}` : ""}`}
           >
-            <Tick value={compact(total(k().tokens), locale())} reserve />
-            <Show when={env.detailed() && !inoutGone()}>
-              <span class="osb-sub">
-                {t("tokens.inout", { input: compact(k().tokens.input + k().tokens.cache.read, locale()), output: compact(k().tokens.output, locale()) })}
-              </span>
+            <Show when={env.flag("tokens", "total") || !tokenBreakdown(k().tokens)}>
+              <Tick value={compact(total(k().tokens), locale())} reserve />
             </Show>
-            <Show when={env.detailed() && k().cost > 0 && !costGone()}>
+            {/* Without the total the breakdown is the figure itself, so it stays; beside the total it is a detail. */}
+            <Show when={tokenBreakdown(k().tokens) && (!env.flag("tokens", "total") || (env.detailedFor("tokens") && !inoutGone()))}>
+              <span class="osb-sub">{tokenBreakdown(k().tokens)}</span>
+            </Show>
+            <Show when={env.flag("tokens", "cost") && env.detailedFor("tokens") && k().cost > 0 && !costGone()}>
               <span class="osb-sub">{usd(k().cost, locale())}</span>
             </Show>
           </Cell>
@@ -434,7 +503,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   }
 
   // ---- Extra OpenCode information: one cell each, from data the window already holds. Nothing here makes a request.
-  const fact = (id: string, o: { icon?: IconName; value(): string | undefined; tip(): string; tone?(): Tone }): Widget => ({
+  const fact = (id: string, o: { icon?: IconName; value(): string | undefined; tip(): string; tone?(): Tone; reserve?: boolean }): Widget => ({
     id,
     priority: BUILTIN_PRIORITY[id]!,
     name: t(`widget.${id}`),
@@ -443,15 +512,16 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     cell: () => (
       <Show when={o.value()}>
         {value => (
-          <Cell id={id} priority={BUILTIN_PRIORITY[id]!} icon={o.icon} label={t(`label.${id}`)} tone={o.tone?.()} tip={o.tip()}>
-            <Tick value={value()} />
+          <Cell id={id} priority={BUILTIN_PRIORITY[id]!} icon={env.flag(id, "icon") ? o.icon : undefined} label={t(`label.${id}`)} tone={o.tone?.()} tip={o.tip()}>
+            <Tick value={value()} reserve={o.reserve} />
           </Cell>
         )}
       </Show>
     ),
   })
 
-  const leaf = (path: string | undefined) => (path ? (path.replace(/[\/]+$/, "").split(/[\/]/).pop() ?? path) : undefined)
+  /** The last folder of a path (or the last two), with either separator. */
+  const tail = (path: string | undefined, count: number) => (path ? path.replace(/[\\/]+$/, "").split(/[\\/]/).slice(-count).join("/") || path : undefined)
   const asks = () => {
     const a = status.activity()
     return { waiting: a?.waiting ?? 0, queued: a?.queued ?? 0 }
@@ -471,8 +541,8 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   const directory = fact("directory", {
     icon: "folder",
     value: () => {
-      const name = leaf(status.session() ? status.directory() : undefined)
-      return name ? middle(name, 22) : undefined
+      const name = tail(status.session() ? status.directory() : undefined, env.opt("directory", "path") === "parent" ? 2 : 1)
+      return name ? middle(name, env.opt("directory", "path") === "parent" ? 32 : 22) : undefined
     },
     tip: () => status.directory() ?? "",
   })
@@ -480,7 +550,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     icon: "comment",
     value: () => {
       const text = status.session() ? status.facts()?.title?.trim() : undefined
-      return text ? middle(text, 32) : undefined
+      return text ? middle(text, Number(env.opt("title", "length"))) : undefined
     },
     tip: () => status.facts()?.title ?? "",
   })
@@ -489,21 +559,34 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     value: () => {
       const f = status.session() && status.facts()
       if (!f) return undefined
-      const turn = sinceBusy()
+      const mode = env.opt("duration", "mode")
+      const turn = mode === "session" ? undefined : sinceBusy()
+      // "Turn" shows only while a turn runs; "auto" falls back to the session's age between turns.
+      if (mode === "turn") return turn !== undefined ? t("duration.turn", { time: age(turn) }) : undefined
       return turn !== undefined ? t("duration.turn", { time: age(turn) }) : t("duration.session", { time: age(status.now() - f.created) })
     },
-    tip: () => (sinceBusy() !== undefined ? t("duration.turn.tip") : t("duration.session.tip")),
+    tip: () => (env.opt("duration", "mode") !== "session" && sinceBusy() !== undefined ? t("duration.turn.tip") : t("duration.session.tip")),
+    reserve: true,
   })
   const clockCell = fact("clock", {
     icon: "calendar",
-    value: () => new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit" }).format(status.now()),
+    value: () => {
+      const hours = env.opt("clock", "hours")
+      const cycle = hours === "24" ? { hourCycle: "h23" as const } : hours === "12" ? { hourCycle: "h12" as const } : {}
+      const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", ...cycle }).format(status.now())
+      return env.flag("clock", "date") ? `${new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric" }).format(status.now())} ${time}` : time
+    },
+    reserve: true,
     tip: () => new Intl.DateTimeFormat(locale(), { dateStyle: "full", timeStyle: "short" }).format(status.now()),
   })
   const mcp = fact("mcp", {
     icon: "mcp",
     value: () => {
       const m = status.mcp()
-      return m && m.total > 0 ? t("server.mcp.short", { connected: m.connected, total: m.total }) : undefined
+      if (!m || m.total === 0) return undefined
+      // "Issues only": the cell appears when a server failed or waits for sign-in.
+      if (env.flag("mcp", "issuesOnly") && m.failed.length + m.needsAuth.length === 0) return undefined
+      return t("server.mcp.short", { connected: m.connected, total: m.total })
     },
     tone: () => {
       const m = status.mcp()
@@ -538,10 +621,13 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     })
 
   const allowance = (providerID: string): Widget => {
+    const id = `allowance:${providerID}`
+    /** This provider's option: its own choice, then every allowance's, then the global setting. */
+    const o = (key: string) => env.opt(id, key)
     const provider = (): ProviderView | undefined => providerList().find(p => p.providerID === providerID)
     const head = () => headline(provider()?.windows ?? [], env.opts())
-    /** Shown only when the provider reports money left and no limit window. */
-    const balance = () => (head() ? undefined : provider()?.balances[0])
+    /** Shown only when the provider reports money left and no limit window, and the balance option is on. */
+    const balance = () => (head() || o("balance") !== true ? undefined : provider()?.balances[0])
     const state = () => (balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))
     const reset = () => {
       const r = head()?.resetsAt
@@ -553,7 +639,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       const b = balance()
       if (!h) return b ? `${b.basis === "estimated" ? "≈" : ""}${money(b.amount, b.currency, locale())}` : t("na")
       // An estimate (only ever a contributor's) is marked, so it is never read as a reported figure.
-      if (h.usedPercent !== undefined) return `${env.basisOf(h) === "estimated" ? "≈" : ""}${pct(env.shown(h.usedPercent), locale())}`
+      if (h.usedPercent !== undefined) return `${env.basisOf(h) === "estimated" ? "≈" : ""}${pct(env.shown(h.usedPercent, id), locale())}`
       if (h.limited) return t("allowance.state.exhausted")
       return t("na")
     }
@@ -563,7 +649,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       if (!h && b) return [name(), t("allowance.balance"), money(b.amount, b.currency, locale()), t(`allowance.basis.${state() === "stale" ? "stale" : b.basis}`)].join(" · ")
       if (!h) return `${name()}: ${t("allowance.unknown")}`
       const parts = [`${name()} · ${env.windowName(h)}`]
-      if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent))
+      if (h.usedPercent !== undefined) parts.push(env.shownText(h.usedPercent, id))
       if (reset()) parts.push(t("allowance.resets", { time: reset()! }))
       parts.push(t(`allowance.basis.${state() === "stale" ? "stale" : env.basisOf(h)}`))
       return parts.join(" · ")
@@ -572,17 +658,23 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     let resetGone = () => false
     let metersGone = () => false
     let nameGone = () => false
+    /**
+     * The windows drawn: the headline alone, the first and last (shortest and longest), or all, as the option says;
+     * "auto" is two, and one when compact or when the bar needs the room.
+     */
     const meters = () => {
       const withShare = ordered(provider()?.windows ?? []).filter(w => w.usedPercent !== undefined)
-      if (metersGone()) {
-        const h = head()
-        return h && h.usedPercent !== undefined ? [h] : withShare.slice(0, 1)
-      }
+      const h = head()
+      const one = h && h.usedPercent !== undefined ? [h] : withShare.slice(0, 1)
+      const which = o("windows")
+      if (which === "headline" || metersGone()) return one
+      if (which === "all") return withShare.slice(0, 6)
       return withShare.length <= 2 ? withShare : [withShare[0]!, withShare[withShare.length - 1]!]
     }
     /** How the provider is named in the cell: the user's own name as typed, else OpenCode's, shortened. */
     const label = () => prefs().providerNames[providerID] ?? shortProviderName(name())
-    const style = () => (nameGone() ? "icon" : prefs().providerStyle)
+    const style = () => (nameGone() ? "icon" : (o("mark") as ProviderStyle))
+    const gauge = () => o("gauge")
     const short = (w: AllowanceWindow) => t(`kind.short.${w.kind}`)
     return {
       id: `allowance:${providerID}`,
@@ -595,12 +687,15 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
       },
       tone: () => toneOf(state()),
       cell: () => (
-        <Show when={provider()}>
+        // A provider with no windows and its balance switched off has nothing to show.
+        <Show when={provider() && (provider()!.windows.length > 0 || balance() || provider()!.balances.length === 0)}>
           {(() => {
-            const id = `allowance:${providerID}`
-            // A countdown and the second gauge go first (and are off in compact mode); the name gives way to the mark last.
+            // A countdown and the extra gauges go first (and are off in compact mode, unless the widget asks for all
+            // its windows); the name gives way to the mark last.
             resetGone = part(id, "reset", 0, ALLOWANCE_PRIORITY, true)
-            metersGone = part(id, "meters", 2, ALLOWANCE_PRIORITY, true)
+            const metersShed = part(id, "meters", 2, ALLOWANCE_PRIORITY, true)
+            // "All windows" is the user's explicit choice: compact mode leaves it, only a narrow window thins it.
+            metersGone = () => (o("windows") === "all" ? env.shedKeys().has(`${id}:meters`) : metersShed())
             nameGone = part(id, "name", 3, ALLOWANCE_PRIORITY)
             return (
           <Cell id={id} priority={ALLOWANCE_PRIORITY} tone={toneOf(state())} tip={tip()}>
@@ -610,19 +705,24 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             <Show when={style() !== "icon"}>
               <span class="osb-label osb-provider">{label()}</span>
             </Show>
-            <For each={meters()}>{w => <Gauge kind={prefs().gauge} value={env.shown(w.usedPercent!)} tone={toneOf(env.stateOf(w)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
-            <Show
-              when={env.detailed() && !metersGone() && meters().length > 1}
-              fallback={<Tick value={value()} stale={state() === "stale"} reserve />}
-            >
-              <Tick
-                value={meters()
-                  .map(w => `${short(w)} ${pct(env.shown(w.usedPercent!), locale())}`)
-                  .join(" · ")}
-                stale={state() === "stale"}
-              />
+            <Show when={gauge() !== "none"}>
+              <For each={meters()}>{w => <Gauge kind={gauge() as "bar" | "ring"} value={env.shown(w.usedPercent!, id)} tone={toneOf(env.stateOf(w)) ?? "success"} center={style() !== "name" && prefs().ringCenter === "icon" ? "none" : prefs().ringCenter} icon={<Glyph providerID={providerID} name={name()} />} />}</For>
             </Show>
-            <Show when={reset() && state() !== "stale" && !resetGone()}>
+            {/* The figure: optional beside a gauge, always without one (and always for a balance). */}
+            <Show when={o("percent") === true || gauge() === "none" || meters().length === 0}>
+              <Show
+                when={env.detailedFor(id) && !metersGone() && meters().length > 1}
+                fallback={<Tick value={value()} stale={state() === "stale"} reserve />}
+              >
+                <Tick
+                  value={meters()
+                    .map(w => `${short(w)} ${pct(env.shown(w.usedPercent!, id), locale())}`)
+                    .join(" · ")}
+                  stale={state() === "stale"}
+                />
+              </Show>
+            </Show>
+            <Show when={o("reset") === true && reset() && state() !== "stale" && !resetGone()}>
               <Tick class="osb-sub" value={reset()!} reserve />
             </Show>
           </Cell>

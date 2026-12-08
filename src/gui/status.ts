@@ -192,6 +192,9 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     const current = o ?? (sel ? { id: sel.modelID, providerID: sel.providerID, variant: sel.variant, reasoning: 0 } : undefined)
     if (!current) return undefined
     const entry = catalogue(current.providerID, current.id)
+    // The model selected for the next prompt, named from the catalogue, for a widget set to show it rather than the
+    // model of the latest step.
+    const chosen = sel ? catalogue(sel.providerID, sel.modelID) : undefined
     return {
       id: current.id,
       providerID: current.providerID,
@@ -200,7 +203,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       observedVariant: o?.variant,
       observed: o !== undefined,
       reasoning: o?.reasoning ?? 0,
-      selected: sel ? { id: sel.modelID, providerID: sel.providerID, variant: sel.variant } : undefined,
+      selected: sel ? { id: sel.modelID, providerID: sel.providerID, variant: sel.variant, name: chosen?.model?.name ?? sel.modelID, provider: chosen?.provider?.name ?? sel.providerID } : undefined,
       limit: entry?.model?.limit,
     }
   })
@@ -221,7 +224,8 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     if (!s?.id || !d) return undefined
     const ids = safe(() => d.session.family(s.id)) ?? [s.id]
     const list = (ids.includes(s.id) ? ids : [s.id, ...ids]).map(id => safe(() => d.session.get(id)) as SessionLike | undefined)
-    return { ...treeTotals(list), last: step()?.tokens as Tokens | undefined }
+    // The whole tree (the session and its subagents), and the routed session alone.
+    return { ...treeTotals(list), own: treeTotals([list.find(x => x?.id === s.id)]), last: step()?.tokens as Tokens | undefined }
   })
 
   const sessions = createMemo(() => {

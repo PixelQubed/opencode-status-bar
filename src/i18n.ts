@@ -448,6 +448,14 @@ const en = {
   "context.compacting": "Compacting now",
 
   "tokens.inout": "{{input}} in · {{output}} out",
+  "tokens.short.input": "{{value}} in",
+  "tokens.short.output": "{{value}} out",
+  "tokens.short.reasoning": "{{value}} reasoning",
+  "tokens.short.cacheRead": "{{value}} cached",
+  "tokens.short.cacheWrite": "{{value}} cache write",
+  "server.kind.local": "Local",
+  "server.kind.remote": "Remote",
+  "model.next": "next: {{model}}",
   "tokens.note": "Counted by OpenCode from each provider's reported usage. Token counts say nothing about subscription allowance.",
 
   "contrib.absent": "From another plugin that is not loaded now. It returns when that plugin does.",

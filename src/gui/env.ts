@@ -53,8 +53,10 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   }
   const parts = () => [...registry.values()]
   const isOut = (cell: string) => outCells().has(cell)
-  const shown = (p: number) => (prefs().allowanceDisplay === "left" ? 100 - p : p)
-  const shownText = (p: number) => t(prefs().allowanceDisplay === "left" ? "allowance.left" : "allowance.used", { value: pct(shown(p), locale()) })
+  /** Used or left: an allowance's own choice (`allowance:<provider>`, then every allowance), else the global setting. */
+  const leftFor = (id?: string) => (id ? opt(id, "display") : prefs().allowanceDisplay) === "left"
+  const shown = (p: number, id?: string) => (leftFor(id) ? 100 - p : p)
+  const shownText = (p: number, id?: string) => t(leftFor(id) ? "allowance.left" : "allowance.used", { value: pct(shown(p, id), locale()) })
   const stateOf = (w: AllowanceWindow | undefined): AllowanceState => classify(w, opts())
   const windowName = (w: AllowanceWindow) => {
     const base = t(`kind.${w.kind}`)
