@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (2026-12-08)
+## 1.1.0 (unreleased)
 
 ### Fitting the window
 - The bar measures what fits instead of switching at fixed window widths. When the cells do not fit it gives way one
