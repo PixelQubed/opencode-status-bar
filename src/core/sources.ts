@@ -148,7 +148,7 @@ export function legacyState(snapshot: Snapshot): TelemetryState {
     providers: snapshot.providers.map(p => ({ providerID: p.providerID, account: { key: DEFAULT_ACCOUNT }, current: true, windows: p.windows, balances: [], throttle: p.throttle, updatedAt: p.updatedAt })),
     sources: [],
     seen: snapshot.seen ?? [],
-    settings: { endpoints: false, tools: snapshot.active?.enabled === true, codexPath: snapshot.active?.codexPath ?? "", codexFound: snapshot.active?.codexFound === true },
+    settings: { endpoints: false },
   }
 }
 

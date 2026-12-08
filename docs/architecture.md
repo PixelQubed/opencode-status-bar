@@ -6,8 +6,8 @@ src/server.ts                                          src/gui.tsx
   http.response, ws.receive ──┐                          Slot window.bottom ──> gui/bar.tsx ──> gui/popover.tsx
   retry hook ─────────────────┤                          SettingsPage ───────> gui/settings.tsx
   events (step, credential) ──┼─> telemetry/service ─┐   Command toggle / settings
-  provider usage addresses <──┤     core/store       │   gui/status.ts (reactive model)
-  local tools (opt-in) <──────┘     telemetry/       │     ├─ ServerRef.data: sessions, vcs, usage, integrations
+  provider usage addresses <──┘     core/store       │   gui/status.ts (reactive model)
+                                    telemetry/       │     ├─ ServerRef.data: sessions, vcs, usage, integrations
                                     scheduler        │     ├─ composer model
                                          │ storage   │     └─ RPC antigravity-acp.getState (cooldown)
                                          └─ RPC status-bar: state, setSources, refresh, report ── event changed
@@ -17,8 +17,9 @@ src/server.ts                                          src/gui.tsx
 ## Parts
 
 - **`src/core/`** holds pure, tested logic with no host imports: header and frame parsers, the telemetry model and
-  its validation (`telemetry.ts`), the account-aware store (`store.ts`), provider usage addresses (`endpoints.ts`) and
-  local tools (`tools.ts`), classification, source adapters, session statistics, formatting and preferences.
+  its validation (`telemetry.ts`), the account-aware store (`store.ts`) and usage history (`history.ts`), provider
+  usage addresses (`endpoints.ts`), classification, source adapters, session statistics, formatting, preferences
+  (`prefs.ts`) and each widget's options (`widget-options.ts`).
 - **`src/telemetry/`** is the server part's service: `service.ts` owns every figure, keyed by provider and account,
   and `scheduler.ts` paces every source that has to ask. See [telemetry.md](telemetry.md).
 - **`src/server.ts`** wires the service to the host: hooks, the event subscription, OpenCode's provider and

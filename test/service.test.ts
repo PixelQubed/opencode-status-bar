@@ -46,8 +46,6 @@ function setup(options: Options = {}) {
       if (url.includes("deepseek")) return new Response(JSON.stringify({ is_available: true, balance_infos: [{ currency: "USD", total_balance: "7.50" }] }))
       return new Response("{}", { status: 404 })
     },
-    binary: () => "tool",
-    run: async (_file, args) => (runs.push([...args]), ""),
     now: clock.now,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
@@ -61,23 +59,22 @@ function setup(options: Options = {}) {
 const provider = (service: TelemetryService, id: string) => service.state().providers.filter(p => p.providerID === id)
 
 describe("telemetry service", () => {
-  test("works at once after installation: documented endpoints read with the key OpenCode holds, tools stay off", async () => {
-    const { clock, service, calls, runs } = setup()
+  test("works at once after installation: documented endpoints read with the key OpenCode holds, nothing is run", async () => {
+    const { clock, service, calls } = setup()
     await service.start()
     await clock.advance(30_000)
     expect(calls.map(c => c.url).sort()).toEqual(["https://api.deepseek.com/user/balance", "https://openrouter.ai/api/v1/key"])
     expect(calls.every(c => c.init.redirect === "error" && c.init.method === "GET")).toBe(true)
     expect((calls[0]!.init.headers as Record<string, string>).Authorization).toMatch(/^Bearer sk-/)
-    expect(runs).toEqual([])
     const or = provider(service, "openrouter")[0]!
     expect(or.account).toEqual({ integrationID: "openrouter", key: "credential:or-1", label: "Personal" })
     expect(or.windows[0]).toMatchObject({ id: "openrouter:key-limit", usedPercent: 60, basis: "reported" })
     expect(provider(service, "deepseek")[0]!.balances[0]).toMatchObject({ amount: 7.5, currency: "USD" })
     const state = service.state()
-    expect(state.settings).toMatchObject({ endpoints: true, tools: false })
+    expect(state.settings).toEqual({ endpoints: true })
     expect(state.sources.find(s => s.id === "endpoint:openrouter")).toMatchObject({ state: "ok", tier: "endpoint" })
     expect(state.sources.find(s => s.id === "endpoint:moonshot")).toMatchObject({ state: "none", reason: "not-connected" })
-    expect(state.sources.find(s => s.id === "tool:codex")).toMatchObject({ state: "off" })
+    expect(state.sources.some(s => s.id.startsWith("tool:"))).toBe(false)
   })
 
   test("a credential never appears in the state, the stored figures or an error", async () => {
@@ -138,7 +135,8 @@ describe("telemetry service", () => {
     const single = setup({ storage: { [LEGACY_STORE_KEY]: legacy, [LEGACY_SETTINGS_KEY]: { enabled: true, codexPath: "C:\\tools\\codex.exe" } } })
     await single.service.start()
     expect(provider(single.service, "anthropic").map(p => [p.account.key, p.current])).toEqual([["unattributed", true]])
-    expect(single.service.state().settings).toMatchObject({ endpoints: true, tools: true, codexPath: "C:\\tools\\codex.exe" })
+    // 0.1.x opted in to local reads here; there are none any more, and the setting is not carried over.
+    expect(single.service.state().settings).toEqual({ endpoints: true })
     await single.clock.advance(5_000)
     expect((single.storage[STORE_KEY] as { version: number }).version).toBe(2)
     const two = setup({ storage: { [LEGACY_STORE_KEY]: legacy }, counts: { anthropic: 2 } })
@@ -198,19 +196,22 @@ describe("telemetry service", () => {
     expect(provider(service, "deepseek")).toHaveLength(1)
     await service.setSources({ endpoints: false })
     expect(provider(service, "deepseek")).toEqual([])
-    expect(storage[SETTINGS_KEY]).toMatchObject({ endpoints: false, tools: false })
+    expect(storage[SETTINGS_KEY]).toEqual({ endpoints: false })
     const before = calls.length
     await clock.advance(60 * 60_000)
     expect(calls.length).toBe(before)
   })
 
-  test("local tools run only when switched on, and a model-turn answer latches the tool off", async () => {
-    const { clock, service, runs } = setup()
+  test("local tools are gone: a 1.0 switch is ignored, and figures they stored are dropped and saved without them", async () => {
+    const tool = { version: 2, entries: [{ providerID: "openai", account: { key: "tool:codex" }, windows: [{ id: "openai-codex:primary", kind: "five-hour", observedAt: start, source: "local-tool", usedPercent: 27, fields: [] }], balances: [], updatedAt: start }] }
+    const { clock, service, storage } = setup({ storage: { [STORE_KEY]: tool, [SETTINGS_KEY]: { endpoints: true, tools: true, codexPath: "C:\\codex.exe" } } })
     await service.start()
-    await service.setSources({ tools: true })
-    await clock.advance(30_000)
-    expect(runs.some(a => a[0] === "app-server")).toBe(true)
-    expect(service.state().sources.find(s => s.id === "tool:codex")).toMatchObject({ state: "error", reason: "unreadable" })
+    expect(provider(service, "openai")).toEqual([])
+    expect(service.state().settings).toEqual({ endpoints: true })
+    await service.setSources({ tools: true, codexPath: "C:\\codex.exe" } as never)
+    expect(service.state().sources.some(s => s.id.startsWith("tool:"))).toBe(false)
+    await clock.advance(5_000)
+    expect((storage[STORE_KEY] as { entries: unknown[] }).entries).toEqual([])
   })
 
   test("a 0.1.x window still gets its snapshot; windows are told of changes at most once a second", async () => {
@@ -308,7 +309,7 @@ describe("manual refresh and history", () => {
     await service.refresh()
     expect(calls.length).toBe(first + 2)
     // Anthropic's figures come only with model responses: no source of its own to ask.
-    expect(service.state().sources.some(s => s.providerID === "anthropic" && (s.tier === "endpoint" || s.tier === "tool"))).toBe(false)
+    expect(service.state().sources.some(s => s.providerID === "anthropic" && s.tier === "endpoint")).toBe(false)
   })
 
   test("history of the current account's windows, from the observations already recorded", async () => {

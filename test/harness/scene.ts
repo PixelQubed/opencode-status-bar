@@ -156,7 +156,7 @@ export function scene() {
     seenOf: () => undefined,
     serverCurrent: () => true,
     sources: () => [],
-    sourceSettings: () => ({ endpoints: false, tools: false, codexPath: "", codexFound: false }),
+    sourceSettings: () => ({ endpoints: false }),
     setSources: async () => undefined,
     refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
     pollable: (id: string) => id === "openrouter",

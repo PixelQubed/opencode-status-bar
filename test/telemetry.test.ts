@@ -67,18 +67,19 @@ describe("state validation", () => {
         { providerID: 7 },
       ],
       sources: [{ id: "endpoint:deepseek", tier: "endpoint", state: "ok", reason: "ok", at: now }, { id: "x", tier: "bogus", state: "ok" }],
+      // A 1.0 server's settings also had the local tools: they are not kept.
       settings: { endpoints: false, tools: true, codexPath: "C:/codex.exe", codexFound: true },
     })!
     expect(state.providers).toHaveLength(1)
     expect(state.providers[0]!.balances).toHaveLength(1)
     expect(state.providers[0]!.account.label).toBe("Work")
     expect(state.sources.map(s => s.id)).toEqual(["endpoint:deepseek"])
-    expect(state.settings).toEqual({ endpoints: false, tools: true, codexPath: "C:/codex.exe", codexFound: true })
+    expect(state.settings).toEqual({ endpoints: false })
     expect(parseState({ version: 1, providers: [] })).toBeUndefined()
   })
   test("a window's basis is its own when stated, else implied by its source", () => {
     const base = { id: "w", kind: "weekly" as const, observedAt: now, fields: [] }
-    expect(basisOf({ ...base, source: "local-tool", basis: "calculated" })).toBe("calculated")
+    expect(basisOf({ ...base, source: "provider-endpoint", basis: "calculated" })).toBe("calculated")
     expect(basisOf({ ...base, source: "provider-usage" })).toBe("reported")
     expect(basisOf({ ...base, kind: "budget", source: "opencode-usage" })).toBe("configured")
     expect(basisOf({ ...base, source: "response-headers" })).toBe("observed")

@@ -59,18 +59,20 @@ The warning colour touches the gauge only, never the text or the mark beside it.
 | ![Rings with names](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-ring-names.png) | Rings holding a small icon, with the name. |
 | ![Ring percentages](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-ring-percent.png) | Rings holding their percentage. |
 | ![Detailed](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-detailed.png) | Detailed presentation: text labels and each window's figure (`5h 64% · wk 87%`). |
-| ![Compact](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-compact.png) | Compact mode: a shorter bar, tight spacing, one gauge per provider, no countdowns. |
+| ![Compact](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/bar-compact.png) | 50 % spacing (a shorter bar) and the allowances' compact presentation: one gauge per provider, no countdowns. |
 
 Whatever the setting, the bar measures itself and thins the allowances step by step as the window narrows (countdowns,
 then one gauge per provider, then the logo alone) before anything is clipped; low-priority widgets then move into a
 "…" menu.
 
 Click an allowance for its detail: that provider only, each window as a card with its share, when it resets, and a
-graph of its current period: the share as recorded locally, the even pace that would use it all exactly at the reset,
-and where the pace so far leads ("At this pace, 61 % used by the reset"). The history is kept by the plugin's server
-part from the figures it already records; nothing extra is fetched. Where a figure came from is in the window name's
-tooltip. The refresh button in the corner asks for fresh figures where the provider can be asked (OpenCode's usage
-route, a documented endpoint or a local tool, at most once a minute) and otherwise reads the bar's figures again.
+graph of its current period, left to right: the share left as recorded locally (a solid line falling from 100 %), the
+even pace that would use it all exactly at the reset (dotted), and where the pace so far leads (faint dashes, "At this
+pace, 39 % left at the reset"). Point at the graph to read the share at that moment in the window's own figure. The
+history is kept by the plugin's server part from the figures it already records; nothing extra is fetched. Where a
+figure came from is in the window name's tooltip. The refresh button in the corner asks for fresh figures where the
+provider can be asked (OpenCode's usage route or a documented endpoint, at most once a minute) and otherwise reads the
+bar's figures again.
 
 ![An allowance detail: each window's use, reset time, basis and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/allowance-detail.png)
 
@@ -110,16 +112,19 @@ is never affected.
 | Cost | Off | The session's cost with its subagents | |
 | Clock | Off | Time of day in your locale | |
 
-A widget switched on keeps the place shown: the model follows the branch, tokens sit beside the context window. Every
-widget can be moved to either side and reordered, and dividers can be placed between them (Widgets, **Add a divider**).
+A widget added from the **Add widget** menu takes the place shown: the model follows the branch, tokens sit beside the
+context window. Every widget can be on the left, in the centre or on the right, and reordered; one removed from the
+bar keeps its place and options for when it is added again.
 All of them use data the window already holds, with no requests of their own, except the branch's optional commits
 ahead and behind, which the server part reads from the local repository (never fetching).
 
-Each widget's options button in the Widgets tab opens its own options: what it shows (for the branch: icon, name,
-working-tree changes, file count, +/− lines, commits ahead and behind, separators), its presentation (as the bar,
-compact or detailed), when its details give way in a narrow window, and whether it keeps its place to the last.
-Allowances have options for every provider and per provider. Until you change one, a widget follows the bar's
-settings, so an existing setup looks the same after updating.
+Each widget's options button in the Widgets tab opens its own options, and everything about one widget is there: what
+it shows (for the branch: icon, name, working-tree changes, file count, +/− lines, commits ahead and behind,
+separators; for the context window: icon, gauge, percentage, tokens, limit, and whether OpenCode's own context ring
+gives way), how it judges its figures (the context window's and each allowance's warning level, used or left), its
+presentation (as the bar, compact or detailed), when its details give way in a narrow window, and whether it keeps its
+place to the last. Allowances have options for every provider and per provider. An existing setup is carried over
+with the look it had.
 
 Other plugins can read the bar's normalised usage figures, publish figures for a provider it cannot read, or add
 widgets; neither plugin depends on the other. See [docs/interop.md](docs/interop.md).
@@ -135,18 +140,18 @@ Live figures always win; detail views stay closed meanwhile; leaving the page re
 
 Four tabs (arrow keys move between them; settings search opens the right tab and row):
 
-- **Appearance**: show or hide the bar; compact mode; provider mark (name, icon or both); presentation (compact or
-  detailed); usage gauges (ring or bar); what a ring holds (nothing, its percentage or a small icon); ring thickness;
-  type; size; spacing; dividers; label style.
-- **Widgets**: switch each widget on or off, place it at the start or end of the bar and reorder it by dragging its
-  grip, with the arrow buttons, or with Alt+Up and Alt+Down; each has a button that restores its default place. Widget
-  options: the context warning threshold, the context window's percentage and icon, hiding OpenCode's context ring, and
-  working-tree changes beside the branch.
-- **Providers**: which providers to show (those in use, or all with figures), whether allowances show the share used
-  or left, whether to leave out providers that have not reported (on), the warning threshold and the stale limit; then
-  each provider with its state (reporting, waiting, unavailable, failing or off) and the reason, a display name and a
-  mark (its own logo by default, any of OpenCode's provider logos, its initial or a host icon); then the usage sources:
-  provider usage addresses (on) and local tools (off), each with its state and, when it does not apply, why.
+- **Appearance**, only what applies to the whole bar: show or hide it; presentation (compact or detailed); usage
+  gauges (ring or bar); what a ring holds (nothing, its percentage or a small icon); ring thickness, size and spacing
+  as percentage sliders; type; dividers; label style.
+- **Widgets**: the widgets in the bar, each placed on the left, in the centre or on the right and reordered by
+  dragging its grip, with the arrow buttons, or with Alt+Up and Alt+Down; each has its options, a button that restores
+  its default place, and one that removes it from the bar. **Add widget** puts one back. **Reset every widget's
+  options** returns all their options to the defaults.
+- **Providers**: which providers to show (those in use, or all with figures), whether to leave out providers that have
+  not reported (on) and the stale limit; then each provider with its state (reporting, waiting, unavailable, failing
+  or off) and the reason, a display name and a mark (its own logo by default, any of OpenCode's provider logos, its
+  initial or a host icon); then the usage sources: provider usage addresses (on), each with its state and, when it does
+  not apply, why.
 - **Advanced**: how often the working tree, the Antigravity cooldown and OpenCode's own meters are read, and
   diagnostics: what the plugin currently holds (timers, listeners, observers, channels, subscriptions). Hiding the bar
   or disabling the plugin releases all of it.
@@ -169,8 +174,6 @@ part gathers it:
   15 minutes. A provider set to a custom address is skipped, so its key never goes elsewhere. Balances are shown as
   money, never as a percentage.
 - **Antigravity cooldowns**, from the Antigravity ACP plugin's local state while one of its models is routed.
-- **Local tools** (off by default): the Codex and Antigravity command-line tools you have installed, for their own
-  plan figures.
 - **Other plugins**, through the telemetry contract: figures they publish are labelled with the plugin's name, never
   replace an observed figure, and lapse unless republished.
 
@@ -186,7 +189,8 @@ not apply. Full detail: [docs/telemetry.md](docs/telemetry.md) and the compatibi
 ## Privacy
 
 The plugin sends nothing anywhere except the usage reads above, each to the provider whose key OpenCode already
-holds, and it runs only the local tools you turn on. It has no analytics, no update check of its own and no remote
+holds. It runs no program of its own except, when the branch widget is asked for commits ahead and behind, two
+read-only local Git commands. It has no analytics, no update check of its own and no remote
 configuration. It reads response headers, never response bodies or prompts. It uses a provider key only in the server
 part, for that provider's own usage address, and never stores, logs, exports or shows it. What other plugins can read
 through the telemetry contract is normalised figures only: no credential, account id, provider response text or

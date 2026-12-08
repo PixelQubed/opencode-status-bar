@@ -413,9 +413,6 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-opts-foot { display: flex; justify-content: flex-end; margin-top: 8px; padding-top: 8px; border-top: 1px solid ${hairline(7)}; }
 [data-component="settings-row"][data-osb-drop="before"] { box-shadow: inset 0 2px 0 var(--v2-border-border-focus, Highlight); }
 [data-component="settings-row"][data-osb-drop="after"] { box-shadow: inset 0 -2px 0 var(--v2-border-border-focus, Highlight); }
-.osb-codex-controls { gap: 8px; max-width: 100%; min-width: 0; }
-.osb-codex-controls > :first-child { flex: 0 1 260px; width: 260px; min-width: 0; }
-.osb-codex-controls > :first-child input { width: 100%; min-width: 0; box-sizing: border-box; }
 .osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
 .osb-provider-controls > .osb-source-state { flex: 0 0 auto; }
 .osb-provider-controls > :nth-child(2) { flex: 0 1 150px; width: 150px; min-width: 0; }

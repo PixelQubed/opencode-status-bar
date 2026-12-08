@@ -3,92 +3,21 @@
  * headers and socket frames of model responses OpenCode already receives, the steps and retries OpenCode records, and
  * OpenCode's account switches; it never sends a model request, never reads a body, never changes a response, frame or
  * retry decision, and never throws into OpenCode: every observer is wrapped. The only requests it makes are the
- * documented usage reads in core/endpoints.ts (with the key OpenCode already holds) and, when the user turns them on,
- * the local tools in core/tools.ts.
+ * documented usage reads in core/endpoints.ts (with the key OpenCode already holds), and two local, read-only Git
+ * commands for a branch's commits ahead and behind when the branch widget asks for them (core/git-sync.ts).
  */
 import { Plugin } from "@opencode/plugin"
 import { spawn } from "node:child_process"
-import { accessSync, constants, readdirSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { delimiter, dirname, join } from "node:path"
-import { resolveCodex, type CodexFs } from "./core/codex-path"
 import { json } from "./core/json"
-import type { ToolSource } from "./core/tools"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 import { GitSyncCache, acceptableDirectory, readGitSync } from "./core/git-sync"
-import { TelemetryService, type Connection, type ServiceDeps } from "./telemetry/service"
+import { TelemetryService, type Connection } from "./telemetry/service"
 
-const accessible = (path: string) => {
-  try {
-    accessSync(path, constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-/**
- * The native Codex executable inside an npm install: `dir` is the npm global folder (with `node_modules/@openai/codex`
- * in it) or the `@openai/codex` package folder itself.
- */
-const codexNative = (dir: string): string | undefined => {
-  for (const scope of [join(dir, "node_modules", "@openai", "codex", "node_modules", "@openai"), join(dir, "node_modules", "@openai")]) {
-    try {
-      for (const platform of readdirSync(scope)) {
-        if (!platform.startsWith("codex-")) continue
-        const vendor = join(scope, platform, "vendor")
-        for (const triple of readdirSync(vendor)) {
-          const exe = join(vendor, triple, "bin", process.platform === "win32" ? "codex.exe" : "codex")
-          if (accessible(exe)) return exe
-        }
-      }
-    } catch {
-      // Not an npm install here.
-    }
-  }
-  return undefined
-}
-const codexFs: CodexFs = {
-  kind: path => {
-    try {
-      const stat = statSync(path)
-      return stat.isDirectory() ? "dir" : stat.isFile() ? "file" : undefined
-    } catch {
-      return undefined
-    }
-  },
-  join,
-  dirname,
-  native: codexNative,
-  windows: process.platform === "win32",
-}
-
-/** A local tool's executable: the location the user gave, else its environment override, else a name on PATH. */
-function binary(tool: ToolSource, codexPath: string): string | undefined {
-  // A location the user gave wins; if it holds nothing runnable the tool reports "not installed" rather than quietly
-  // using another Codex.
-  if (tool.id === "codex" && codexPath) {
-    const found = resolveCodex(codexPath, codexFs)
-    return found && accessible(found) ? found : undefined
-  }
-  const named = process.env[tool.binaryEnv]
-  if (named) return accessible(named) ? named : undefined
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    if (!dir) continue
-    for (const name of tool.binaries) if (accessible(join(dir, name))) return join(dir, name)
-    // An npm-installed Codex is a `.cmd` shim, which cannot be run without a shell; its real executable sits in the
-    // package next to it.
-    if (tool.id === "codex") {
-      const found = codexNative(dir)
-      if (found) return found
-    }
-  }
-  return undefined
-}
-
-/** No shell, a temporary working directory, a hard timeout; a tool that speaks over standard input is stopped once it has answered. */
-const run: ServiceDeps["run"] = (file, args, env, io) =>
+/** Runs Git for the branch's ahead and behind: no shell, a temporary working directory, a hard timeout, bounded output. */
+const run = (file: string, args: readonly string[], env: Record<string, string | undefined>) =>
   new Promise<string>((resolve, reject) => {
-    const child = spawn(file, [...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] })
+    const child = spawn(file, [...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "ignore"] })
     let out = ""
     let settled = false
     const finish = (error?: unknown) => {
@@ -103,13 +32,9 @@ const run: ServiceDeps["run"] = (file, args, env, io) =>
     child.on("error", finish)
     child.stdout.on("data", (chunk: Buffer) => {
       out += chunk.toString("utf8")
-      if (out.length > 1024 * 1024) return finish(new Error("Output too large"))
-      if (io?.done?.(out)) finish()
+      if (out.length > 1024 * 1024) finish(new Error("Output too large"))
     })
-    child.on("close", code => (code === 0 || io?.done ? finish() : finish(Object.assign(new Error(`Exit ${code}`), { code }))))
-    child.stdin.on("error", () => undefined)
-    if (io?.input) for (const line of io.input) child.stdin.write(`${line}\n`)
-    else child.stdin.end()
+    child.on("close", code => (code === 0 ? finish() : finish(Object.assign(new Error(`Exit ${code}`), { code }))))
   })
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -143,8 +68,6 @@ export default Plugin.define({
           return value.type === "key" ? { type: "key", secret: value.key } : { type: value.type }
         },
         fetch: (url, init) => fetch(url, init),
-        binary,
-        run,
         now: () => Date.now(),
         setTimeout: (fn, ms) => setTimeout(fn, ms),
         clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -182,11 +105,8 @@ export default Plugin.define({
       withdraw: async input => service.withdraw(input),
       // 0.1.x windows.
       snapshot: async () => json(service.legacySnapshot()),
-      setActive: async input => {
-        const given = isObj(input) ? input : {}
-        await service.setSources({ tools: given.enabled, codexPath: given.codexPath })
-        return json(service.legacySnapshot().active)
-      },
+      // Local tools are gone (1.1.0): the switch of 0.1.x windows stays off and changes nothing.
+      setActive: async () => json(service.legacySnapshot().active),
       refreshActive: async () => {
         await service.refresh()
         return json(service.legacySnapshot().active)

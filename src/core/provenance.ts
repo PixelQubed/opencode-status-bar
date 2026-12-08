@@ -18,7 +18,7 @@ export function basisOf(window: AllowanceWindow | undefined): ShownBasis {
   if (window.basis) return window.basis
   // Figures stored by 0.1.x carry no basis; their source implies it.
   if (window.source === "opencode-usage") return window.kind === "budget" ? "configured" : "reported"
-  if (window.source === "provider-usage" || window.source === "provider-endpoint" || window.source === "local-tool") return "reported"
+  if (window.source === "provider-usage" || window.source === "provider-endpoint") return "reported"
   return "observed"
 }
 

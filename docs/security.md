@@ -12,7 +12,7 @@ maintainer will reply there.
 | `http.response` and `experimental.ws.receive` hooks | Reading rate-limit headers and frames | Headers only; frames up to 64 KiB that mention rate limits; bodies are never read or kept |
 | `ctx.integration.connection` | The API key OpenCode holds for OpenCode Go, OpenRouter, DeepSeek, Moonshot or Vercel AI Gateway | Only for a key connection of an enabled provider that uses its default address; sent only to that provider's fixed HTTPS usage address, redirects refused; never stored, logged, sent over RPC or shown; error text is scrubbed of it and of bearer-like strings |
 | `retry` hook and `session.step.ended`, `credential.*`, `integration.updated`, `provider.updated` events | Throttles, Claude agent rate-limit events, account switches | Read-only; the retry decision is never changed; error text is not kept |
-| Child processes (local tools, opt-in) | `codex app-server`, `agy usage --json` | No shell; fixed arguments; temporary working directory; 10 s timeout; 256 KB cap; absolute paths only for a typed Codex location |
+| Child processes (the branch's commits ahead and behind, opt-in) | `git rev-parse` and `git rev-list --count`, read-only, in the routed session's folder | No shell; fixed arguments; no network, no fetch, no repository locks; 10 s timeout; output capped. The local tools of 1.0 (`codex app-server`, `agy usage --json`) were removed in 1.1.0 |
 | `ctx.storage` | Preferences, source settings and the figures seen | Local, the host's own store; figures only, never a credential or a provider's raw answer |
 
 The plugin makes no model request in any configuration. By default its only outbound requests are the provider usage

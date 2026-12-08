@@ -3,7 +3,6 @@
  * - passive sources: response headers, socket frames, Claude Agent's recorded rate limit, retries (no requests);
  * - OpenCode's usage route and the Antigravity plugin's cooldown, which only a window can read and reports here;
  * - documented provider endpoints with the key OpenCode already holds (default on, one switch);
- * - providers' own command-line tools with their own sign-in (opt-in);
  * - figures other plugins publish through the telemetry contract (core/public.ts), kept apart and never persisted.
  * Figures are kept per provider and account (OpenCode's connection, never a secret); only the account OpenCode uses now
  * is current. One scheduler paces every request, one store keeps every figure, and windows are told of a change at most
@@ -11,7 +10,6 @@
  * environment provides is injected, so the service is tested without OpenCode.
  */
 import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
-import { cleanCodexPath } from "../core/codex-path"
 import { ENDPOINTS, ENDPOINT_MAX_BYTES, ENDPOINT_TIMEOUT_MS, sameHost, scrub, type EndpointSource } from "../core/endpoints"
 import { readFrame } from "../core/frames"
 import { headerMap, readHeaders, type HeaderSource } from "../core/headers"
@@ -20,7 +18,6 @@ import { SeenCounter } from "../core/seen"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits, type AcpState, type UsageLimits } from "../core/sources"
 import { TelemetryStore, type ObserveOptions, type Reading, type StoreEntry } from "../core/store"
 import { DEFAULT_ACCOUNT, UNATTRIBUTED, fromClaudeNative, parseWindow, throttleFromRetry, type AccountRef, type SourceHealth, type SourceReason, type SourceSettings, type SourceState, type TelemetryState } from "../core/telemetry"
-import { TOOLS, TOOL_INTERVAL_MS, TOOL_MAX_BYTES, type ToolSource } from "../core/tools"
 import { CONTRIBUTION_LIMITS, toPublic, validateContribution, validateWithdrawal, type PublicTelemetry, type RejectReason } from "../core/public"
 import { Scheduler, type TaskResult } from "./scheduler"
 
@@ -33,7 +30,6 @@ const ANNOUNCE_DELAY_MS = 1000
 const ACCOUNT_TTL_MS = 60_000
 /** OpenCode's own Go figures this recent make the Go key endpoint unnecessary. */
 const NATIVE_FRESH_MS = 15 * 60_000
-const CODEX_LOOKUP_TTL_MS = 30_000
 const START_ACCOUNTS_MS = 3_000
 
 export interface ProviderRecord {
@@ -61,10 +57,6 @@ export interface ServiceDeps {
   /** The active connection's credential, resolved only for a documented endpoint of that integration. */
   secret(integrationID: string): Promise<Secret | undefined>
   fetch(url: string, init: RequestInit): Promise<Response>
-  /** The executable of a local tool, or undefined when none can be found. */
-  binary(tool: ToolSource, codexPath: string): string | undefined
-  /** Runs an executable with fixed arguments and no shell; rejects on failure or timeout. */
-  run(file: string, args: readonly string[], env: Record<string, string | undefined>, io?: { input?: readonly string[]; done?: (stdout: string) => boolean }): Promise<string>
   now(): number
   setTimeout(run: () => void, ms: number): unknown
   clearTimeout(handle: unknown): void
@@ -113,7 +105,7 @@ export class TelemetryService {
   private store = new TelemetryStore()
   private readonly seen = new SeenCounter()
   private readonly scheduler: Scheduler
-  private settings = { endpoints: true, tools: false, codexPath: "" }
+  private settings = { endpoints: true }
   private revision = 0
   private announceTimer: unknown
   private saveTimer: unknown
@@ -123,11 +115,8 @@ export class TelemetryService {
   private accountsAt = 0
   private readonly marks = new Map<string, Mark>()
   private currentWorkspace: string | undefined
-  /** Tools switched off for the rest of this run because an answer was not a local read. */
-  private readonly latched = new Set<string>()
   /** The account each endpoint last read, so a switch of account is read at once. */
   private readonly lastAccount = new Map<string, string>()
-  private codexLookup: { at: number; path: string; found: boolean } | undefined
   private readonly contributors = new Map<string, Contributor>()
   private stopStore: (() => void) | undefined
   private disposed = false
@@ -151,16 +140,14 @@ export class TelemetryService {
     const saved = await this.load(STORE_KEY)
     const legacy = saved === undefined ? await this.load(LEGACY_STORE_KEY) : undefined
     this.store = new TelemetryStore(saved ?? legacy)
+    // Figures read by the local tools of 1.0 (accounts `tool:*`) are not shown any more; they leave with their history.
+    const dropped = this.store.remove(e => e.account.key.startsWith("tool:"))
     this.stopStore = this.store.onChange(() => this.changed(true))
-    if (saved === undefined && legacy !== undefined) this.scheduleSave()
+    if ((saved === undefined && legacy !== undefined) || dropped) this.scheduleSave()
     const settings = await this.load(SETTINGS_KEY)
-    if (isObj(settings)) {
-      this.settings = { endpoints: settings.endpoints !== false, tools: settings.tools === true, codexPath: cleanCodexPath(settings.codexPath) }
-    } else {
-      // 0.1.x kept `{ enabled, codexPath }` for its opt-in reads; `enabled` becomes the local-tools switch.
-      const old = await this.load(LEGACY_SETTINGS_KEY)
-      this.settings = { endpoints: true, tools: isObj(old) && old.enabled === true, codexPath: cleanCodexPath(isObj(old) ? old.codexPath : undefined) }
-    }
+    // A 1.0 store also has `tools` and `codexPath` (the local tools, gone in 1.1.0), and 0.1.x kept `{ enabled, codexPath }`
+    // in LEGACY_SETTINGS_KEY for the same: neither is read any more.
+    this.settings = { endpoints: !isObj(settings) || settings.endpoints !== false }
     let newest = 0
     for (const e of this.store.list(this.deps.now())) if (e.account.key.startsWith("workspace:") && e.updatedAt > newest) [newest, this.currentWorkspace] = [e.updatedAt, e.account.key]
     // Which account each integration uses, before the first window asks; a slow answer does not hold up loading.
@@ -168,7 +155,6 @@ export class TelemetryService {
     await Promise.race([this.refreshAccounts().catch(() => undefined), new Promise(resolve => (limit = this.deps.setTimeout(() => resolve(undefined), START_ACCOUNTS_MS)))])
     this.deps.clearTimeout(limit)
     for (const source of ENDPOINTS) this.scheduler.add({ id: `endpoint:${source.id}`, minIntervalMs: source.intervalMs, enabled: () => this.settings.endpoints, run: () => this.readEndpoint(source) })
-    for (const tool of TOOLS) this.scheduler.add({ id: `tool:${tool.id}`, minIntervalMs: TOOL_INTERVAL_MS, enabled: () => this.settings.tools, run: () => this.readTool(tool) })
   }
 
   // ---- Passive sources ----------------------------------------------------------------------------------------------
@@ -441,7 +427,7 @@ export class TelemetryService {
   /** Whether figures of this account are the ones OpenCode uses now. */
   private isCurrent(e: StoreEntry): boolean {
     const key = e.account.key
-    if (key === DEFAULT_ACCOUNT || key.startsWith("tool:") || key.startsWith("contrib:")) return true
+    if (key === DEFAULT_ACCOUNT || key.startsWith("contrib:")) return true
     if (key.startsWith("workspace:")) return this.currentWorkspace === undefined || key === this.currentWorkspace
     if (key === UNATTRIBUTED) {
       // Stored before accounts were recorded: shown only where it cannot belong to another account.
@@ -519,65 +505,21 @@ export class TelemetryService {
     }
   }
 
-  // ---- Local tools --------------------------------------------------------------------------------------------------
-
-  private async readTool(tool: ToolSource): Promise<TaskResult> {
-    const at = this.deps.now()
-    if (this.latched.has(tool.id)) return { state: "error", reason: "latched" }
-    try {
-      const record = (await this.providerList()).find(p => p.id === tool.requires)
-      if (!record || record.activation === "disabled") return { state: "none", reason: "not-in-use" }
-      const file = this.deps.binary(tool, this.settings.codexPath)
-      if (!file) return { state: "none", reason: "not-installed" }
-      const stdout = await this.deps.run(file, tool.args, {}, tool.input ? { input: tool.input, done: tool.done } : undefined)
-      if (stdout.length > TOOL_MAX_BYTES) return { state: "error", reason: "unreadable", detail: "Output too large" }
-      const parsed = tool.parse(stdout, at)
-      if (parsed.latch) {
-        this.latched.add(tool.id)
-        return { state: "error", reason: "latched" }
-      }
-      if (parsed.windows.length === 0) return { state: "error", reason: "unreadable" }
-      if (!this.disposed) this.store.observe(tool.providerID, { key: `tool:${tool.id}` }, { windows: parsed.windows }, at, { replace: "local-tool" })
-      return { state: "ok", reason: "ok" }
-    } catch (error) {
-      const e = error as { killed?: boolean; code?: unknown; message?: string }
-      if (e?.killed) return { state: "error", reason: "timeout" }
-      if (e?.code === "ENOENT") return { state: "none", reason: "not-installed" }
-      return { state: "error", reason: "failed", detail: scrub(typeof e?.code === "number" ? `Exit ${e.code}` : (e?.message ?? "Failed"), []) }
-    }
-  }
-
-  private codexFound(): boolean {
-    const now = this.deps.now()
-    const path = this.settings.codexPath
-    if (this.codexLookup && this.codexLookup.path === path && now - this.codexLookup.at < CODEX_LOOKUP_TTL_MS) return this.codexLookup.found
-    const codex = TOOLS.find(t => t.id === "codex")
-    const found = codex ? this.deps.binary(codex, path) !== undefined : false
-    this.codexLookup = { at: now, path, found }
-    return found
-  }
-
   // ---- Settings and refresh -----------------------------------------------------------------------------------------
 
   sourceSettings(): SourceSettings {
-    return { endpoints: this.settings.endpoints, tools: this.settings.tools, codexPath: this.settings.codexPath, codexFound: this.settings.tools ? this.codexFound() : false }
+    return { endpoints: this.settings.endpoints }
   }
 
   async setSources(input: unknown) {
     const given = isObj(input) ? input : {}
     const before = { ...this.settings }
     if (typeof given.endpoints === "boolean") this.settings.endpoints = given.endpoints
-    if (typeof given.tools === "boolean") this.settings.tools = given.tools
-    if (typeof given.codexPath === "string") this.settings.codexPath = cleanCodexPath(given.codexPath)
-    this.codexLookup = undefined
     // A source switched off takes its figures with it.
     if (before.endpoints && !this.settings.endpoints) for (const e of this.store.list(this.deps.now())) this.store.observe(e.providerID, e.account, {}, this.deps.now(), { replace: "provider-endpoint" })
-    if (before.tools && !this.settings.tools) this.store.remove(e => e.account.key.startsWith("tool:"))
     await this.deps.save(SETTINGS_KEY, { ...this.settings }).catch(() => undefined)
     this.scheduler.update()
     this.changed(false)
-    // A new location is tried at once, so the settings page can say whether the CLI answered.
-    if (this.settings.tools && before.codexPath !== this.settings.codexPath) await this.scheduler.poke(["tool:codex"], true)
   }
 
   /**
@@ -621,10 +563,6 @@ export class TelemetryService {
     for (const source of ENDPOINTS) {
       const h = this.scheduler.health(`endpoint:${source.id}`)
       if (h) list.push({ id: `endpoint:${source.id}`, tier: "endpoint", providerID: source.providerID, ...h })
-    }
-    for (const tool of TOOLS) {
-      const h = this.scheduler.health(`tool:${tool.id}`)
-      if (h) list.push({ id: `tool:${tool.id}`, tier: "tool", providerID: tool.providerID, ...h })
     }
     for (const [id, c] of this.contributors) {
       const providers = [...new Set([...c.expires.keys()].map(k => k.split("\u0001")[0]!))]
@@ -689,7 +627,8 @@ export class TelemetryService {
       capture: state.capture,
       providers: [...merged].map(([providerID, e]) => ({ providerID, windows: [...e.windows.values()], throttle: e.throttle, updatedAt: e.updatedAt })),
       seen: state.seen,
-      active: { enabled: state.settings.tools, results: [], codexPath: state.settings.codexPath, codexFound: state.settings.codexFound },
+      // 0.1.x windows had an opt-in switch for local reads; there are none any more.
+      active: { enabled: false, results: [], codexPath: "", codexFound: false },
     }
   }
 

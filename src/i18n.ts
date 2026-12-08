@@ -318,7 +318,6 @@ const en = {
   "allowance.source.provider-usage": "From the provider's usage endpoint",
   "allowance.source.session-event": "From the agent's own session events",
   "allowance.source.provider-endpoint": "From the provider's documented usage address",
-  "allowance.source.local-tool": "From the provider's local tool",
   "allowance.source.contributed": "From another plugin",
   "allowance.source.acp-cooldown": "From the Antigravity plugin's quota cooldown",
   "allowance.model": "of {{model}}",
@@ -472,9 +471,6 @@ const en = {
   "source.reason.http": "The provider answered with an error",
   "source.reason.unreadable": "The answer could not be read",
   "source.reason.timeout": "The provider did not answer in time",
-  "source.reason.not-installed": "The tool is not installed",
-  "source.reason.version": "This version of the tool does not offer usage figures",
-  "source.reason.latched": "Switched off until the server restarts: its answer was a model turn",
   "source.reason.failed": "Failed unexpectedly",
   "source.reason.rejected": "Its last figures were not accepted",
   "source.reject.contract": "not telemetry contract 1",
@@ -496,8 +492,6 @@ const en = {
   "source.name.endpoint:deepseek": "DeepSeek balance",
   "source.name.endpoint:moonshot": "Moonshot balance",
   "source.name.endpoint:vercel": "Vercel AI Gateway credits",
-  "source.name.tool:codex": "Codex CLI plan limits",
-  "source.name.tool:antigravity": "Antigravity CLI usage",
 
   // ---- One widget's options (gui/widget-settings.tsx). `opt.<key>` is shared; `opt.<widget>.<key>` is one widget's own.
   "opt.configure": "Options for {{widget}}",

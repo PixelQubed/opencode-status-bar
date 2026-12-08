@@ -95,6 +95,13 @@
 - Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
 - These choices are read each time the bar fits itself, so changing one applies at once.
 
+### Usage sources
+- The local tools are removed: the Codex CLI's `app-server` and the Antigravity CLI's `agy usage --json` are no longer
+  run, with their switch and the Codex CLI location setting. ChatGPT plan windows still come from response headers and
+  frames for OpenCode's own account, without a process; Antigravity's per-bucket shares are no longer shown (its
+  cooldown still is). Figures the tools stored are dropped when the server part loads, and the stored switch is
+  ignored. A 0.1.x window's local-read switch is accepted and changes nothing.
+
 ### Allowance details
 - Each window in a provider's detail now has a graph of its current period, read left to right: the share left as
   recorded locally (a solid line falling from 100 % at the period's start), the even pace that would use it all
@@ -112,7 +119,7 @@
   name's tooltip.
 - "Read again" is a refresh button in the corner of the provider and branch details; its icon turns while the
   reading runs. For a provider it asks only what can be asked for that provider (OpenCode's usage route, or its
-  documented endpoint or local tool, each at most once a minute) and otherwise reads the server part's figures again;
+  documented endpoint, each at most once a minute) and otherwise reads the server part's figures again;
   its tooltip says which. It previously asked OpenCode's usage route and every source whichever provider was open.
 - Window names from a provider's own wording are capitalised: "Weekly · Fable" (was "Weekly · fable").
 - The "Status bar settings" button is gone from every detail view.

@@ -69,7 +69,7 @@ export const StatusRpc = Rpc.define({
     setSources: {
       input: {
         type: "object",
-        properties: { endpoints: { type: "boolean" }, tools: { type: "boolean" }, codexPath: { type: "string", maxLength: 400 } },
+        properties: { endpoints: { type: "boolean" } },
         additionalProperties: false,
       },
       output: { type: "object" },
@@ -100,7 +100,7 @@ export const StatusRpc = Rpc.define({
       },
       output: { type: "object", properties: { accepted: { type: "boolean" } } },
     },
-    // 0.1.x
+    // 0.1.x windows. Local tools are gone (1.1.0): `setActive` is accepted and changes nothing.
     snapshot: { input: empty, output: { type: "object" } },
     setActive: {
       input: { type: "object", properties: { enabled: { type: "boolean" }, codexPath: { type: "string", maxLength: 400 } }, additionalProperties: false },

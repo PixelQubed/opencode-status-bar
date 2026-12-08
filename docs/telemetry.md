@@ -17,7 +17,7 @@ shown as 0 % or 100 % when it is not known.
   set, such as a Console budget) and *estimated*. A figure older than the stale limit, or whose window has reset since,
   is shown as *stale*.
 - **Accounts.** The account is the OpenCode connection a figure was read with (`ctx.integration.connection.active`),
-  the Console workspace for OpenCode's own route, or the local tool's own sign-in. Only the current account's figures
+  or the Console workspace for OpenCode's own route. Only the current account's figures
   are shown; the others are kept, so switching back shows them at once. A change of credential (`credential.switched`,
   `credential.updated`, `integration.updated`, `provider.updated`) re-reads the sources it affects immediately.
 - **Scheduling.** One scheduler for every source that has to ask: one request at a time, each source no more often
@@ -81,24 +81,20 @@ Rules:
   that source had recorded.
 - Switching the source off in Settings removes its figures.
 
-## Local tools (server side, opt-in)
+## Removed in 1.1.0
 
-Off by default. Runs a provider's own installed command-line tool, which uses its own sign-in, so no credential is
-read by this plugin.
-
-| Source | Command | Runs only if | Records |
-| --- | --- | --- | --- |
-| Codex CLI | `codex app-server --listen stdio://`, sent `initialize`, `initialized` and `account/rateLimits/read`, stopped once it answers | An OpenAI provider is in use and the CLI is found (Settings location, `OPENCODE_CODEX_PATH`, `PATH`, or an npm global install) | Primary and secondary windows under the header ids (`openai-codex:primary`, `:secondary`), reported, as the Codex CLI's own account |
-| Antigravity CLI | `agy usage --json` | The `antigravity-acp` provider is in use and `agy` is found (`AGY_BIN`, `PATH`) | Every bucket as `1 - remaining_fraction`, calculated |
-
-Safeguards: no shell, fixed arguments, a temporary working directory, 10 s timeout, 256 KB cap, every 5 minutes at
-most. An answer that is not provably free of a model turn switches that tool off until the server restarts.
+The local tools (off by default in 1.0): the Codex CLI's `codex app-server` (`account/rateLimits/read`) and the
+Antigravity CLI's `agy usage --json`, each run with its own sign-in, which could be another account than OpenCode's.
+ChatGPT plan windows still come from response headers and frames, for OpenCode's own account, without starting a
+process. Antigravity's per-bucket shares are not read any more; its cooldown still comes from its plugin. Figures they
+stored (accounts `tool:*`) are dropped when the
+server part loads, and their settings are ignored.
 
 ## Retired in 1.0.0
 
 | Source | Why |
 | --- | --- |
-| `chatgpt.com/backend-api/wham/usage` with OpenCode's OpenAI sign-in | A private endpoint OpenCode itself never calls with that credential. ChatGPT plan windows still come from response headers and frames, and from the Codex CLI when local tools are on. |
+| `chatgpt.com/backend-api/wham/usage` with OpenCode's OpenAI sign-in | A private endpoint OpenCode itself never calls with that credential. ChatGPT plan windows still come from response headers and frames. |
 | `claude -p /usage` | Not a documented print-mode interface; when a CLI version treated it as a prompt it cost a real model turn (about 0.04 USD of subscription usage, once, during development). Claude subscription windows now come from the agent's own session events. |
 
 ## Unverified

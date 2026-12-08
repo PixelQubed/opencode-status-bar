@@ -561,7 +561,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   // ---- Sources: their health and switches live in the server part
   const sources = () => state()?.sources ?? []
   const sourceSettings = (): SourceSettings | undefined => (legacy() ? undefined : state()?.settings)
-  const setSources = async (patch: { endpoints?: boolean; tools?: boolean; codexPath?: string }) => {
+  const setSources = async (patch: { endpoints?: boolean }) => {
     const value = await rpc()
       .setSources(patch)
       .catch(() => undefined)
@@ -574,12 +574,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     if (!accept(value)) await reload()
   }
   /**
-   * Whether the bar can ask for a provider's figures: OpenCode's usage route, or a documented endpoint or local tool
-   * that is on and set up. Other figures arrive only with model responses, so there is nothing to ask.
+   * Whether the bar can ask for a provider's figures: OpenCode's usage route, or a documented endpoint that is on and
+   * set up. Other figures arrive only with model responses, so there is nothing to ask.
    */
   const pollable = (providerID: string) =>
     providerID === OPENCODE_PROVIDER ||
-    sources().some(s => (s.tier === "endpoint" || s.tier === "tool") && s.providerID !== undefined && family(s.providerID) === family(providerID) && s.state !== "off" && s.state !== "none")
+    sources().some(s => s.tier === "endpoint" && s.providerID !== undefined && family(s.providerID) === family(providerID) && s.state !== "off" && s.state !== "none")
   /**
    * Asks for fresh figures (each source at most once a minute): every source and OpenCode's meters, or for one
    * provider only what can be asked for it. A provider with nothing to ask is read again from the server part.

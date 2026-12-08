@@ -8,7 +8,7 @@ import { epochMs, percent, type AllowanceWindow, type Balance, type Basis, type 
 
 /**
  * Whose figures these are. `key` is never a secret: a connection id (`credential:<id>`), an environment variable's
- * name (`env:<NAME>`), a Console workspace (`workspace:<id>`), a local tool (`tool:<id>`), a contributor
+ * name (`env:<NAME>`), a Console workspace (`workspace:<id>`), a contributor
  * (`contrib:<id>`), `default` for a provider with no integration, or `unattributed` for figures stored by 0.1.x.
  */
 export interface AccountRef {
@@ -21,7 +21,7 @@ export interface AccountRef {
 export const DEFAULT_ACCOUNT = "default"
 export const UNATTRIBUTED = "unattributed"
 
-export type SourceTier = "passive" | "opencode" | "endpoint" | "tool" | "contributed"
+export type SourceTier = "passive" | "opencode" | "endpoint" | "contributed"
 /** `idle`: nothing seen or tried yet; `none`: not applicable here (not connected, not in use); `off`: switched off. */
 export type SourceState = "ok" | "idle" | "none" | "error" | "off"
 /** Why a source is in its state; the window translates it. */
@@ -43,9 +43,6 @@ export type SourceReason =
   | "http"
   | "unreadable"
   | "timeout"
-  | "not-installed"
-  | "version"
-  | "latched"
   | "failed"
   | "rejected"
 
@@ -84,10 +81,6 @@ export interface ProviderTelemetry {
 export interface SourceSettings {
   /** Documented provider endpoints with the key OpenCode holds. On by default. */
   readonly endpoints: boolean
-  /** Providers' own command-line tools with their own sign-in. Off by default. */
-  readonly tools: boolean
-  readonly codexPath: string
-  readonly codexFound: boolean
 }
 
 /** What the service serves the window (`state`); version 2. */
@@ -247,7 +240,7 @@ export function parseSeen(value: unknown): Seen[] {
   return out
 }
 
-const TIERS = new Set<SourceTier>(["passive", "opencode", "endpoint", "tool", "contributed"])
+const TIERS = new Set<SourceTier>(["passive", "opencode", "endpoint", "contributed"])
 const STATES = new Set<SourceState>(["ok", "idle", "none", "error", "off"])
 
 function parseAccount(value: unknown): AccountRef {
@@ -299,9 +292,6 @@ export function parseState(value: unknown): TelemetryState | undefined {
     seen: parseSeen(value.seen),
     settings: {
       endpoints: settings.endpoints !== false,
-      tools: settings.tools === true,
-      codexPath: typeof settings.codexPath === "string" ? settings.codexPath.slice(0, 400) : "",
-      codexFound: settings.codexFound === true,
     },
   }
 }

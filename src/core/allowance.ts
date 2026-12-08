@@ -17,7 +17,6 @@ export type SourceKind =
   | "opencode-usage" // OpenCode's own usage endpoint (Go allowance and Console budgets)
   | "acp-cooldown" // the Antigravity ACP plugin's quota cooldown
   | "provider-endpoint" // a provider's documented usage or balance endpoint, read with the key OpenCode holds
-  | "local-tool" // a provider's own command-line tool, with its own sign-in (opt-in)
   | "contributed" // another plugin published it through the telemetry contract
   | "provider-usage" // 0.1.x: a direct usage read; kept so stored figures still load
 
