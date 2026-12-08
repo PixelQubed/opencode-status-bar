@@ -58,6 +58,52 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## 1.1.0 release candidate, 2026-12-08, commit `6bb4c9e`
+
+Branch `feat/widget-configuration`, Windows 11, Node 26.14.0, npm 11.21.3, Bun, OpenCode Desktop 2.4.5. The GUI
+bundle is rebuilt but not committed on the branch, so the package checks ran on candidate commit `96329df` (the
+branch head plus the rebuilt `dist/gui-experimental.cjs`, made with `git commit-tree`; no branch or ref points at it).
+The release commit needs that bundle committed.
+
+Automated:
+
+| Check | Result |
+| --- | --- |
+| `bun run check` | PASS: TypeScript clean; 280 tests, 0 failures; `dist/gui-experimental.cjs` 368.87 kB (gzip 114.23 kB) |
+| `npm audit --omit=dev`, `npm audit` | PASS: 0 vulnerabilities each; no `audit fix`, no dependency change (see security.md) |
+| Reproducible bundle | PASS: `git archive` of `96329df` into an empty folder, `npm ci --ignore-scripts`, `bun run check`: the bundle's SHA-256 `91d2065a635a82f936592d38b78f4fa77b26d5ce1ffc16b62595c21b39afdbba` equals the candidate's |
+| Pack and verify | PASS: `scripts/pack.mjs 96329df`, `scripts/verify-pack.mjs`: 60 files, version 1.1.0, dist-tag `latest`, SHA-256 `82deb4c6d66c0a2f4da063eec6b5de1249db874ba175e64c1fcf24510f2fffe2`; packing twice gives the same hash |
+| Linux | NOT RUN: the existing mechanism is `publish.yml` run by hand (publish off) on a pushed ref, and nothing was pushed |
+
+Browser harness (the real bar and settings page with Desktop 2.4.5's stylesheet, fonts and icons, headless Chromium
+over CDP, scripted figures; not a Desktop window):
+
+| Check | Result |
+| --- | --- |
+| Padding 0 and 200 % with every gauge style (bar, segments, stack, dots, ring, arc), needles and ring centres | PASS: no cell outside the bar, no part outside its cell, no text clipped; bar 26 px at 0 %, 28 px at 200 % (30 px with a centred ring) |
+| Size 80 and 130 % | PASS: bar 26 and 48 px, no clipping |
+| A widget's own font and size | PASS: the allowance in monospace at 120 %, the bar grows to it, the branch keeps OpenCode's type |
+| Overrides | PASS: rows Font, Size, Padding, Gap Between Items, Presentation, Gauge, Ring Centre, Needle, Thickness, Corner Rounding, Colour, Animation, Details in a Narrow Window (Label Style once a widget is detailed); controls, locks and sliders in one column (one right edge, 148 px sliders) |
+| Lock and unlock | PASS: locking Presentation enforces Detailed over the allowance's own Compact, kept in the store; the widget's row shows the square, a Locked tag and a disabled control; unlocking returns Compact |
+| Font boundary | PASS: `Evil"; } body{display:none} x{` typed under Other… is saved as `Evil body display none x`, quoted in CSS; the page is unaffected |
+| Widget box layout | PASS: 25 option rows in one column, one control column (248 px), equal slider widths and value edges, no element outside its row at 1100 or 560 px; light and dark |
+| Providers | PASS: boxes with state and last update, Display Name and Icon when opened, no overflow; no Telemetry Sources or provenance lines with Developer mode off, both with it on; no empty sections |
+| Developer mode | PASS: switching it changes nothing in the stored preferences but itself; Advanced gains Diagnostics (link, capture, data, bar) |
+| Earlier regressions (window, each widget, editor, gauges, ring, shrink) | PASS: updated for revision 6, no overflow, clipping or errors |
+| Hiding the bar | PASS: its count goes from 2 observers to 0 |
+
+Isolated Desktop (profile `.qualification`, port 28967, the owner's Desktop and service untouched), read-only over the
+service API:
+
+| Check | Result |
+| --- | --- |
+| Load | PASS: `status-bar` active (server, rpc, gui; source local, this worktree) with the qualification contributor; it reloads from the worktree when files change. One "failed to load plugin" warning at 16:08 came from an intermediate tree during development; none since |
+| State, history, Git sync over RPC | PASS: Anthropic three windows and OpenRouter balance from the contributor (`ok`); passive sources `waiting`, usage addresses `not-connected` (no credentials); no key-like strings in the state; history returned; the demo repository answers `no-upstream` |
+| Settings page in the window | PASS (one background capture): the Desktop window, captured with `PrintWindow` while off-screen and not activated, showed the new description and the Widgets, Providers and Advanced tabs with the layout editor |
+| Rendered interaction in the window (Overrides, locks, widget boxes, gauges, multi-window, narrow and wide, zoom, themes, reduced motion, preview, cleanup) | NOT CHECKED: an off-screen window stops repainting (Chromium treats it as occluded), the packaged Desktop ignores remote debugging, and driving the window on screen would interfere with the owner's desktop. Needs the owner's go-ahead for an on-screen pass or a relaunch with occlusion tracking off |
+| Updater | The profile had downloaded Desktop 2.4.6 into its own updater folder; the installer (277 MB) was deleted so a restart-to-update cannot run an installer that closes every Desktop |
+| README captures | NOT RECAPTURED: `hero.png`, `allowance-detail.png` and `settings-bar.png` show 1.0's detail and settings and need a native capture; the bar captures from main (`882f273`) match 1.1.0's default look |
+
 ## 1.1.0, 2026-12-08, worktree `feat/widget-configuration`
 
 Checked in the layout harness (`bun run harness`): the real bar, detail views and settings page mounted with the
