@@ -26,14 +26,29 @@ first word; it is never cut from the middle. Settings, Providers lets you rename
 
 The warning colour touches the gauge only, never the text or the mark beside it.
 
-| | |
-| --- | --- |
-| ![Rings](images/bar-rings.png) | Rings with the provider's logo beside them. |
-| ![Slim bars](images/bar-gauges.png) | Slim bars with the provider's name; the countdown follows the figure. |
-| ![Rings with names](images/bar-ring-names.png) | Rings holding a small icon, with the name. |
-| ![Ring percentages](images/bar-ring-percent.png) | Rings holding their percentage. |
-| ![Detailed](images/bar-detailed.png) | Detailed presentation: text labels and each window's figure (`5h 64% · wk 87%`). |
-| ![Compact](images/bar-compact.png) | Compact mode: a shorter bar, tight spacing, one gauge per provider, no countdowns. |
+Rings with the provider's logo beside them.
+
+![Rings](images/bar-rings.png)
+
+Slim bars with the provider's name; the countdown follows the figure.
+
+![Slim bars](images/bar-gauges.png)
+
+Rings holding a small icon, with the name.
+
+![Rings with names](images/bar-ring-names.png)
+
+Rings holding their percentage.
+
+![Ring percentages](images/bar-ring-percent.png)
+
+Detailed presentation: text labels and each window's figure (`5h 64% · wk 87%`).
+
+![Detailed](images/bar-detailed.png)
+
+Compact mode: a shorter bar, tight spacing, one gauge per provider, no countdowns.
+
+![Compact](images/bar-compact.png)
 
 Whatever the setting, the bar measures itself and thins the allowances step by step as the window narrows (countdowns,
 then one gauge per provider, then the logo alone) before anything is clipped; low-priority widgets then move into a
