@@ -136,6 +136,33 @@ describe("padding, size, font and gap", () => {
   })
 })
 
+describe("untrusted values never reach CSS unchecked", () => {
+  const hostile = ['x"; } body { display: none } .y { "', "a;b", "url(https://x.test/f)", "x\\22", "</style>", "x\u0000y", "@import 'x'"]
+  test("a saved font, for every widget or one, is kept only when it is already clean", () => {
+    for (const font of hostile) {
+      expect(normaliseDefaults({ font })).toEqual({})
+      expect(normalise({ revision: 6, widgetDefaults: { font }, widgetOptions: { clock: { font } } } as never).widgetOptions).toEqual({})
+    }
+  })
+  test("a migrated custom font is cleaned, and its CSS is quoted names with no syntax of its own", () => {
+    for (const font of hostile) {
+      const p = normalise({ revision: 5, face: "custom", font } as never)
+      const css = fontOf(p.widgetDefaults.font) ?? ""
+      const names = css.replace(/, var\(--v2-font-family-sans, system-ui, sans-serif\)$/, "")
+      expect(names).not.toMatch(/[;{}()<>@\\\u0000]/)
+      for (const part of names ? names.split(", ") : []) expect(part).toMatch(/^"[\p{L}\p{N} ._-]+"$|^[a-z-]+$/u)
+    }
+  })
+  test("numbers are kept to their ranges and steps", () => {
+    expect(normaliseDefaults({ scale: 1e9, padding: -5, thickness: 33 })).toEqual({})
+    expect(normalise({ revision: 6, widgetOptions: { clock: { scale: "120px" as never, padding: 1.5 } } } as never).widgetOptions).toEqual({})
+  })
+  test("Developer mode is a plain switch", () => {
+    for (const developer of ["true", 1, {}, null]) expect(normalise({ revision: 6, developer } as never).developer).toBe(false)
+    expect(normalise({ revision: 6, developer: true } as never).developer).toBe(true)
+  })
+})
+
 describe("Overrides: defaults and locks", () => {
   const base: Prefs = { ...DEFAULT_PREFS, widgetOptions: { clock: { presentation: "compact", font: "Georgia" }, allowance: { gauge: "bar" } } }
   test("a default reaches every widget without a choice of its own", () => {
