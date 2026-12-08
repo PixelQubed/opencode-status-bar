@@ -31,7 +31,9 @@
   Page Down to the container before or after, Home and End to the start or end of its own; focus stays on the moved
   item and a screen reader hears where it went. The reorder arrow buttons, Alt+Up and Alt+Down, and the per-widget
   side and "restore place" controls are gone: the container an item is in is its side.
-- Each container's + menu adds a widget that is not in the bar, a divider, a fixed spacer or a flexible spacer. The
+- Each container's + menu adds a widget that is not in the bar, a divider, a fixed spacer or a flexible spacer. A
+  widget in the bar is never offered (the menus are rebuilt whenever that changes, so a widget just added leaves
+  every menu at once); dividers and spacers always are. The
   remove button sits at the far right of each item, apart from the grip, and a click on it straight after a drag is
   ignored. A removed widget keeps its options and goes back where it is added; a removed divider or spacer is gone.
 - Dividers are items of their own instead of being drawn by the bar: one can go between any two items, and it shows

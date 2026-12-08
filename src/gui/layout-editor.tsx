@@ -74,6 +74,8 @@ export function LayoutEditor(props: {
       return next
     })
   const addable = createMemo(() => widgets().filter(w => !w.on && kindOf(w.id) === "widget" && (props.builtIn(w.id) || props.extra?.registered(w.id))))
+  /** The addable widgets as one string (never empty): the add menus are rebuilt when it changes. */
+  const addableKey = createMemo(() => `+${addable().map(w => w.id).join(",")}`)
 
   // ---- What a screen reader hears after a move, and where focus goes: the moved item's grip.
   const [said, setSaid] = createSignal("")
@@ -303,18 +305,29 @@ export function LayoutEditor(props: {
         <header class="osb-zone-head">
           <h3 id={heading}>{t(`settings.side.${z.side}`)}</h3>
           <span class="osb-zone-count">{countText(ids().filter(id => kindOf(id) === "widget").length)}</span>
-          <ui.Menu
-            label={t("layout.add", { side: t(`settings.side.${z.side}`) })}
-            trigger="icon"
-            icon="plus"
-            placement="bottom-end"
-            items={[
-              ...addable().map(w => ({ label: props.nameOf(w.id), onSelect: () => setWidgets(showWidget(widgets(), w.id, z.side)) })),
-              { label: t("layout.divider"), onSelect: () => setWidgets(addItem(widgets(), "divider", z.side).widgets) },
-              { label: t("layout.spacer"), onSelect: () => setWidgets(addItem(widgets(), "spacer", z.side).widgets) },
-              { label: t("layout.spacer.flex"), onSelect: () => setWidgets(addItem(widgets(), "flex", z.side).widgets) },
-            ]}
-          />
+          {/* Lists only widgets not in the bar (dividers and spacers always). Built afresh whenever that list changes, as
+              the host's menu may read its items once. */}
+          <Show when={addableKey()} keyed>
+            {_key => (
+              <ui.Menu
+                label={t("layout.add", { side: t(`settings.side.${z.side}`) })}
+                trigger="icon"
+                icon="plus"
+                placement="bottom-end"
+                items={[
+                  ...addable().map(w => ({
+                    label: props.nameOf(w.id),
+                    onSelect: () => {
+                      if (item(w.id)?.on !== true) setWidgets(showWidget(widgets(), w.id, z.side))
+                    },
+                  })),
+                  { label: t("layout.divider"), onSelect: () => setWidgets(addItem(widgets(), "divider", z.side).widgets) },
+                  { label: t("layout.spacer"), onSelect: () => setWidgets(addItem(widgets(), "spacer", z.side).widgets) },
+                  { label: t("layout.spacer.flex"), onSelect: () => setWidgets(addItem(widgets(), "flex", z.side).widgets) },
+                ]}
+              />
+            )}
+          </Show>
         </header>
         <ol class="osb-zone-list">
           <For each={ids()}>{id => <Item id={id} side={z.side} />}</For>
