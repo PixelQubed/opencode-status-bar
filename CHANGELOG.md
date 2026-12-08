@@ -57,6 +57,12 @@
   24 hours, date), MCP (only when a server needs attention), cost and requests (icon).
 - The project folder is now found with either path separator.
 
+### Each widget in a narrow window
+- Presentation: as the global density and compact settings say, or always compact, or always detailed.
+- Details: give way earlier than other widgets, as usual, later, or not at all (they then leave only with the widget).
+- Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
+- These choices are read each time the bar fits itself, so changing one applies at once.
+
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.

@@ -5,7 +5,7 @@ import { createSignal, onCleanup } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import { classify, type AllowanceState, type AllowanceWindow } from "../core/allowance"
 import { pct } from "../core/format"
-import { shedRank, type Priority, type Stage } from "../core/layout"
+import { shedRank, type Priority, type Stage, type Yield } from "../core/layout"
 import { optionOf } from "../core/widget-options"
 import type { Prefs } from "../core/prefs"
 import { basisOf } from "../core/provenance"
@@ -38,20 +38,33 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   // decides which parts are hidden and which cells move to the overflow menu.
   const [shedKeys, setShedKeys] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
   const [outCells, setOutCells] = createSignal<ReadonlySet<string>>(new Set(), { equals: sameSet })
-  const registry = new Map<symbol, Sheddable>()
+  const registry = new Map<symbol, { cell: string; name: string; stage: Stage; priority: Priority; group?: string }>()
+  /** A widget's yield option: when its details give way (core/layout.ts). */
+  const yieldOf = (cell: string) => opt(cell, "yield") as Yield
+  /**
+   * A part's key: shared by its group (every label at once) unless the widget yields differently from the rest, in which
+   * case its label goes with its own details. Read at fit time, so a changed option needs no re-render.
+   */
+  const keyOf = (e: { cell: string; name: string; group?: string }) => (e.group && yieldOf(e.cell) === "normal" ? e.group : `${e.cell}:${e.name}`)
   /**
    * Registers one optional part of a cell and returns whether it is hidden now. Call it while the cell renders; it is
    * unregistered with the cell. Parts sharing a `group` give way together (every label at once, so the bar never shows
    * labels on some cells and not on others). `compact` parts are hidden in compact mode from the start.
    */
   const sheddable = (cell: string, name: string, o: { stage: Stage; priority: Priority; group?: string; compact?: boolean }) => {
-    const key = o.group ?? `${cell}:${name}`
-    const token = Symbol(key)
-    registry.set(token, { key, cell, rank: shedRank({ priority: o.group ? "low" : o.priority }, o.stage) })
+    const entry = { cell, name, stage: o.stage, priority: o.priority, group: o.group }
+    const token = Symbol(name)
+    registry.set(token, entry)
     onCleanup(() => registry.delete(token))
-    return () => (o.compact === true && compactFor(cell)) || shedKeys().has(key)
+    return () => (o.compact === true && compactFor(cell)) || shedKeys().has(keyOf(entry))
   }
-  const parts = () => [...registry.values()]
+  /** Every registered part with its key and rank as the options stand now. */
+  const parts = (): Sheddable[] =>
+    [...registry.values()].map(e => {
+      const key = keyOf(e)
+      const shared = key !== `${e.cell}:${e.name}`
+      return { key, cell: e.cell, rank: shedRank({ priority: shared ? "low" : e.priority, yield: shared ? "normal" : yieldOf(e.cell) }, e.stage) }
+    })
   const isOut = (cell: string) => outCells().has(cell)
   /** Used or left: an allowance's own choice (`allowance:<provider>`, then every allowance), else the global setting. */
   const leftFor = (id?: string) => (id ? opt(id, "display") : prefs().allowanceDisplay) === "left"

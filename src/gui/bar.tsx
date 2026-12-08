@@ -14,7 +14,7 @@ import type { Diagnostics } from "../core/ledger"
 import { hideHostContext, side, type Prefs } from "../core/prefs"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
-import { fit as fitLayout, overflowRank } from "../core/layout"
+import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
 import { createEnv, toneOf, type Env, type Tone } from "./env"
 import { CLOSE_MS, LEAVE_MS, reducedMotion } from "./motion"
 import { Popover } from "./popover"
@@ -79,7 +79,8 @@ function BarBody(props: BarProps) {
     }
     const cells = cellOrder().flatMap((id, i) => {
       const w = widgets.widgetFor(id)
-      return w ? [{ id, rank: overflowRank(w.priority), order: i }] : []
+      // A widget's keep option: its own priority for the overflow menu, or pinned (last to go).
+      return w ? [{ id, rank: overflowRank(w.priority, env.opt(id, "keep") as Keep), order: i }] : []
     })
     const shed = new Set<string>()
     const out = new Set<string>()
