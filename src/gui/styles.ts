@@ -62,7 +62,6 @@ export const styles = `
   user-select: none;
   overflow: hidden;
 }
-.osb-bar[data-type="mono"] { --osb-font: var(--v2-font-family-code, ui-monospace, monospace); }
 /* Size, spacing and ring weight are set on the bar itself from their percentages (core/prefs.ts barMetrics), a ring
    that holds something larger. */
 /* With a centre group the bar is three columns: the centre group is centred in the bar whatever the sides hold, and
@@ -119,6 +118,8 @@ export const styles = `
 
 .osb-cell {
   all: unset;
+  /* The bar's font, or the widget's own: a widget with a font of its own sets the variable on its cell. */
+  font-family: var(--osb-font);
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -450,36 +451,58 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-li[data-open] .osb-li-body { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 200ms ease, visibility 0s; }
 .osb-li-body-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity 160ms ease; }
 .osb-li[data-open] .osb-li-body-inner { opacity: 1; transition-delay: 40ms; }
-.osb-li-body-inner > .osb-opts { padding: 2px 10px 8px 43px; }
-/* A widget's options in its box: a compact grid, each option its name and control on one line. */
-.osb-opts[data-inline] .osb-opts-scope { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin-bottom: 2px; }
-.osb-opts[data-inline] .osb-opts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); column-gap: 18px; }
-.osb-opts[data-inline] .osb-opt { min-height: 30px; padding: 1px 0; border-top: 0; gap: 8px; }
-.osb-opts[data-inline] .osb-opt-name { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; font-size: 12px; font-weight: 400; color: var(--v2-text-text-muted); }
+.osb-li-body-inner > .osb-opts { padding: 2px 12px 10px 43px; }
+/* A widget's options in its box: one option per full-width row, its name on the left and its control on the right,
+   every control in a column of the same width so sliders, values and resets line up. A group after the first starts
+   a little apart, under a hairline. The box is a size container, so a narrow window stacks each control under its name. */
+.osb-opts[data-inline] { container-type: inline-size; }
+.osb-opts[data-inline] .osb-opts-list { display: flex; flex-direction: column; }
+.osb-opts[data-inline] .osb-opts-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px solid ${hairline(6)}; }
+.osb-opts[data-inline] .osb-opt { min-height: 32px; padding: 2px 0; border-top: 0; gap: 12px; }
+.osb-opts[data-inline] .osb-opt[data-starts] { margin-top: 4px; padding-top: 6px; border-top: 1px solid ${hairline(6)}; }
+.osb-opts[data-inline] .osb-opt-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 16px; font-size: 12px; font-weight: 400; color: var(--v2-text-text-muted); }
 .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name { color: var(--v2-text-text-base); }
 /* An option set for this widget: a dot before its name (its reset button sits beside the control). */
 .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before { content: ""; display: inline-block; width: 5px; height: 5px; margin-inline-end: 6px; border-radius: 50%; vertical-align: 1px; background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); }
-.osb-opt .osb-slider input { width: 96px; }
 .osb-opt { display: flex; align-items: center; justify-content: space-between; }
-.osb-opt-control { display: flex; align-items: center; gap: 2px; flex: none; }
+.osb-opt-control { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: none; min-width: 0; }
+.osb-opts[data-inline] .osb-opt-control { width: 248px; max-width: 100%; }
+.osb-opts[data-inline] .osb-opt-control > :first-child { flex: 1 1 auto; min-width: 0; }
+.osb-opts[data-inline] .osb-opt-control > :first-child:is(.osb-slider) { justify-content: flex-end; }
+.osb-opts[data-inline] .osb-opt-control .osb-slider input { flex: 1 1 auto; width: auto; min-width: 72px; max-width: 148px; }
+.osb-opts[data-inline] .osb-opt[data-kind=bool] .osb-opt-control > :first-child { flex: none; margin-inline-start: auto; }
+.osb-opt-reset { flex: none; display: inline-flex; min-width: 24px; justify-content: center; }
 .osb-opt-reset[data-hidden] { visibility: hidden; }
-/* An option enforced for every widget: a square before its name rather than a dot (the shape tells them apart, not
-   only the colour), its control locked. In Every Widget the square marks the options the lock is on. */
+/* An option locked in Overrides: a square before its name rather than a dot (the shape tells them apart, not only the
+   colour), a Locked tag, its control disabled and a lock where its reset would be. */
 .osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name { color: var(--v2-text-text-base); }
 .osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-inline-end: 6px; border-radius: 1.5px; vertical-align: 0; background: var(--v2-text-text-interactive, var(--v2-border-border-focus, Highlight)); }
-@media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before, .osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name::before { background: Highlight; } }
-/* An enforcing lock in Every Widget is drawn pressed, in the accent colour. */
-.osb-every .osb-opt[data-enforced] .osb-opt-reset button[aria-pressed="true"] { color: var(--v2-text-text-interactive, Highlight); }
-/* Every Widget: shaped like a widget's box, its icon where a widget's grip is. */
-.osb-every-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--v2-text-text-muted); }
-@media (prefers-reduced-motion: reduce) { .osb-layout, .osb-layout * { transition: none !important; } }
-:root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout * { transition: none !important; }
-.osb-g[data-motion="off"] *, :root[data-motion="reduce"] .osb-g * { transition: none !important; }.osb-provider-controls { gap: 8px; max-width: 100%; min-width: 0; }
-.osb-provider-controls > .osb-source-state { flex: 0 0 auto; }
-.osb-provider-controls > :nth-child(2) { flex: 0 1 150px; width: 150px; min-width: 0; }
-.osb-provider-controls > :nth-child(2) input { width: 100%; min-width: 0; box-sizing: border-box; }
-.osb-provider-controls > :not(:nth-child(2)) { flex: 0 0 auto; }
-.osb-providers { display: grid; gap: 2px; }
+.osb-opt-locked { display: inline-block; margin-inline-start: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 15px; font-weight: 500; vertical-align: 1px; color: var(--v2-text-text-interactive, Highlight); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--v2-text-text-interactive, Highlight) 40%, transparent); white-space: nowrap; }
+@media (forced-colors: active) { .osb-opts[data-inline] .osb-opt[data-own] .osb-opt-name::before, .osb-opts[data-inline] .osb-opt[data-enforced] .osb-opt-name::before { background: Highlight; } .osb-opt-locked { box-shadow: inset 0 0 0 1px CanvasText; } }
+@container (max-width: 400px) {
+  .osb-opts[data-inline] .osb-opt { flex-wrap: wrap; row-gap: 2px; padding: 4px 0; }
+  .osb-opts[data-inline] .osb-opt-control { width: 100%; }
+}
+/* Overrides: the host's settings rows, each control with its lock and reset at the side, the same width in every row. */
+.osb-override { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.osb-override > :first-child { flex: none; }
+.osb-override .osb-slider input { width: 148px; }
+.osb-override .osb-lock button[aria-pressed="true"] { color: var(--v2-text-text-interactive, Highlight); }
+/* A font: the list, and a name field under it for "Other". */
+.osb-font { display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; }
+.osb-font-input input { width: 100%; min-width: 0; box-sizing: border-box; }
+/* Providers: boxes like the layout editor's items, in the host's settings list, which pads at the sides only. */
+[data-component=settings-list]:has(> .osb-providers) { padding-inline: 0; }
+.osb-providers { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.osb-pbox .osb-li-label { padding-inline: 8px 6px; }
+.osb-pbox .osb-li-body-inner > .osb-opts { padding: 2px 12px 10px 14px; }
+.osb-pbox[data-hidden-provider] .osb-li-name { color: var(--v2-text-text-muted); }
+.osb-provider-actions { gap: 10px; margin-inline: 4px 6px; }
+.osb-provider-source { white-space: normal; text-align: end; overflow-wrap: anywhere; }
+.osb-opts[data-inline] .osb-opt:has(.osb-provider-source) .osb-opt-control { width: auto; flex: 1 1 60%; }
+@media (prefers-reduced-motion: reduce) { .osb-layout, .osb-layout *, .osb-providers, .osb-providers * { transition: none !important; } }
+:root[data-motion="reduce"] .osb-layout, :root[data-motion="reduce"] .osb-layout *, :root[data-motion="reduce"] .osb-providers, :root[data-motion="reduce"] .osb-providers * { transition: none !important; }
+.osb-g[data-motion="off"] *, :root[data-motion="reduce"] .osb-g * { transition: none !important; }
 /* A source's state in Settings: a tag in its tone, so working, failing and not-applicable sources read at a glance. */
 .osb-source-state { display: inline-block; padding: 0 6px; border-radius: 5px; font-size: 11px; line-height: 18px; font-weight: 500; white-space: nowrap; color: var(--v2-text-text-muted); background: var(--v2-background-bg-layer-02); }
 ${wash('.osb-source-ok', successText)}

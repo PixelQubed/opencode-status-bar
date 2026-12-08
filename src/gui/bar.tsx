@@ -12,7 +12,8 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import type { Context } from "@opencode/plugin/gui"
 import type { Diagnostics } from "../core/ledger"
 import type { Placement } from "../core/placement"
-import { anyCentred, barMetrics, fontStack, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
+import { anyCentred, barMetrics, fontOf, hideHostContext, isLayoutItem, kindOf, side, type Prefs } from "../core/prefs"
+import { globalValue } from "../core/widget-options"
 import type { Contributions } from "./contrib"
 import { createDetails, type Detail } from "./details"
 import { fit as fitLayout, overflowRank, type Keep } from "../core/layout"
@@ -294,7 +295,7 @@ function BarBody(props: BarProps) {
           data-item={s.id}
           data-flex={item()?.flex ? "" : undefined}
           data-shed={!item()?.flex && env.shedKeys().has(s.id) ? "" : undefined}
-          style={item()?.flex ? undefined : { "--osb-spacer": `${Math.round(((item()?.width ?? 12) * props.prefs().size) / 100)}px` }}
+          style={item()?.flex ? undefined : { "--osb-spacer": `${Math.round(((item()?.width ?? 12) * Number(globalValue(props.prefs(), "scale"))) / 100)}px` }}
           aria-hidden="true"
         />
       )
@@ -345,7 +346,8 @@ function BarBody(props: BarProps) {
     event.preventDefault()
   }
 
-  const customFont = () => (props.prefs().typeface === "custom" ? fontStack(props.prefs().font) : undefined)
+  // The font every widget has unless it has its own (Overrides); the app's own type when that is OpenCode's.
+  const font = () => fontOf(globalValue(props.prefs(), "font"))
 
   return (
     <>
@@ -357,10 +359,9 @@ function BarBody(props: BarProps) {
         aria-label={t("bar")}
         data-shed={fitState().shed || undefined}
         data-out={fitState().out || undefined}
-        data-type={props.prefs().typeface}
-        // Size and spacing are percentages: their measurements are computed (core/prefs.ts barMetrics). A custom font
-        // replaces the bar's type, with the app's own after it.
-        style={{ ...barMetrics(props.prefs(), anyCentred(props.prefs())), ...(customFont() ? { "--osb-font": customFont()! } : {}) }}
+        // Size, padding and gap are computed (core/prefs.ts barMetrics): the bar is as tall as its largest widget needs.
+        // A named font replaces the bar's type, with the app's own after it.
+        style={{ ...barMetrics(props.prefs(), anyCentred(props.prefs())), ...(font() ? { "--osb-font": font()! } : {}) }}
         data-centred={centred() ? "" : undefined}
         data-host-context={hideHostContext(props.prefs()) ? "hide" : undefined}
         data-preview={status.previewing() ? "" : undefined}

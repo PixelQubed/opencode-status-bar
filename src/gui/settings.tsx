@@ -1,9 +1,17 @@
 /**
  * The bar's settings, on its own Settings page built from the host's settings components, so it looks and searches
  * like the app's own pages, in three tabs (Widgets, Providers, Advanced). Every change applies at once; nothing needs
- * a restart. Widgets is the bar: first its size, density and type, then the organiser (layout-editor.tsx) with the
- * defaults for every widget, and the left, centre and right containers with their widgets, dividers and spacers, each
- * with its options in its box. Advanced holds whether the bar is shown, refresh intervals and diagnostics.
+ * a restart.
+ *
+ * - Widgets: the arrangement (layout-editor.tsx), the left, centre and right containers with their widgets, dividers
+ *   and spacers, each with its options in its box; then Overrides (widget-settings.tsx), the defaults every widget
+ *   takes, each of which can be locked.
+ * - Providers: which providers the bar lists, each provider in a box (whether it is shown, its state and last update,
+ *   its name and icon), and how usage is read.
+ * - Advanced: whether the bar is shown, refresh intervals and Developer mode.
+ *
+ * Developer mode shows technical detail (every telemetry source, its schedule and retries, contributors, the server
+ * part's link and the resources held). It only shows things: it changes no collection, refresh or widget behaviour.
  */
 import { For, Show, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -16,13 +24,8 @@ import { hasLogo } from "./provider-logos"
 import {
   ACP_REFRESH,
   DEFAULT_PREFS,
-  DENSITY_RANGE,
-  MAX_FONT,
   MAX_PROVIDER_NAME,
   PROVIDER_ICONS,
-  SIZE_RANGE,
-  TYPEFACES,
-  type Typeface,
   GIT_REFRESH,
   STALE_CHOICES,
   USAGE_REFRESH,
@@ -37,7 +40,7 @@ import {
 import type { Status } from "./status"
 import type { SourceHealth } from "../core/telemetry"
 import { LayoutEditor } from "./layout-editor"
-import { Slider } from "./slider"
+import { NoReset, Overrides } from "./widget-settings"
 
 export const PAGE = "status-bar"
 
@@ -94,8 +97,8 @@ export function SettingsView(props: {
   const describe = (id: string) => (builtIn(id) ? t(`widget.${id}.description`) : (props.extra?.description(id) ?? ""))
 
 
-  const captureNote = () =>
-    props.status.link() === "unavailable" ? t("settings.capture.unavailable") : props.status.capture() ? t("settings.capture.on") : t("settings.capture.off")
+  // Said only when something is wrong that the user can act on: the server part not answering, or capture switched off.
+  const captureNote = () => (props.status.link() === "unavailable" ? t("settings.capture.unavailable") : !props.status.capture() ? t("settings.capture.off") : undefined)
 
   // Providers the user can switch: every one seen, plus any already switched off whose telemetry has not returned.
   const providerRows = createMemo(() => {
@@ -138,8 +141,6 @@ export function SettingsView(props: {
     else icons[id] = value
     save({ providerIcons: icons as Prefs["providerIcons"] })
   }
-  // The font as typed (a trailing comma or space is lost once the list is cleaned).
-  const [fontDraft, setFontDraft] = createSignal<string>()
   const setProvider = (id: string, shown: boolean) => save({ providerHidden: shown ? p().providerHidden.filter(h => h !== id) : [...p().providerHidden, id] })
 
   // Diagnostics: what the plugin holds right now.
@@ -234,6 +235,123 @@ export function SettingsView(props: {
   }
   const tagOf: Record<ProviderState, string> = { reporting: "ok", waiting: "idle", unavailable: "none", error: "error", off: "off" }
 
+  /** A source in plain words: what it last did and when, without the schedule (Developer mode has that). */
+  const plainSource = (source: SourceHealth) => {
+    const parts = [t(`source.reason.${source.reason}`)]
+    if (source.okAt !== undefined) parts.push(t("settings.provider.updated", { age: age(props.status.now() - source.okAt) }))
+    return parts.join(" · ")
+  }
+  // The local integrations shown to everyone, once they apply.
+  const localSources = () => props.status.sources().filter(s => s.id === "acp-cooldown" && s.state !== "none" && (s.state !== "idle" || providerRows().some(r => r.id === s.providerID)))
+
+  /** What a provider's box says under its name: when it last reported, or why it does not. */
+  const providerNote = (id: string) => {
+    const view = props.status.providers().find(v => v.providerID === id)
+    const e = explain(id)
+    if (p().providerHidden.includes(id)) return t("settings.provider.hidden")
+    if (e.state === "reporting") return view?.observedAt !== undefined ? t("settings.provider.updated", { age: age(props.status.now() - view.observedAt) }) : t("settings.provider.state.reporting")
+    if (e.state === "waiting") return t("settings.provider.waiting")
+    if (!e.source) return t("settings.provider.uncovered")
+    return t(`source.reason.${e.reason}`)
+  }
+
+  const [openProviders, setOpenProviders] = createSignal<ReadonlySet<string>>(new Set())
+  const toggleProvider = (id: string) =>
+    setOpenProviders(was => {
+      const next = new Set(was)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
+  /**
+   * One provider: its name, its state and when it last reported (or why not), and whether the bar shows it; opened,
+   * its display name and icon, and (Developer mode) where its figures come from.
+   */
+  const ProviderBox = (b: { id: string }) => {
+    const name = () => rowOf(b.id).name
+    const shownName = () => p().providerNames[b.id] ?? name()
+    const state = () => explain(b.id).state
+    const open = () => openProviders().has(b.id)
+    const own = () => p().providerNames[b.id] !== undefined || p().providerIcons[b.id] !== undefined
+    const body = `osb-provider-${b.id.replace(/[^a-z0-9-]/gi, "_")}`
+    return (
+      <div class="osb-li osb-pbox" data-open={open() ? "" : undefined} data-hidden-provider={p().providerHidden.includes(b.id) ? "" : undefined}>
+        <div class="osb-li-head">
+          <button type="button" class="osb-li-label osb-li-toggle" aria-expanded={open()} aria-controls={body} onClick={() => toggleProvider(b.id)}>
+            <span class="osb-li-text">
+              <span class="osb-li-name">{shownName()}</span>
+              <span class="osb-li-note" title={providerNote(b.id)}>
+                {providerNote(b.id)}
+              </span>
+            </span>
+            <span class="osb-li-chevron" aria-hidden="true">
+              <ctx.ui.Icon name="chevron-down" size="small" />
+            </span>
+          </button>
+          <span class="osb-li-actions osb-provider-actions">
+            <span class={`osb-source-state osb-source-${tagOf[state()]}`}>{t(`settings.provider.state.${state()}`)}</span>
+            <ctx.ui.Switch checked={!p().providerHidden.includes(b.id)} label={t("settings.provider.shown", { provider: shownName() })} hideLabel onChange={shown => setProvider(b.id, shown)} />
+          </span>
+        </div>
+        <div class="osb-li-body" id={body} role="group" aria-label={shownName()}>
+          <div class="osb-li-body-inner">
+            <div class="osb-opts" data-inline="">
+              <div class="osb-opts-list">
+                <div class="osb-opt" data-kind="text" data-own={p().providerNames[b.id] !== undefined ? "" : undefined}>
+                  <span class="osb-opt-name" title={t("settings.provider.nameTitle.description")}>
+                    {t("settings.provider.nameTitle")}
+                  </span>
+                  <span class="osb-opt-control">
+                    <ctx.ui.TextInput
+                      class="osb-name-input"
+                      label={t("settings.provider.name", { provider: name() })}
+                      placeholder={name()}
+                      value={draft()[b.id] ?? p().providerNames[b.id] ?? ""}
+                      onInput={value => setName(b.id, value.slice(0, MAX_PROVIDER_NAME))}
+                    />
+                    <NoReset ctx={ctx} />
+                  </span>
+                </div>
+                <div class="osb-opt" data-kind="choice" data-own={p().providerIcons[b.id] !== undefined ? "" : undefined}>
+                  <span class="osb-opt-name" title={t("settings.provider.iconTitle.description")}>
+                    {t("settings.provider.iconTitle")}
+                  </span>
+                  <span class="osb-opt-control">
+                    <ctx.ui.Select<string> label={t("settings.provider.icon", { provider: name() })} value={p().providerIcons[b.id] ?? "auto"} options={iconOptions} onChange={value => setIcon(b.id, value)} />
+                    <span class="osb-opt-reset" data-hidden={own() ? undefined : ""}>
+                      <ctx.ui.IconButton
+                        icon="reset"
+                        size="small"
+                        variant="ghost"
+                        label={t("settings.provider.reset", { provider: name() })}
+                        disabled={!own()}
+                        onClick={() => {
+                          setDraft(d => ({ ...d, [b.id]: "" }))
+                          const names = { ...p().providerNames }
+                          delete names[b.id]
+                          const icons = { ...p().providerIcons } as Record<string, string>
+                          delete icons[b.id]
+                          save({ providerNames: names, providerIcons: icons as Prefs["providerIcons"] })
+                        }}
+                      />
+                    </span>
+                  </span>
+                </div>
+                <Show when={p().developer}>
+                  <div class="osb-opt" data-kind="text" data-starts="">
+                    <span class="osb-opt-name">{t("settings.provider.source")}</span>
+                    <span class="osb-opt-control osb-diag osb-provider-source">{providerLine(b.id)}</span>
+                  </div>
+                </Show>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <ctx.ui.SettingsLayout
       title={t("title")}
@@ -266,35 +384,7 @@ export function SettingsView(props: {
 
       <div class="osb-panels" ref={panels}>
         <Panel id="widgets">
-          {/* The bar's own look: no heading, as it is the first thing the tab shows. */}
-          <ctx.ui.SettingsSection>
-            <ctx.ui.SettingsRow id="size" title={t("settings.size")} description={t("settings.size.description")}>
-              <Slider label={t("settings.size")} value={p().size} range={SIZE_RANGE} onChange={size => save({ size })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="density" title={t("settings.density")} description={t("settings.density.description")}>
-              <Slider label={t("settings.density")} value={p().density} range={DENSITY_RANGE} onChange={density => save({ density })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="typeface" title={t("settings.typeface")} description={t("settings.typeface.description")}>
-              <ctx.ui.Select<Typeface> label={t("settings.typeface")} value={p().typeface} options={choice(TYPEFACES, v => `settings.typeface.${v}`)} onChange={typeface => save({ typeface })} />
-            </ctx.ui.SettingsRow>
-            {/* Only with the custom typeface: the font it names. */}
-            <Show when={p().typeface === "custom"}>
-              <ctx.ui.SettingsRow id="font" title={t("settings.font")} description={t("settings.font.description")}>
-                <ctx.ui.TextInput
-                  class="osb-font-input"
-                  label={t("settings.font")}
-                  placeholder={t("settings.font.placeholder")}
-                  value={fontDraft() ?? p().font}
-                  onInput={value => {
-                    setFontDraft(value.slice(0, MAX_FONT))
-                    save({ font: value.slice(0, MAX_FONT) })
-                  }}
-                />
-              </ctx.ui.SettingsRow>
-            </Show>
-          </ctx.ui.SettingsSection>
-
-          <ctx.ui.SettingsSection title={t("settings.section.widgets")} footer={<span>{t("settings.widgets.footer")}</span>}>
+          <ctx.ui.SettingsSection footer={<span>{t("settings.widgets.footer")}</span>}>
             <LayoutEditor
               ctx={ctx}
               t={t}
@@ -307,9 +397,10 @@ export function SettingsView(props: {
               providers={() => providerIds().map(pid => ({ id: pid, name: rowOf(pid).name }))}
             />
           </ctx.ui.SettingsSection>
+          <Overrides ctx={ctx} t={t} prefs={p} save={save} />
         </Panel>
         <Panel id="providers">
-          <ctx.ui.SettingsSection title={t("settings.section.allowances")}>
+          <ctx.ui.SettingsSection>
             <ctx.ui.SettingsRow id="scope" title={t("settings.scope")} description={t("settings.scope.description")}>
               <ctx.ui.Select<Prefs["allowanceScope"]>
                 label={t("settings.scope")}
@@ -334,38 +425,18 @@ export function SettingsView(props: {
             </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
 
-          <ctx.ui.SettingsSection title={t("settings.section.providers")} footer={<span>{captureNote()}</span>}>
-            <For each={providerIds()}>
-              {id => {
-                const row = {
-                  id,
-                  get name() {
-                    return rowOf(id).name
-                  },
-                }
-                const state = () => explain(id).state
-                return (
-                  <ctx.ui.SettingsRow id={`provider-${row.id}`} title={row.name} description={providerLine(row.id)}>
-                    <div class="osb-order osb-provider-controls">
-                      <span class={`osb-source-state osb-source-${tagOf[state()]}`}>{t(`settings.provider.state.${state()}`)}</span>
-                      <ctx.ui.TextInput
-                        class="osb-name-input"
-                        label={t("settings.provider.name", { provider: row.name })}
-                        placeholder={row.name}
-                        value={draft()[row.id] ?? p().providerNames[row.id] ?? ""}
-                        onInput={value => setName(row.id, value.slice(0, MAX_PROVIDER_NAME))}
-                      />
-                      <ctx.ui.Select<string> label={t("settings.provider.icon", { provider: row.name })} value={p().providerIcons[row.id] ?? "auto"} options={iconOptions} onChange={value => setIcon(row.id, value)} />
-                      <ctx.ui.Switch checked={!p().providerHidden.includes(row.id)} label={row.name} hideLabel onChange={shown => setProvider(row.id, shown)} />
-                    </div>
-                  </ctx.ui.SettingsRow>
-                )
-              }}
-            </For>
-            <Show when={providerRows().length === 0}>
-              <ctx.ui.SettingsRow id="providers-none" title={t("settings.provider.empty")} description={t("settings.provider.empty.description")}>
-                <span />
-              </ctx.ui.SettingsRow>
+          <ctx.ui.SettingsSection title={t("settings.section.providers")} footer={<span>{t("settings.providers.footer")}</span>}>
+            <Show
+              when={providerRows().length > 0}
+              fallback={
+                <ctx.ui.SettingsRow id="providers-none" title={t("settings.provider.empty")} description={t("settings.provider.empty.description")}>
+                  <span />
+                </ctx.ui.SettingsRow>
+              }
+            >
+              <div class="osb-providers">
+                <For each={providerIds()}>{id => <ProviderBox id={id} />}</For>
+              </div>
             </Show>
           </ctx.ui.SettingsSection>
 
@@ -381,16 +452,17 @@ export function SettingsView(props: {
               {settings => (
                 <>
                   <ctx.ui.SettingsRow id="sources" title={t("settings.sources")} description={t("settings.sources.description")}>
-                    <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
-                      <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void props.status.refresh()}>
-                        {t("settings.sources.now")}
-                      </ctx.ui.Button>
-                      <ctx.ui.Switch checked={settings().endpoints} label={t("settings.sources")} hideLabel onChange={endpoints => void props.status.setSources({ endpoints })} />
-                    </div>
+                    <ctx.ui.Switch checked={settings().endpoints} label={t("settings.sources")} hideLabel onChange={endpoints => void props.status.setSources({ endpoints })} />
                   </ctx.ui.SettingsRow>
-                  <For each={props.status.sources()}>
+                  <ctx.ui.SettingsRow id="sources-now" title={t("settings.sources.now")} description={t("settings.sources.now.description")}>
+                    <ctx.ui.Button size="small" variant="neutral" icon="refresh" onClick={() => void props.status.refresh()}>
+                      {t("settings.sources.nowAction")}
+                    </ctx.ui.Button>
+                  </ctx.ui.SettingsRow>
+                  {/* A local integration, only once it applies: the Antigravity plugin's cooldown. */}
+                  <For each={localSources()}>
                     {source => (
-                      <ctx.ui.SettingsRow id={`source-${source.id}`} title={source.label ?? t(`source.name.${source.id}`)} description={sourceLine(source)}>
+                      <ctx.ui.SettingsRow id={`source-${source.id}`} title={t(`source.name.${source.id}`)} description={plainSource(source)}>
                         <span class={`osb-source-state osb-source-${source.state}`}>{t(`source.state.${source.state}`)}</span>
                       </ctx.ui.SettingsRow>
                     )}
@@ -398,7 +470,27 @@ export function SettingsView(props: {
                 </>
               )}
             </Show>
+            {/* Something the user can act on stays visible: capture switched off, or the server part not answering. */}
+            <Show when={captureNote()}>
+              {note => (
+                <ctx.ui.SettingsRow id="capture" title={t("settings.capture")} description={note()}>
+                  <span class="osb-source-state osb-source-off">{t(props.status.link() === "unavailable" ? "settings.capture.state.unavailable" : "settings.capture.state.off")}</span>
+                </ctx.ui.SettingsRow>
+              )}
+            </Show>
           </ctx.ui.SettingsSection>
+
+          <Show when={p().developer}>
+            <ctx.ui.SettingsSection title={t("settings.section.telemetry")} footer={<span>{t("settings.telemetry.footer")}</span>}>
+              <For each={props.status.sources()}>
+                {source => (
+                  <ctx.ui.SettingsRow id={`source-dev-${source.id}`} title={source.label ?? t(`source.name.${source.id}`)} description={sourceLine(source)}>
+                    <span class={`osb-source-state osb-source-${source.state}`}>{t(`source.state.${source.state}`)}</span>
+                  </ctx.ui.SettingsRow>
+                )}
+              </For>
+            </ctx.ui.SettingsSection>
+          </Show>
         </Panel>
 
         <Panel id="advanced">
@@ -406,31 +498,36 @@ export function SettingsView(props: {
             <ctx.ui.SettingsRow id="visible" title={t("settings.visible")} description={t("settings.visible.description")}>
               <ctx.ui.Switch checked={p().visible} label={t("settings.visible")} hideLabel onChange={visible => save({ visible })} />
             </ctx.ui.SettingsRow>
-          </ctx.ui.SettingsSection>
-
-          <ctx.ui.SettingsSection title={t("settings.section.refresh")} footer={<span>{t("settings.refresh.footer")}</span>}>
             <ctx.ui.SettingsRow id="git-refresh" title={t("settings.gitRefresh")} description={t("settings.gitRefresh.description")}>
               <ctx.ui.Select<GitRefresh> label={t("settings.gitRefresh")} value={p().gitRefresh} options={choice(GIT_REFRESH, v => `settings.gitRefresh.${v}`)} onChange={gitRefresh => save({ gitRefresh })} />
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="acp-refresh" title={t("settings.acpRefresh")} description={t("settings.acpRefresh.description")}>
-              <ctx.ui.Select<AcpRefresh> label={t("settings.acpRefresh")} value={p().acpRefresh} options={choice(ACP_REFRESH, v => `settings.acpRefresh.${v}`)} onChange={acpRefresh => save({ acpRefresh })} />
             </ctx.ui.SettingsRow>
             <ctx.ui.SettingsRow id="usage-refresh" title={t("settings.usageRefresh")} description={t("settings.usageRefresh.description")}>
               <ctx.ui.Select<UsageRefresh> label={t("settings.usageRefresh")} value={p().usageRefresh} options={choice(USAGE_REFRESH, v => `settings.usageRefresh.${v}`)} onChange={usageRefresh => save({ usageRefresh })} />
             </ctx.ui.SettingsRow>
+            <ctx.ui.SettingsRow id="acp-refresh" title={t("settings.acpRefresh")} description={t("settings.acpRefresh.description")}>
+              <ctx.ui.Select<AcpRefresh> label={t("settings.acpRefresh")} value={p().acpRefresh} options={choice(ACP_REFRESH, v => `settings.acpRefresh.${v}`)} onChange={acpRefresh => save({ acpRefresh })} />
+            </ctx.ui.SettingsRow>
+            <ctx.ui.SettingsRow id="developer" title={t("settings.developer")} description={t("settings.developer.description")}>
+              <ctx.ui.Switch checked={p().developer} label={t("settings.developer")} hideLabel onChange={developer => save({ developer })} />
+            </ctx.ui.SettingsRow>
           </ctx.ui.SettingsSection>
 
-          <ctx.ui.SettingsSection title={t("settings.section.diagnostics")} footer={<span>{t("settings.diagnostics.footer")}</span>}>
-            <ctx.ui.SettingsRow id="diag-link" title={t("diag.server")} description={t(`diag.link.${props.status.link()}`)}>
-              <span class="osb-diag">{props.status.snapshotAt() !== undefined ? t("diag.read", { age: age(props.status.now() - props.status.snapshotAt()!) }) : t("na")}</span>
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="diag-status" title={t("diag.status")} description={t("diag.status.description")}>
-              <span class="osb-diag">{heldText("status")}</span>
-            </ctx.ui.SettingsRow>
-            <ctx.ui.SettingsRow id="diag-bar" title={t("diag.bar")} description={t("diag.bar.description")}>
-              <span class="osb-diag">{heldText("bar")}</span>
-            </ctx.ui.SettingsRow>
-          </ctx.ui.SettingsSection>
+          <Show when={p().developer}>
+            <ctx.ui.SettingsSection title={t("settings.section.diagnostics")} footer={<span>{t("settings.diagnostics.footer")}</span>}>
+              <ctx.ui.SettingsRow id="diag-link" title={t("diag.server")} description={t(`diag.link.${props.status.link()}`)}>
+                <span class="osb-diag">{props.status.snapshotAt() !== undefined ? t("diag.read", { age: age(props.status.now() - props.status.snapshotAt()!) }) : t("na")}</span>
+              </ctx.ui.SettingsRow>
+              <ctx.ui.SettingsRow id="diag-capture" title={t("diag.capture")} description={t(props.status.capture() ? "diag.capture.on" : "diag.capture.off")}>
+                <span />
+              </ctx.ui.SettingsRow>
+              <ctx.ui.SettingsRow id="diag-status" title={t("diag.status")} description={t("diag.status.description")}>
+                <span class="osb-diag">{heldText("status")}</span>
+              </ctx.ui.SettingsRow>
+              <ctx.ui.SettingsRow id="diag-bar" title={t("diag.bar")} description={t("diag.bar.description")}>
+                <span class="osb-diag">{heldText("bar")}</span>
+              </ctx.ui.SettingsRow>
+            </ctx.ui.SettingsSection>
+          </Show>
         </Panel>
       </div>
       <Show when={props.preview && shell()}>

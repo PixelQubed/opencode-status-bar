@@ -50,13 +50,13 @@
   sides hold and takes the room it needs first; each side has half of what is left and gives way within it. A bar
   with nothing in the centre is laid out exactly as before. A centred widget is stored as the right side plus
   `centre: true`, so an earlier version reading the store puts it on the right instead of failing to read it.
-- Size and density are sliders, in percent: size from 80 % to 130 % of the medium size, density from 0 % to 200 % of
-  the normal room inside widgets (it replaces Spacing; see Settings). The earlier steps sit on the sliders and draw
+- Size and padding are sliders, in percent: size from 80 % to 130 % of the medium size, padding from 0 % to 200 % of
+  the normal room inside widgets (together with the gap they replace Spacing; see Settings). The earlier steps sit on the sliders and draw
   exactly what they drew (small, medium and large at 90, 100 and 110 %; loose spacing at 200 %). The ring weight is each widget's gauge thickness now (see Gauges), and
   thin and bold become 65 % and 150 % there.
-- Compact mode is gone: its spacing is 50 % density (below 100 % the bar is also shorter, as compact mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
+- Compact mode is gone: its spacing is 50 % padding (below 100 % the bar is also shorter, as compact mode's was), and its single gauge per provider without countdowns is the allowance's compact presentation. A store
   with compact mode on loads as exactly that, with the same 26 px bar.
-- The tightest spacing (0 % density with a 1 px gap, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
+- The tightest spacing (0 % padding with a 1 px gap, where "Tight" was) keeps a pixel between widgets and 3 px inside each, so every hover
   area reads as its own; Tight had none between them. Below 50 % the bar is the shorter compact height.
 - When Settings opens in its own window, which has no bottom strip, the page draws the bar where the main window does:
   below the page, outside it, full width and at the bottom edge. It is the same bar, laid out by the same code, so
@@ -134,33 +134,49 @@
   height at every size and thickness and stays centred on its line.
 
 ### Settings
-- Three tabs: Widgets (now first), Providers and Advanced. The Appearance tab is gone: the bar's size, density and
-  type head the Widgets tab, without a heading of their own, above the organiser; **Show the Status Bar** is the first
-  row of Advanced; the label style is each widget's own option (Detailed presentation shows labels); the separate
-  Widget Options section and its reset are gone (the reset is in Every Widget).
-- **Density** replaces Spacing. It sets the room inside widgets and the height of the bar (below 100 % the bar is
-  shorter), not the room between them. The room between items is **Gap Between Items** (0 to 12 px) in the organiser,
-  and spacers and dividers add their own; nothing adds a divider or a spacer for you. A widget can have its own
-  **Padding**, which otherwise follows the density.
-- **Every Widget**, the first box in the organiser, holds the gap and the defaults every widget takes where it has
-  no choice of its own: presentation, label style, the gauge and its shape, colour, animation and narrow-window
-  behaviour, each listed while some widget in the bar uses it. A lock beside each enforces it: every widget it
-  applies to then takes it, its own choice shown locked and kept, and releasing the lock gives each widget its own
-  choice back. In a widget's box a dot marks its own choice and a square an enforced one; the name's tooltip says
-  where each value comes from (its own, every allowance's, Every Widget's, enforced, or the default).
+- Three tabs: Widgets (now first), Providers and Advanced. The Appearance tab is gone; the Widgets tab holds the
+  layout editor and, under it, **Overrides**. **Show the Status Bar** is the first row of Advanced.
+- **Overrides** holds the defaults every widget takes where it has no choice of its own: **Font**, **Size**,
+  **Padding**, **Gap Between Items**, presentation, label style, the gauge and its shape, colour, animation and
+  narrow-window behaviour, as the host's own settings rows, each listed while some widget in the bar uses it. A lock
+  beside each (the gap is the bar's own and has none) enforces it: every widget it applies to then takes it, its own
+  choice shown locked and kept, and unlocking gives each widget its own choice back; nothing is overwritten. In a
+  widget's box a dot marks its own choice, and a square and a **Locked** tag a locked one, its control disabled; the
+  name's tooltip says where each value comes from (its own, every allowance's, Overrides, locked, or the default).
+- Spacing has one name per job: **Size** scales text and gauges, **Padding** is the room inside each widget (below
+  100 % the bar is also shorter, as compact mode's was), **Gap Between Items** the room between them (0 to 12 px),
+  and spacers and dividers add their own. There is no Density setting; nothing adds a divider or a spacer for you.
+- Each widget has its own **Font** and **Size** as well as its own **Padding**. The bar is as tall as its largest
+  widget. Font is a list: OpenCode (the app's own type), OpenCode monospace, the common fonts installed on this
+  computer (found by measuring text on a canvas; nothing leaves the computer), and Other… for any font by name
+  (several, comma-separated, are tried in order, with OpenCode's own type after them). Names are cleaned to letters,
+  digits, spaces, dashes, dots and underscores before they are saved or reach CSS.
+- A widget's box lists its options one per full-width row, in groups set apart by a hairline, every control in a
+  column of the same width so sliders, values and resets line up; a narrow window stacks each control under its
+  name. Only the options that apply are listed (no ring options with a bar gauge).
 - Dividers and spacers open like widgets. A divider's line has a strength (opacity), thickness, height and padding
   on each side; a fixed spacer its width and what it does when room runs out (keep its width, or give it up before
   any detail or widget gives way). Their defaults draw what they always drew.
-- Existing setups keep their look: a store from before this version gets a density equal to its spacing and the gap
-  the spacing drew (kept to the tenth of a pixel), so the bar measures exactly as before at every spacing, and an
-  upper-case label style becomes the default label style for every widget. The new values are stored under new keys
-  (`densityPct`, `gapPx`, `widgetDefaults`, `widgetEnforced`); `spacingPct`, `spacing` and `labelCase` are still
+- Providers: **Providers to Display**, **Hide Providers Without Usage Data** and **Mark Usage as Outdated After**,
+  then a box per provider that shows whether it is reporting and when it last updated (or why it has no usage),
+  with its Show switch; opened, it has its **Display Name** and **Icon**. **Usage Sources** has **Automatically
+  Retrieve Provider Usage**, **Refresh Usage Now** and the local integrations, and says plainly how usage is read:
+  from responses OpenCode already receives, from local state, and, if allowed, from providers' own usage addresses
+  with the connection OpenCode already has. Status Bar never makes a model request and needs no extra sign-in.
+- Advanced: **Show the Status Bar**, **Git Refresh** (was Read the Working Tree), **OpenCode Usage Refresh** (was
+  OpenCode Meters), **Antigravity Usage Refresh** (was Antigravity Cooldown) and **Developer Mode**.
+- **Developer Mode** (off by default, kept with the other settings) shows technical detail in these settings: every
+  telemetry source with its state, last read, schedule and retries, where each provider's figures come from, and
+  the Diagnostics section. It changes nothing about what is read, requested or shown in the bar, and shows no
+  credentials or response bodies. Off, none of it is shown and no empty section is left.
+- Existing setups keep their look: the bar-wide size, spacing (density) and type become the Size, Padding and Font in
+  Overrides, unlocked, and the gap is what the spacing drew (kept to the tenth of a pixel), so the bar measures
+  exactly as before at every size and spacing; an upper-case label style becomes the default label style. A setup at
+  the defaults gains nothing. The new values are stored under `widgetDefaults`, `widgetEnforced`, `gapPx` and
+  `developer`; `sizePct`, `densityPct`, `spacingPct`, `spacing`, `labelCase`, `face`, `typeface` and `font` are still
   written from them for an earlier version.
 - Settings titles (tabs, sections, rows, widget names and option names) are in title case ("Type of Tuning"); their
   descriptions and choices stay in sentence case. A test keeps new titles to it.
-- Look, Type: a custom font, by name, installed on the computer (several, comma-separated, are tried in order), with
-  OpenCode's own type after it for anything it lacks. The font field shows only with the custom type. Names are
-  cleaned to letters, digits, spaces, dashes, dots and underscores; earlier versions read the type as OpenCode's.
 - An option's description in its tooltip now falls back to the shared one (the gauge's shape options had none shown).
 
 ### Placement
@@ -201,7 +217,7 @@
 
 ### Each widget in a narrow window
 - Presentation: standard (icons and values, the default), detailed (labels and secondary figures as well) or compact
-  (an allowance's extra gauges and countdowns go too); each widget's own, the bar-wide density being gone.
+  (an allowance's extra gauges and countdowns go too); each widget's own, or one for every widget in Overrides.
 - Details: give way earlier than other widgets, as usual, later, or not at all (they then leave only with the widget).
 - Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
 - These choices are read each time the bar fits itself, so changing one applies at once.

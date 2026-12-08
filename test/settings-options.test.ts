@@ -3,7 +3,7 @@ import { DEFAULT_PREFS, addWidget, anyCentred, barMetrics, hideHostContext, kind
 
 /** The default layout as a store before revision 3 held it: widgets only. */
 const WIDGETS_ONLY = DEFAULT_PREFS.widgets.filter(w => kindOf(w.id) === "widget")
-import { WIDGET_OPTIONS, LAYOUT_OPTIONS, PRESENTATION_OPTION, optionOf } from "../src/core/widget-options"
+import { WIDGET_OPTIONS, LAYOUT_OPTIONS, PRESENTATION_OPTION, globalValue, optionOf } from "../src/core/widget-options"
 import { i18n } from "../src/i18n"
 
 describe("widgets in the bar", () => {
@@ -57,7 +57,7 @@ describe("revision 2 migration", () => {
   test("a default store gains no widget options and keeps every measurement", () => {
     const p = normalise(v10 as never)
     expect(p.widgetOptions).toEqual({})
-    expect([p.size, p.density, p.gap]).toEqual([100, 100, 4])
+    expect([globalValue(p, "scale"), globalValue(p, "padding"), p.gap]).toEqual([100, 100, 4])
     expect(barMetrics(p)).toEqual(barMetrics(DEFAULT_PREFS))
   })
   test("changed widget settings become the widgets' own options", () => {
@@ -75,7 +75,7 @@ describe("revision 2 migration", () => {
   })
   test("steps become percentages that draw the same measurements", () => {
     const small = normalise({ ...v10, size: "small", spacing: "loose", ringWeight: "bold" } as never)
-    expect([small.size, small.density, small.gap]).toEqual([90, 200, 10])
+    expect([globalValue(small, "scale"), globalValue(small, "padding"), small.gap]).toEqual([90, 200, 10])
     // The ring weight is now the thickness of each widget's ring: 150 % of the 1.5 px line.
     expect([optionOf(small, "allowance", "thickness"), optionOf(small, "context", "thickness")]).toEqual([150, 150])
     const m = barMetrics(small)
@@ -87,7 +87,7 @@ describe("revision 2 migration", () => {
   })
   test("compact mode becomes compact spacing (a shorter bar) and the allowance's compact presentation", () => {
     const p = normalise({ ...v10, compact: true } as never)
-    expect([p.density, p.gap]).toEqual([50, 2])
+    expect([globalValue(p, "padding"), p.gap]).toEqual([50, 2])
     expect(p.widgetOptions).toEqual({ allowance: { presentation: "compact" } })
     const m = barMetrics(p)
     expect([m["--osb-gap"], m["--osb-padx"], m["--osb-inner"], m["--osb-trim"]]).toEqual(["2px", "5px", "4px", "4px"])
@@ -106,8 +106,8 @@ describe("revision 2 migration", () => {
     expect(stored(reset).contextIcon).toBe(false)
   })
   test("percentages are kept within their ranges and on their steps", () => {
-    const p = normalise({ ...DEFAULT_PREFS, size: 500, density: 33, gap: 40 })
-    expect([p.size, p.density, p.gap]).toEqual([130, 35, 12])
+    const p = normalise({ revision: 5, sizePct: 500, densityPct: 33, gapPx: 40 } as never)
+    expect([globalValue(p, "scale"), globalValue(p, "padding"), p.gap]).toEqual([130, 35, 12])
   })
 })
 describe("option copy", () => {

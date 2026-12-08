@@ -20,8 +20,8 @@ export type Placement = (typeof PLACEMENTS)[number]
 /** The host slot each placement needs. */
 export const SLOT_OF = { bottom: "window.bottom", top: "window.top" } as const satisfies Record<Placement, string>
 
-/** What one bar can have of its own: whether it shows, its layout and its look. Everything else is shared. */
-export type BarOwn = Partial<Pick<Prefs, "visible" | "widgets" | "size" | "density" | "gap" | "typeface" | "font">>
+/** What one bar can have of its own: whether it shows, its layout, its gap and its overrides. Everything else is shared. */
+export type BarOwn = Partial<Pick<Prefs, "visible" | "widgets" | "gap" | "widgetDefaults" | "widgetEnforced">>
 
 /** The preferences one bar draws with: the shared ones, with the bar's own over them. */
 export function prefsFor(prefs: Prefs, placement: Placement, own: Partial<Record<Placement, BarOwn>> = {}): Prefs {

@@ -9,7 +9,9 @@ describe("defaults follow the global settings", () => {
   test("a 1.0 store has no options and keeps its look", () => {
     // As 1.0 wrote it: the steps, the widget settings as global fields, no widget options and no revision.
     const stored = { ...DEFAULT_PREFS, size: "medium", spacing: "normal", ringWeight: "normal", gauge: "bar", contextIcon: true, providerStyle: "both" } as never as Parameters<typeof normalise>[0]
+    // 1.0 had neither widget options nor a gap of its own.
     delete (stored as { widgetOptions?: unknown }).widgetOptions
+    delete (stored as { gap?: unknown }).gap
     const p = normalise(stored)
     // Only what differs from a widget's own default becomes its option, the bar's gauge included.
     expect(p.widgetOptions).toEqual({ context: { icon: true, gauge: "bar" }, allowance: { mark: "both", gauge: "bar" } })
@@ -42,7 +44,7 @@ describe("allowance options", () => {
 
 describe("contributed widgets", () => {
   test("have the layout options only", () => {
-    expect(definitionsFor("acme.build").map(d => d.key)).toEqual(["presentation", "labelCase", "padding", "yield", "keep"])
+    expect(definitionsFor("acme.build").map(d => d.key)).toEqual(["presentation", "labelCase", "font", "scale", "padding", "yield", "keep"])
     expect(optionOf(withOptions({ "acme.build": { keep: "pinned" } }), "acme.build", "keep")).toBe("pinned")
     expect(optionOf(DEFAULT_PREFS, "acme.build", "gauge")).toBeUndefined()
   })

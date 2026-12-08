@@ -39,7 +39,7 @@ test("dynamic key families have copy for every member", () => {
   for (const reason of ["rejected", "pending", "ok", "waiting", "switched-off", "capture-off", "not-connected", "not-in-use", "wrong-credential", "custom-endpoint", "native-route", "not-signed-in", "no-limit", "denied", "throttled", "http", "unreadable", "timeout", "failed"]) expect(en[`source.reason.${reason}`]).toBeDefined()
   for (const id of ["headers", "frames", "claude-agent", "retries", "opencode-usage", "acp-cooldown", "endpoint:opencode-go", "endpoint:openrouter", "endpoint:deepseek", "endpoint:moonshot", "endpoint:vercel"]) expect(en[`source.name.${id}`]).toBeDefined()
   for (const r of ["contract", "contributor", "provider", "account", "observed-at", "empty", "too-many", "too-frequent"]) expect(en[`source.reject.${r}`]).toBeDefined()
-  for (const v of ["host", "mono", "custom"]) expect(en[`settings.typeface.${v}`]).toBeDefined()
+  for (const v of ["host", "mono", "other", "name", "placeholder"]) expect(en[`font.${v}`]).toBeDefined()
   for (const v of ["ready", "unavailable", "loading"]) expect(en[`diag.link.${v}`]).toBeDefined()
 })
 

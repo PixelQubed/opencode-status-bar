@@ -4,14 +4,12 @@
  * or, with the grip focused, by the arrow keys: Up and Down move it one place, crossing into the next container at
  * either end, and Page Up and Page Down move it to the container before or after. Each widget's box opens, from its
  * name, onto its options; so do dividers (their line) and spacers (their width and behaviour when room runs out). The
- * box at the top, Every Widget, holds the defaults every widget takes and the gap between items. Every change applies
- * to the bar at once, which is the preview.
+ * defaults every widget takes are under the layout, in Overrides (widget-settings.tsx). Every change applies to the bar
+ * at once, which is the preview.
  */
 import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import {
-  GAP_RANGE,
-  GAP as GAP_DEFAULT,
   SIDES,
   SPACER_RANGE,
   SPACER_WIDTH,
@@ -27,10 +25,10 @@ import {
   type Side,
   type WidgetPref,
 } from "../core/prefs"
-import { anyOverrides, definitionsFor, hasOverrides, resetOptions } from "../core/widget-options"
+import { definitionsFor, hasOverrides, resetOptions } from "../core/widget-options"
 import type { ExtraWidgets } from "./settings"
 import { Slider } from "./slider"
-import { EveryWidgetOptions, WidgetOptions } from "./widget-settings"
+import { NoReset, WidgetOptions } from "./widget-settings"
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
@@ -294,7 +292,7 @@ export function LayoutEditor(props: {
             ]}
             onChange={v => setWidgets(setSpacer(widgets(), s.id, { flex: v === "flex" }))}
           />
-          <span class="osb-opt-reset" data-hidden="" aria-hidden="true" />
+          <NoReset ctx={ctx} />
         </span>
       </div>
       <Show when={!item(s.id)?.flex}>
@@ -308,70 +306,12 @@ export function LayoutEditor(props: {
               format={v => t("layout.px", { count: v })}
               onChange={width => setWidgets(setSpacer(widgets(), s.id, { flex: false, width }))}
             />
-            <span class="osb-opt-reset" data-hidden="" aria-hidden="true" />
+            <NoReset ctx={ctx} />
           </span>
         </div>
       </Show>
     </>
   )
-
-  /**
-   * Every Widget: the defaults widgets take, each of which can be enforced, and the gap between items. Shaped like a
-   * widget's box, first in the organiser.
-   */
-  const Every = () => {
-    const open = () => expanded().has("*")
-    const name = () => t("layout.every")
-    const own = () => Object.keys(props.prefs().widgetDefaults).length > 0 || props.prefs().widgetEnforced.length > 0 || anyOverrides(props.prefs())
-    return (
-      <div class="osb-li osb-every" data-kind="every" data-open={open() ? "" : undefined}>
-        <div class="osb-li-head">
-          <span class="osb-every-mark" aria-hidden="true">
-            <ui.Icon name="sliders" size="small" />
-          </span>
-          <button type="button" class="osb-li-label osb-li-toggle" aria-expanded={open()} aria-controls="osb-li-body-every" onClick={() => toggle("*")}>
-            <span class="osb-li-text">
-              <span class="osb-li-name">{name()}</span>
-              <span class="osb-li-note" title={t("layout.every.description")}>
-                {t("layout.every.description")}
-              </span>
-            </span>
-            <span class="osb-li-chevron" aria-hidden="true">
-              <ui.Icon name="chevron-down" size="small" />
-            </span>
-          </button>
-          <span class="osb-li-actions">
-            <ui.IconButton
-              icon="reset"
-              size="small"
-              variant="ghost"
-              label={t("opt.resetAll")}
-              disabled={!own()}
-              onClick={() => props.save({ widgetOptions: resetOptions(props.prefs().widgetOptions), widgetDefaults: {}, widgetEnforced: [] })}
-            />
-          </span>
-        </div>
-        <div class="osb-li-body" id="osb-li-body-every" role="group" aria-label={name()}>
-          <div class="osb-li-body-inner">
-            <EveryWidgetOptions ctx={ctx} t={t} prefs={props.prefs} save={props.save}>
-              <div class="osb-opt" data-kind="range" data-own={props.prefs().gap !== GAP_DEFAULT ? "" : undefined}>
-                <span class="osb-opt-name" title={t("layout.gap.description")}>
-                  {t("layout.gap")}
-                </span>
-                <span class="osb-opt-control">
-                  <Slider label={t("layout.gap")} value={props.prefs().gap} range={GAP_RANGE} format={v => t("layout.px", { count: v })} onChange={gap => props.save({ gap })} />
-                  <span class="osb-opt-reset" data-hidden="" aria-hidden="true" />
-                  <span class="osb-opt-reset" data-hidden={props.prefs().gap !== GAP_DEFAULT ? undefined : ""}>
-                    <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: t("layout.gap") })} disabled={props.prefs().gap === GAP_DEFAULT} onClick={() => props.save({ gap: GAP_DEFAULT })} />
-                  </span>
-                </span>
-              </div>
-            </EveryWidgetOptions>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   const Zone = (z: { side: Side }) => {
     const ids = lists[z.side]
@@ -438,7 +378,6 @@ export function LayoutEditor(props: {
       <div class="osb-sr" role="status" aria-live="polite">
         {said()}
       </div>
-      <Every />
       <For each={SIDES}>{side => <Zone side={side} />}</For>
     </div>
   )

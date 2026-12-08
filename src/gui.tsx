@@ -83,6 +83,8 @@ const prefsSchema = Schema.Struct({
   gapPx: optional(Schema.Number),
   widgetDefaults: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
   widgetEnforced: optional(Schema.Array(Schema.String)),
+  // Revision 6: Developer mode (settings show technical detail).
+  developer: optional(Schema.Boolean),
 })
 
 export default Plugin.define({
@@ -132,13 +134,17 @@ export default Plugin.define({
       entries: [
         { id: PAGE, title: ctx.t("title"), description: ctx.t("settings.description"), keywords: "status bar quota allowance usage context tokens branch footer" },
         { id: "visible", title: ctx.t("settings.visible"), keywords: "status bar hide show" },
-        { id: "typeface", title: ctx.t("settings.typeface"), keywords: "status bar font type monospace sans text style host native custom family" },
-        { id: "font", title: ctx.t("settings.font"), keywords: "status bar custom font family typeface name installed" },
-        { id: "size", title: ctx.t("settings.size"), keywords: "status bar size height small large text" },
-        { id: "density", title: ctx.t("settings.density"), keywords: "status bar density spacing padding compact dense tight loose height slider" },
-        { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits health" },
+        { id: "override-font", title: ctx.t("opt.font"), keywords: "status bar font type typeface monospace custom family overrides" },
+        { id: "override-scale", title: ctx.t("opt.scale"), keywords: "status bar size scale text larger smaller overrides" },
+        { id: "override-padding", title: ctx.t("opt.padding"), keywords: "status bar padding density compact spacing height overrides" },
+        { id: "override-gap", title: ctx.t("layout.gap"), keywords: "status bar gap spacing between widgets overrides" },
+        { id: "override-presentation", title: ctx.t("opt.presentation"), keywords: "status bar presentation compact detailed standard overrides lock" },
+        { id: "override-gauge", title: ctx.t("opt.gauge"), keywords: "status bar gauge ring arc bar style overrides lock" },
+        { id: "sources", title: ctx.t("settings.sources"), keywords: "status bar usage telemetry sources providers endpoint balance credits limits automatic retrieve" },
+        { id: "sources-now", title: ctx.t("settings.sources.now"), keywords: "status bar usage refresh now read again" },
+        { id: "developer", title: ctx.t("settings.developer"), keywords: "status bar developer mode diagnostics debug telemetry sources technical" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
-        { id: "widgets-add", title: ctx.t("settings.section.widgets"), keywords: "status bar widgets layout add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle centre center thickness presentation compact detailed every widget defaults enforce lock override gap label style uppercase padding divider line opacity thickness height spacer give way shrink" },
+        { id: "widgets-add", title: ctx.t("settings.tab.widgets"), keywords: "status bar widgets layout arrangement add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle presentation compact detailed label style padding" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },

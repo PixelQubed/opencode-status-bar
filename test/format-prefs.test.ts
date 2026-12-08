@@ -143,15 +143,15 @@ describe("gauge and 0.1.x migration", () => {
 
 describe("look and extra widgets", () => {
   test("defaults match the host, and unknown choices fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ typeface: "host", font: "", size: 100, density: 100, gap: 4, widgetOptions: {}, widgetDefaults: {}, widgetEnforced: [] })
+    expect(normalise(undefined)).toMatchObject({ gap: 4, developer: false, widgetOptions: {}, widgetDefaults: {}, widgetEnforced: [] })
     const large = normalise({ size: "large", ringCenter: "icon", typeface: "mono" } as never)
-    expect(large).toMatchObject({ size: 110, typeface: "mono" })
+    expect(large.widgetDefaults).toMatchObject({ scale: 110, font: "mono" })
     // The ring's centre is the allowances' option now; the context window's ring held no icon, and holds none.
     expect(optionOf(large, "allowance", "centre")).toBe("icon")
     expect(optionOf(large, "context", "centre")).toBe("none")
     // The Dividers setting became placed dividers (layout.test.ts).
     expect("separators" in normalise({ separators: true } as never)).toBe(false)
-    expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3" } as never)).toMatchObject({ size: 100, density: 100, gap: 4, widgetOptions: {} })
+    expect(normalise({ size: "huge", ringCenter: "emoji", spacing: "3", developer: "yes" } as never)).toMatchObject({ gap: 4, developer: false, widgetOptions: {}, widgetDefaults: {} })
   })
   test("the extra widgets are added to an older saved bar switched off, after what was saved", () => {
     const saved = [{ id: "server", on: true, side: "start" as const }]
@@ -164,13 +164,13 @@ describe("look and extra widgets", () => {
 
 describe("compact mode and provider marks", () => {
   test("defaults, and unknown values fall back", () => {
-    expect(normalise(undefined)).toMatchObject({ density: 100, providerNames: {}, providerIcons: {} })
+    expect(normalise(undefined)).toMatchObject({ widgetDefaults: {}, providerNames: {}, providerIcons: {} })
     expect(optionOf(normalise(undefined), "allowance", "mark")).toBe("icon")
     const compact = normalise({ compact: true, providerStyle: "both" } as never)
-    expect(compact.density).toBe(50)
+    expect(compact.widgetDefaults.padding).toBe(50)
     expect(optionsOf(compact, "allowance")).toMatchObject({ presentation: "compact", mark: "both" })
     const bad = normalise({ compact: "yes", providerStyle: "logo" } as never)
-    expect(bad.density).toBe(100)
+    expect(bad.widgetDefaults.padding).toBeUndefined()
     expect(optionsOf(bad, "allowance")).toMatchObject({ presentation: "standard", mark: "icon" })
   })
   test("custom names are cleaned and bounded; icons must be from the host list", () => {

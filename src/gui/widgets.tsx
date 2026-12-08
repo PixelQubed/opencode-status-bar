@@ -9,7 +9,8 @@ import type { IconName } from "@opencode/plugin/gui"
 import { classifyBalance, hasReset, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
 import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
-import { paddingOf, providerShown, scopeOf, type ProviderStyle } from "../core/prefs"
+import { anyCentred, barScale, fontOf, paddingOf, providerShown, scaleOf, scopeOf, type ProviderStyle } from "../core/prefs"
+import { globalValue } from "../core/widget-options"
 import { total, type Tokens } from "../core/session-stats"
 import type { Contributions } from "./contrib"
 import { toneOf, type Env, type Priority, type Tone } from "./env"
@@ -80,9 +81,17 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
   }
   function CellBody(c: Parameters<typeof Cell>[0]) {
     let el: HTMLButtonElement | undefined
-    const padding = () => {
-      const own = Number(env.opt(c.id, "padding"))
-      return Number.isFinite(own) && own !== prefs().density ? paddingOf(own) : undefined
+    // The widget's own font, size and padding, where they differ from the bar's (Overrides, and the largest size).
+    const look = () => {
+      const p = prefs()
+      const style: Record<string, string> = {}
+      const padding = Number(env.opt(c.id, "padding"))
+      if (Number.isFinite(padding) && padding !== Number(globalValue(p, "padding"))) Object.assign(style, paddingOf(padding))
+      const scale = Number(env.opt(c.id, "scale"))
+      if (Number.isFinite(scale) && scale !== barScale(p)) Object.assign(style, scaleOf(scale, anyCentred(p)))
+      const font = env.opt(c.id, "font")
+      if (font !== undefined && font !== globalValue(p, "font")) style["--osb-font"] = fontOf(font) ?? "var(--v2-font-family-sans, system-ui, sans-serif)"
+      return Object.keys(style).length > 0 ? style : undefined
     }
     // Every label gives way at once, so the bar never labels some cells and not others.
     const labelGone = env.sheddable(c.id, "label", { stage: 1, priority: c.priority, group: "label" })
@@ -96,8 +105,7 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             data-priority={c.priority}
             data-tone={c.tone}
             data-case={env.opt(c.id, "labelCase") === "upper" ? "upper" : undefined}
-            // The widget's own padding, where it differs from the bar's density.
-            style={padding()}
+            style={look()}
             aria-haspopup="dialog"
             aria-expanded={hooks.isOpen(c.id)}
             aria-label={c.tip}

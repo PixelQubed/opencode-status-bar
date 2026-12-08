@@ -7,7 +7,7 @@ import { classify, type AllowanceState, type AllowanceWindow } from "../core/all
 import { pct } from "../core/format"
 import { shedRank, type Priority, type Stage, type Yield } from "../core/layout"
 import { optionOf } from "../core/widget-options"
-import { barMetrics, centredRing, type Prefs } from "../core/prefs"
+import { centredRing, scaleOf, type Prefs } from "../core/prefs"
 import { DEFAULT_LOOK, type GaugeBase, type GaugeColour, type GaugeLook, type GaugeStyle } from "../core/gauge"
 import { basisOf } from "../core/provenance"
 import type { Status } from "./status"
@@ -106,8 +106,8 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   }
   /** The bar's ring size and line, which a widget's gauge is measured against; a ring holding something is larger. */
   const gaugeBase = (id: string): GaugeBase => {
-    const m = barMetrics(prefs(), centredRing(prefs(), id))
-    return { ring: Number(m["--osb-ring-n"]), line: Number(m["--osb-ring-px"]) }
+    const m = scaleOf(Number(opt(id, "scale")) || 100, centredRing(prefs(), id))
+    return { ring: Number(m["--osb-ring-n"]), line: 1.5 }
   }
   return { ctx, status, prefs, t, tn, locale, opts, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf }
 }

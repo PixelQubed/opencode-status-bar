@@ -21,10 +21,16 @@
  * a store from before keeps both exactly. The label style became an option of every widget, with the defaults for
  * every widget (`widgetDefaults`) holding the bar's earlier choice; options can be enforced for every widget
  * (`widgetEnforced`).
+ *
+ * Revision 6 (1.1.0) made the bar's font, size and padding options like the others: Overrides holds their defaults for
+ * every widget (with a lock each), and a widget can have its own. Density is gone: a store from before gets its density
+ * as the default padding (which also sets the bar's height, as density did), its size as the default size and its type
+ * as the default font, so the bar looks exactly as it did. Developer mode (`developer`) shows technical detail in the
+ * settings and changes nothing else.
  */
 
 import { GAUGE_STYLES, singleOf, type GaugeStyle } from "./gauge"
-import { definitionsFor, normaliseDefaults, normaliseEnforced, normaliseOptions, optionOf, setOption, type WidgetOptions } from "./widget-options"
+import { definitionsFor, globalValue, normaliseDefaults, normaliseEnforced, normaliseOptions, optionOf, setOption, type WidgetOptions } from "./widget-options"
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
@@ -78,11 +84,10 @@ export interface Range {
   readonly max: number
   readonly step: number
 }
-/** The sliders' ranges, in percent: 100 % is the medium size, the normal density and the normal ring weight. */
+/** The sliders' ranges, in percent: 100 % is the medium size, the normal padding and the normal ring weight. */
 export const SIZE_RANGE: Range = { min: 80, max: 130, step: 1 }
-/** Density: the room inside widgets and the bar's height, where Spacing (its earlier name) was. */
-export const DENSITY_RANGE: Range = { min: 0, max: 200, step: 5 }
-export const SPACING_RANGE = DENSITY_RANGE
+/** Padding: the room inside widgets (and the bar's height below 100 %), where Density and Spacing were. */
+export const PADDING_RANGE: Range = { min: 0, max: 200, step: 5 }
 /** The gap between items in the bar, px: what Spacing's 0, 50, 100 and 200 % drew are 1, 2, 4 and 10 px. */
 export const GAP_RANGE: Range = { min: 0, max: 12, step: 0.5 }
 export const GAP = 4
@@ -117,7 +122,7 @@ export type UsageRefresh = (typeof USAGE_REFRESH)[number]
  * and ring weight are widget options; the bar's type can be a custom font. 5 (1.1.0): Density and the gap replace
  * Spacing; the label style and the defaults for every widget.
  */
-export const REVISION = 5
+export const REVISION = 6
 
 export interface Prefs {
   readonly visible: boolean
@@ -136,13 +141,8 @@ export interface Prefs {
   readonly acpRefresh: AcpRefresh
   /** When OpenCode's own usage route is read: automatically (every 5 minutes, one window for all) or on opening its detail. */
   readonly usageRefresh: UsageRefresh
-  readonly typeface: Typeface
-  /** The custom typeface's font names, comma-separated, as typed (cleaned); used when `typeface` is custom. */
-  readonly font: string
-  /** Type size, ring size and bar height together, in percent of the medium size. */
-  readonly size: number
-  /** The room inside widgets and the bar's height, in percent of the normal density (0 is the tightest). */
-  readonly density: number
+  /** Developer mode: the settings show technical detail (sources, scheduling, resources). It changes nothing else. */
+  readonly developer: boolean
   /** The gap between items in the bar, px. Spacers and dividers add their own room. */
   readonly gap: number
   /** The options every widget takes unless it has its own choice (widget-options.ts). */
@@ -215,10 +215,7 @@ export const DEFAULT_PREFS: Prefs = {
   gitRefresh: "activity",
   acpRefresh: "30s",
   usageRefresh: "auto",
-  typeface: "host",
-  font: "",
-  size: 100,
-  density: 100,
+  developer: false,
   gap: GAP,
   widgetDefaults: {},
   widgetEnforced: [],
@@ -317,13 +314,16 @@ type Legacy = {
   /** Revision 5: density and gap under their own keys (`density` is an earlier version's presentation). */
   densityPct?: unknown
   gapPx?: unknown
+  /** Before revision 6: the bar's font, size and density, now the defaults' font, size and padding. */
+  typeface?: unknown
+  font?: unknown
   widgets?: readonly SavedWidget[]
   /** Before revision 3: a divider between every two widgets, instead of placed ones. */
   separators?: unknown
   /** Revision 3: every item in order, dividers and spacers included. */
   layout?: readonly SavedWidget[]
 }
-type Saved = Omit<Partial<Prefs>, "size" | "density" | "widgets"> & Legacy
+type Saved = Omit<Partial<Prefs>, "widgets"> & Legacy
 
 /**
  * The settings revision 2 moved into widget options: the earlier field, the widget and option it became, and the value
@@ -462,17 +462,15 @@ type StoredScales = { sizePct?: unknown; spacingPct?: unknown; ringWeightPct?: u
 export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Prefs {
   const s = (saved ?? {}) as Saved & StoredScales
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
-  // Revision 2 in memory (a Prefs) has numbers in size/spacing/ringWeight; in the store, under the *Pct keys.
+  // Preferences in memory (a Prefs) have the gap as a number; a store has it under `gapPx` (revision 5), or not at all.
   // Widget options are revision 2's: a store from revision 2 on has them already.
-  const current = (typeof s.revision === "number" && s.revision >= 2) || typeof s.size === "number"
-  const inMemory = typeof s.size === "number"
+  const inMemory = typeof s.gap === "number"
+  const current = (typeof s.revision === "number" && s.revision >= 2) || inMemory
   const step = <K extends string>(value: unknown, steps: Record<K, number>, fallback: number) => (typeof value === "string" && value in steps ? steps[value as K] : fallback)
   const size = typeof s.size === "number" ? s.size : s.sizePct !== undefined ? s.sizePct : step(s.size, SIZE_STEP, 100)
-  // In memory `density` is the percentage; in a store, `densityPct` (revision 5), else the spacing it replaced.
+  // In a store, `densityPct` (revision 5), else the spacing it replaced.
   const spacing =
-    typeof s.density === "number"
-      ? s.density
-      : s.densityPct !== undefined
+    s.densityPct !== undefined
         ? s.densityPct
         : typeof s.spacing === "number"
           ? s.spacing
@@ -481,9 +479,10 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
             : s.compact === true && (s.spacing === undefined || s.spacing === "normal")
               ? COMPACT_SPACING
               : step(s.spacing, SPACING_STEP, 100)
-  const density = inRange(spacing, DENSITY_RANGE, 100)
+  const density = inRange(spacing, PADDING_RANGE, 100)
   // The gap: revision 5's own, else what the spacing drew between widgets.
   const before5 = !inMemory && !(typeof s.revision === "number" && s.revision >= 5)
+  const before6 = !inMemory && !(typeof s.revision === "number" && s.revision >= 6)
   const gap = gapIn(inMemory ? s.gap : before5 ? gapOf(density) : s.gapPx)
   const ringWeight = typeof s.ringWeight === "number" ? s.ringWeight : s.ringWeightPct !== undefined ? s.ringWeightPct : step(s.ringWeight, RING_WEIGHT_STEP, 100)
   const options = normaliseOptions(s.widgetOptions)
@@ -493,7 +492,7 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
   // dividers it drew placed where they were.
   const widgets = Array.isArray(s.layout)
     ? normaliseItems(s.layout)
-    : typeof s.size === "number"
+    : inMemory
       ? normaliseItems(s.widgets)
       : withDividers(normaliseWidgets(s.widgets), s.separators === true)
   return {
@@ -509,13 +508,18 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
     acpRefresh: pick(s.acpRefresh, ACP_REFRESH, DEFAULT_PREFS.acpRefresh),
     // 0.1.x "manual" (its default) becomes automatic: reading OpenCode's own usage route costs nothing.
     usageRefresh: pick(s.usageRefresh, USAGE_REFRESH, DEFAULT_PREFS.usageRefresh),
-    typeface: pick(s.face ?? s.typeface, TYPEFACES, DEFAULT_PREFS.typeface),
-    font: cleanFont(s.font),
-    size: inRange(size, SIZE_RANGE, 100),
-    density,
+    developer: s.developer === true,
     gap,
-    // Before revision 5 the label style was the bar's: it is the defaults' for every widget now.
-    widgetDefaults: before5 && s.labelCase === "upper" ? { ...normaliseDefaults(s.widgetDefaults), labelCase: "upper" } : normaliseDefaults(s.widgetDefaults),
+    widgetDefaults: inMemory || !before6
+      ? normaliseDefaults(s.widgetDefaults)
+      : migrateLook(normaliseDefaults(s.widgetDefaults), {
+          // Before revision 5 the label style was the bar's.
+          labelCase: before5 && s.labelCase === "upper" ? "upper" : undefined,
+          size: inRange(size, SIZE_RANGE, 100),
+          density,
+          typeface: pick(s.face ?? s.typeface, TYPEFACES, "host"),
+          font: cleanFont(s.font),
+        }),
     widgetEnforced: normaliseEnforced(s.widgetEnforced),
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
@@ -565,7 +569,12 @@ const nearestOf = (value: number, choices: readonly number[]) => choices.reduce(
  */
 export function stored(prefs: Prefs) {
   const opt = (id: string, key: string) => optionOf(prefs, id, key)
-  const { size, density, gap, typeface, font, ...rest } = prefs
+  const { gap, ...rest } = prefs
+  // The bar-wide look earlier versions read: the defaults for every widget.
+  const size = Number(globalValue(prefs, "scale"))
+  const density = Number(globalValue(prefs, "padding"))
+  const font = String(globalValue(prefs, "font"))
+  const typeface: Typeface = font === "host" || font === "mono" ? font : "custom"
   // The bar-wide fields earlier versions read, from the allowances' choices (their gauge was the bar's).
   const gauge = String(opt("allowance", "gauge"))
   const ringLike = gauge === "ring" || gauge === "arc" || gauge === "concentric"
@@ -596,7 +605,7 @@ export function stored(prefs: Prefs) {
     density: (shown.length > 0 && shown.every(w => opt(w.id, "presentation") === "detailed") ? "detailed" : "compact") as Density,
     typeface: typeface === "mono" ? ("mono" as const) : ("host" as const),
     face: typeface,
-    font,
+    font: typeface === "custom" ? font : "",
     compact: false,
     warnAt: nearestOf(Number(opt("allowance", "warnAt")), WARN_CHOICES),
     contextWarnAt: nearestOf(Number(opt("context", "warnAt")), CONTEXT_WARN_CHOICES),
@@ -778,19 +787,20 @@ const r2 = (n: number) => Math.round(n * 100) / 100
  * its own). A ring's line is 1.5 px, which each widget's thickness scales; `centred` draws rings larger, for a ring
  * that holds something.
  */
-export function barMetrics(prefs: Pick<Prefs, "size" | "density" | "gap">, centred = false): Record<string, string> {
-  const s = prefs.size
-  const sp = prefs.density
+export function barMetrics(prefs: Prefs, centred = false): Record<string, string> {
+  return metricsOf({ scale: barScale(prefs), padding: Number(globalValue(prefs, "padding")), gap: prefs.gap }, centred)
+}
+
+/** The bar's measurements for a size, a padding (the defaults' for every widget) and a gap. */
+export function metricsOf(look: { scale: number; padding: number; gap: number }, centred = false): Record<string, string> {
+  const sp = look.padding
   const px = (n: number) => `${r2(Math.max(0, n))}px`
   return {
-    "--osb-fs": px(along(s, [[90, 10], [100, 11], [110, 12]])),
-    "--osb-size-cell": px(along(s, [[90, 16], [100, 18], [110, 22]])),
-    "--osb-ring-n": String(r2(centred ? along(s, [[90, 16], [100, 18], [110, 24]]) : along(s, [[90, 12], [100, 14], [110, 18]]))),
-    "--osb-ring-font": px(along(s, [[90, 5.5], [100, 6.5], [110, 8]])),
-    "--osb-ring-glyph": px(along(s, [[90, 7], [100, 8], [110, 10]])),
-    "--osb-gap": px(prefs.gap),
+    ...scaleOf(look.scale, centred),
+    "--osb-size-cell": px(along(look.scale, [[90, 16], [100, 18], [110, 22]])),
+    "--osb-gap": px(look.gap),
     ...paddingOf(sp),
-    // Below the normal spacing the bar is also shorter, as compact mode's was.
+    // Below the normal padding the bar is also shorter, as compact mode's (and density's) was.
     "--osb-trim": px(Math.min(4, Math.max(0, along(sp, [[50, 4], [100, 0]])))),
     "--osb-ring-px": "1.5",
   }
@@ -803,6 +813,54 @@ export function barMetrics(prefs: Pick<Prefs, "size" | "density" | "gap">, centr
 export function gapIn(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return GAP
   return Math.min(GAP_RANGE.max, Math.max(GAP_RANGE.min, Math.round(value * 10) / 10))
+}
+
+/**
+ * A widget's type and gauge measurements at a size: what a cell sets for itself when its size is not the bar's (the
+ * bar's height follows the largest widget).
+ */
+export function scaleOf(scale: number, centred = false): Record<"--osb-fs" | "--osb-ring-n" | "--osb-ring" | "--osb-ring-font" | "--osb-ring-glyph", string> {
+  const px = (n: number) => `${r2(Math.max(0, n))}px`
+  const ring = r2(centred ? along(scale, [[90, 16], [100, 18], [110, 24]]) : along(scale, [[90, 12], [100, 14], [110, 18]]))
+  return {
+    "--osb-fs": px(along(scale, [[90, 10], [100, 11], [110, 12]])),
+    "--osb-ring-n": String(ring),
+    "--osb-ring": `${ring}px`,
+    "--osb-ring-font": px(along(scale, [[90, 5.5], [100, 6.5], [110, 8]])),
+    "--osb-ring-glyph": px(along(scale, [[90, 7], [100, 8], [110, 10]])),
+  }
+}
+
+/** The widgets in the bar, by option id: each shown widget, and each provider's allowance with options of its own. */
+export function shownIds(prefs: Prefs): string[] {
+  const ids = prefs.widgets.filter(w => w.on && kindOf(w.id) === "widget").map(w => w.id)
+  if (ids.includes("allowance")) ids.push(...Object.keys(prefs.widgetOptions).filter(id => id.startsWith("allowance:")))
+  return ids
+}
+/** The bar's size: its largest widget's, so every cell fits its height; at least the defaults' size. */
+export function barScale(prefs: Prefs): number {
+  return Math.max(Number(globalValue(prefs, "scale")), ...shownIds(prefs).map(id => Number(optionOf(prefs, id, "scale")) || 0))
+}
+
+/** The CSS font list for a font option's value: the app's sans-serif type (`host`, the bar's own), its code font, or named fonts. */
+export function fontOf(value: unknown): string | undefined {
+  if (value === "mono") return "var(--v2-font-family-code, ui-monospace, monospace)"
+  if (value === "host" || typeof value !== "string") return undefined
+  return fontStack(value)
+}
+
+/** Revision 6: the bar's size, density and type (and, before revision 5, its label style) as the defaults for every widget. */
+function migrateLook(defaults: WidgetOptions, was: { labelCase?: "upper"; size: number; density: number; typeface: Typeface; font: string }): WidgetOptions {
+  const out: Record<string, string | number | boolean> = { ...defaults }
+  const put = (key: string, value: string | number | boolean | undefined) => {
+    if (value !== undefined && out[key] === undefined) out[key] = value
+  }
+  put("labelCase", was.labelCase)
+  if (was.size !== 100) put("scale", was.size)
+  if (was.density !== 100) put("padding", was.density)
+  if (was.typeface === "mono") put("font", "mono")
+  else if (was.typeface === "custom" && was.font) put("font", was.font)
+  return normaliseDefaults(out)
 }
 
 /** The gap the spacing drew between widgets, px, before the gap was the layout's own (revision 5). */

@@ -22,12 +22,12 @@ describe("placements", () => {
   })
   test("a bar's own layout and look go over the shared preferences; the rest is shared", () => {
     const widgets = [{ id: "clock", on: true, side: "end" as const }]
-    const top = prefsFor(DEFAULT_PREFS, "top", { top: { widgets, density: 50, visible: true } })
+    const top = prefsFor(DEFAULT_PREFS, "top", { top: { widgets, gap: 2, visible: true } })
     expect(top.widgets).toEqual(widgets)
-    expect(top.density).toBe(50)
+    expect(top.gap).toBe(2)
     expect(top.widgetOptions).toBe(DEFAULT_PREFS.widgetOptions)
     expect(top.providerNames).toBe(DEFAULT_PREFS.providerNames)
     // Another bar's own does not reach this one.
-    expect(prefsFor(DEFAULT_PREFS, "bottom", { top: { density: 50 } })).toBe(DEFAULT_PREFS)
+    expect(prefsFor(DEFAULT_PREFS, "bottom", { top: { gap: 2 } })).toBe(DEFAULT_PREFS)
   })
 })

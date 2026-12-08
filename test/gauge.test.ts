@@ -138,7 +138,7 @@ describe("revision 4: the bar-wide look becomes each widget's", () => {
   test("a revision 4 store round-trips, and still writes the nearest bar-wide fields for earlier versions", () => {
     let o = setOption({}, "allowance", "gauge", "dots")
     o = setOption(o, "server", "presentation", "detailed")
-    const p: Prefs = { ...DEFAULT_PREFS, typeface: "custom", font: "Inter, sans-serif", widgetOptions: o }
+    const p: Prefs = { ...DEFAULT_PREFS, widgetDefaults: { font: "Inter, sans-serif" }, widgetOptions: o }
     const s = stored(p)
     expect(normalise(s as never)).toEqual(p)
     expect([s.gauge, s.ringCenter, s.density, s.typeface, s.face]).toEqual(["bar", "none", "compact", "host", "custom"])
@@ -202,6 +202,6 @@ describe("options follow what governs them", () => {
   })
   test("the presentation comes first: it decides what the rest are", () => {
     expect(definitionsFor("clock")[0]!.key).toBe("presentation")
-    expect(definitionsFor("acme.thing").map(d => d.key)).toEqual(["presentation", "labelCase", "padding", "yield", "keep"])
+    expect(definitionsFor("acme.thing").map(d => d.key)).toEqual(["presentation", "labelCase", "font", "scale", "padding", "yield", "keep"])
   })
 })
