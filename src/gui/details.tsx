@@ -2,8 +2,8 @@
  * The detail views opened by clicking a widget. Each is a short list of facts, grouped, with the basis of every figure
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
-import { ErrorBoundary, For, Match, Show, Switch, createSignal, type JSX } from "solid-js"
-import { classifyBalance, headline, ordered, type AllowanceWindow, type Balance } from "../core/allowance"
+import { ErrorBoundary, For, Match, Show, Switch, createEffect, createSignal, on, type JSX } from "solid-js"
+import { classifyBalance, ordered, type AllowanceWindow, type Balance } from "../core/allowance"
 import { cleanDetail } from "../core/contrib"
 import { age, clock, countdown, middle, money, pct, usd, whole } from "../core/format"
 import { basisOf } from "../core/provenance"
@@ -11,8 +11,10 @@ import { total, type Tokens } from "../core/session-stats"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
 import type { Contributions } from "./contrib"
 import { ManagerRestart } from "./manager"
-import { toneOf, type Env } from "./env"
+import type { Env } from "./env"
+import type { Period } from "../core/history"
 import { Meter, ProviderMark, Row } from "./parts"
+import { ChartKey, UsageChart } from "./usage-chart"
 import type { ProviderView } from "./status"
 
 export interface DetailActions {
@@ -30,13 +32,27 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   const { ctx, status, t, tn, locale, prefs } = env
   const n = (value: number) => whole(value, locale())
 
-  const SettingsAction = () => (
-    <div class="osb-actions">
-      <ctx.ui.Button size="small" variant="ghost" icon="settings-gear" onClick={() => (actions.close(false), actions.openSettings())}>
-        {t("detail.settings")}
-      </ctx.ui.Button>
-    </div>
-  )
+  /**
+   * Read again, in a view's top corner: the icon turns while the reading runs (at least one turn, so a quick answer is
+   * still seen), and the button cannot be pressed again meanwhile.
+   */
+  const Refresh = (r: { label: string; note: string; run: () => Promise<unknown> | void }) => {
+    const [busy, setBusy] = createSignal(false)
+    const press = async () => {
+      if (busy()) return
+      setBusy(true)
+      const turn = new Promise(done => setTimeout(done, 700))
+      await Promise.allSettled([Promise.resolve().then(r.run), turn])
+      setBusy(false)
+    }
+    return (
+      <span class="osb-refresh" data-busy={busy() ? "" : undefined}>
+        <ctx.ui.Tooltip value={r.note} placement="top">
+          <ctx.ui.IconButton icon="refresh" size="small" variant="ghost" label={r.label} disabled={busy()} onClick={() => void press()} />
+        </ctx.ui.Tooltip>
+      </span>
+    )
+  }
 
   const TokenRows = (k: { tokens: Tokens }) => (
     <dl class="osb-dl">
@@ -52,14 +68,18 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   )
 
   // ---- Allowances
-  const WindowDetail = (d: { window: AllowanceWindow }) => {
+  const WindowDetail = (d: { window: AllowanceWindow; display: string; period?: Period }) => {
     const w = () => d.window
     const state = () => env.stateOf(w())
     const tone = () => (state() === "exhausted" ? "danger" : state() === "warning" ? "warning" : state() === "ok" ? "success" : undefined)
+    const provenance = () =>
+      [t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
+        .filter(Boolean)
+        .join(" · ")
     return (
       <div class="osb-win" data-tone={tone()}>
         <div class="osb-win-head">
-          <b>{env.windowName(w())}</b>
+          <b title={provenance()}>{env.windowName(w())}</b>
           <Show when={basisOf(w()) === "estimated" || basisOf(w()) === "calculated"}>
             <span class="osb-tag">{t(`allowance.basis.${basisOf(w())}`)}</span>
           </Show>
@@ -68,10 +88,17 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               {t(`allowance.state.${state()}`)}
             </span>
           </Show>
-          <span>{w().usedPercent !== undefined ? env.shownText(w().usedPercent!) : ""}</span>
+          <span>{w().usedPercent !== undefined ? env.shownText(w().usedPercent!, d.display) : ""}</span>
         </div>
-        <Show when={w().usedPercent !== undefined}>
-          <Meter value={env.shown(w().usedPercent!)} tone={state() === "stale" ? "muted" : undefined} />
+        <Show
+          when={d.period && w().usedPercent !== undefined && w().resetsAt !== undefined && w().resetsAt! > status.now() && state() !== "stale"}
+          fallback={
+            <Show when={w().usedPercent !== undefined}>
+              <Meter value={env.shown(w().usedPercent!, d.display)} tone={state() === "stale" ? "muted" : undefined} />
+            </Show>
+          }
+        >
+          <UsageChart env={env} period={d.period!} used={w().usedPercent!} observedAt={w().observedAt} left={env.opt(d.display, "display") === "left"} tone={tone()} />
         </Show>
         <Show when={w().remaining !== undefined && w().limit !== undefined}>
           <span class="osb-meta">
@@ -88,16 +115,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         <Show when={w().source === "acp-cooldown" && w().status}>
           <span class="osb-meta">{w().status}</span>
         </Show>
-        <span class="osb-meta osb-prov">
-          {[t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-        <Show when={w().fields.length > 0}>
-          <span class="osb-meta osb-mono" title={w().fields.join("\n")}>
-            {middle(w().fields.join(", "), 90)}
-          </span>
-        </Show>
       </div>
     )
   }
@@ -110,7 +127,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     return (
       <div class="osb-win" data-tone={tone()}>
         <div class="osb-win-head">
-          <b>{t("allowance.balance")}</b>
+          <b title={[t(`allowance.basis.${b().basis}`), t(`allowance.source.${b().source}`), t("allowance.seen", { age: age(status.now() - b().observedAt) })].join(" · ")}>{t("allowance.balance")}</b>
           <Show when={b().basis === "estimated" || b().basis === "calculated"}>
             <span class="osb-tag">{t(`allowance.basis.${b().basis}`)}</span>
           </Show>
@@ -121,17 +138,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
           </Show>
           <span>{money(b().amount, b().currency, locale())}</span>
         </div>
-        <span class="osb-meta osb-prov">{[t(`allowance.basis.${b().basis}`), t(`allowance.source.${b().source}`), t("allowance.seen", { age: age(status.now() - b().observedAt) })].join(" · ")}</span>
-        <Show when={b().fields.length > 0}>
-          <span class="osb-meta osb-mono" title={b().fields.join("\n")}>
-            {middle(b().fields.join(", "), 90)}
-          </span>
-        </Show>
       </div>
     )
   }
-
-  const others = (current: string) => status.providers().filter(p => p.providerID !== current && (p.windows.length > 0 || p.balances.length > 0) && !prefs().providerHidden.includes(p.providerID))
 
   // ---- Restarting the server so it loads this plugin's capture: only through the Extension Manager's idle-guarded
   // restart, and only after a second click, because it also relaunches the app and ends open terminals.
@@ -205,6 +214,16 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   }
 
   const AllowanceDetail = (d: { provider: ProviderView }) => {
+    const display = `allowance:${d.provider.providerID}`
+    // Each window over its period, read from the server part when the view opens and when new figures arrive.
+    const [periods, setPeriods] = createSignal<Record<string, Period>>({})
+    createEffect(
+      on(
+        () => d.provider.observedAt,
+        () => void status.history(d.provider.providerID).then(setPeriods),
+      ),
+    )
+    const charted = () => d.provider.windows.some(w => periods()[w.id] !== undefined)
     const refreshed = () => {
       if (d.provider.providerID === OPENCODE_PROVIDER) {
         const at = status.usageSynced()
@@ -224,14 +243,26 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               </p>
             </Show>
           </div>
+          <Show when={status.serverCurrent() || d.provider.providerID === OPENCODE_PROVIDER}>
+            <Refresh
+              label={t("allowance.refresh")}
+              note={status.pollable(d.provider.providerID) ? t("allowance.refresh.note") : t("allowance.refresh.passive", { provider: d.provider.name })}
+              run={() => status.refresh(d.provider.providerID)}
+            />
+          </Show>
         </div>
         <Show
           when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
         >
-          <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} />}</For>
+          <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} display={display} period={periods()[w.id]} />}</For>
           <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>
-          <p class="osb-meta osb-refreshed">{refreshed()}</p>
+          <div class="osb-meta osb-refreshed">
+            <span>{charted() ? `${refreshed()} · ${t("chart.local")}` : refreshed()}</span>
+            <Show when={charted()}>
+              <ChartKey t={t} />
+            </Show>
+          </div>
         </Show>
         <Show when={d.provider.others > 0}>
           <p class="osb-meta">{tn("allowance.otherAccounts", d.provider.others)}</p>
@@ -254,41 +285,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             <p class="osb-note">{t("allowance.capture.off")}</p>
           </Match>
         </Switch>
-        <Show when={others(d.provider.providerID).length > 0}>
-          <h3>{t("allowance.others")}</h3>
-          <ul class="osb-list osb-others">
-            <For each={others(d.provider.providerID)}>
-              {p => {
-                const head = () => headline(p.windows, env.opts())
-                const balance = () => (head() ? undefined : p.balances[0])
-                return (
-                  <li data-tone={toneOf(balance() ? classifyBalance(balance(), env.opts()) : env.stateOf(head()))}>
-                    <span class="osb-other-name">
-                      <ProviderMark env={env} providerID={p.providerID} name={p.name} />
-                      <span title={p.name}>{p.name}</span>
-                    </span>
-                    <span>
-                      {head()?.usedPercent !== undefined ? `${basisOf(head()) === "estimated" ? "≈" : ""}${pct(env.shown(head()!.usedPercent!), locale())}` : balance() ? money(balance()!.amount, balance()!.currency, locale()) : t("na")}
-                      {head()?.resetsAt && head()!.resetsAt! > status.now() ? ` · ${countdown(head()!.resetsAt! - status.now())}` : ""}
-                    </span>
-                  </li>
-                )
-              }}
-            </For>
-          </ul>
-        </Show>
-        <div class="osb-actions">
-          <Show when={status.serverCurrent() || d.provider.providerID === OPENCODE_PROVIDER}>
-            <ctx.ui.Tooltip value={t("allowance.refresh.note")} placement="top">
-              <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => void status.refresh()}>
-                {t("allowance.refresh")}
-              </ctx.ui.Button>
-            </ctx.ui.Tooltip>
-          </Show>
-          <ctx.ui.Button size="small" variant="ghost" icon="settings-gear" onClick={() => (actions.close(false), actions.openSettings())}>
-            {t("detail.settings")}
-          </ctx.ui.Button>
-        </div>
       </>
     )
   }
@@ -348,7 +344,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               )}
             </Show>
             <p class="osb-note">{t("server.note")}</p>
-            <SettingsAction />
           </>
         )}
       </Show>
@@ -362,7 +357,12 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
       <Show when={status.vcs()} fallback={<p class="osb-note">{t("branch.none")}</p>}>
         {v => (
           <>
-            <h2 class="osb-mono">{v().branch.current ?? t("branch.detached")}</h2>
+            <div class="osb-head">
+              <h2 class="osb-mono">{v().branch.current ?? t("branch.detached")}</h2>
+              <Show when={env.flag("branch", "status") || env.flag("branch", "sync")}>
+                <Refresh label={t("branch.refresh")} note={t("branch.refresh.note")} run={() => status.refreshGit()} />
+              </Show>
+            </div>
             <dl class="osb-dl">
               <Show when={v().branch.default}>
                 <Row k={t("branch.default")}>
@@ -427,16 +427,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               </Show>
               <p class="osb-meta">{status.treeAt() !== undefined ? t("branch.tree.read", { age: age(status.now() - status.treeAt()!) }) : ""}</p>
             </Show>
-            <div class="osb-actions">
-              <Show when={env.flag("branch", "status") || env.flag("branch", "sync")}>
-                <ctx.ui.Button size="small" variant="ghost" icon="refresh" onClick={() => status.refreshGit()}>
-                  {t("branch.refresh")}
-                </ctx.ui.Button>
-              </Show>
-              <ctx.ui.Button size="small" variant="ghost" icon="settings-gear" onClick={() => (actions.close(false), actions.openSettings())}>
-                {t("detail.settings")}
-              </ctx.ui.Button>
-            </div>
           </>
         )}
       </Show>
@@ -499,7 +489,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                 </For>
               </ul>
             </Show>
-            <SettingsAction />
           </>
         )}
       </Show>
@@ -542,8 +531,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               <Show when={differs()}>
                 <p class="osb-note">{t("model.differs")}</p>
               </Show>
-              <SettingsAction />
-            </>
+              </>
           )
         }}
       </Show>
@@ -586,7 +574,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             <h3>{t("tokens.last")}</h3>
             <TokenRows tokens={c().tokens} />
             <p class="osb-note">{c().limit ? t("context.note") : t("context.unknown")}</p>
-            <SettingsAction />
           </>
         )}
       </Show>
@@ -607,7 +594,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               </dl>
             </Show>
             <p class="osb-note">{t("tokens.note")}</p>
-            <SettingsAction />
           </>
         )}
       </Show>
@@ -680,7 +666,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             </Match>
           </Switch>
         </dl>
-        <SettingsAction />
       </>
     ),
   })
@@ -727,9 +712,6 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                     </ctx.ui.Button>
                   )}
                 </For>
-                <ctx.ui.Button size="small" variant="ghost" icon="settings-gear" onClick={() => (actions.close(false), actions.openSettings())}>
-                  {t("detail.settings")}
-                </ctx.ui.Button>
               </div>
             </>
           )

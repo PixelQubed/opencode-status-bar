@@ -7,6 +7,33 @@ import { createSignal } from "solid-js"
 import type { AllowanceWindow, Balance } from "../../src/core/allowance"
 import type { TreeSummary } from "../../src/core/workspace"
 import type { ProviderView } from "../../src/gui/status"
+import { lengthOf, type Period } from "../../src/core/history"
+
+/**
+ * Illustrative history for the harness only: a period from its start to now, rising in uneven steps to the window's
+ * current share, sampled every 20 minutes. Not telemetry.
+ */
+function sampleHistory(windows: readonly AllowanceWindow[], now: number): Record<string, Period> {
+  const out: Record<string, Period> = {}
+  for (const w of windows) {
+    const length = lengthOf(w)
+    if (w.usedPercent === undefined || w.resetsAt === undefined || length === undefined) continue
+    const startsAt = w.resetsAt - length
+    const samples = []
+    const step = 20 * MIN
+    let high = 0
+    for (let at = startsAt + step, i = 1; at <= w.observedAt; at += step, i++) {
+      // Bursts of work and quiet stretches; a share within a period only rises.
+      const share = (at - startsAt) / (w.observedAt - startsAt)
+      high = Math.max(high, Math.round(w.usedPercent * Math.min(1, share * (0.8 + 0.25 * Math.sin(i / 5)))))
+      samples.push({ at, used: high })
+    }
+    samples.push({ at: w.observedAt, used: w.usedPercent })
+    out[w.id] = { resetsAt: w.resetsAt, startsAt, samples: samples.filter((s, i, all) => i === 0 || s.at > all[i - 1]!.at) }
+  }
+  void now
+  return out
+}
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -46,7 +73,11 @@ export const provider = (providerID: string, name: string, windows: AllowanceWin
 })
 
 export const SAMPLE_PROVIDERS = (): ProviderView[] => [
-  provider("anthropic", "Anthropic", [window5h("5h", "five-hour", 34, 2.2 * HOUR), window5h("7d", "weekly", 81, 84 * HOUR)]),
+  provider("anthropic", "Anthropic", [
+    window5h("5h", "five-hour", 34, 2.2 * HOUR),
+    window5h("7d", "weekly", 81, 84 * HOUR),
+    window5h("7d_fable", "weekly", 22, 84 * HOUR, { scope: "7d_fable" }),
+  ]),
   provider("openai", "OpenAI", [window5h("5h", "five-hour", 9, 4.6 * HOUR), window5h("7d", "weekly", 47, 50 * HOUR)]),
   provider("openrouter", "OpenRouter", [], [{ id: "credit", amount: 12.48, currency: "USD", basis: "reported", source: "endpoint", observedAt: START - MIN, fields: [] } as unknown as Balance]),
 ]
@@ -127,7 +158,9 @@ export function scene() {
     sources: () => [],
     sourceSettings: () => ({ endpoints: false, tools: false, codexPath: "", codexFound: false }),
     setSources: async () => undefined,
-    refresh: async () => undefined,
+    refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
+    pollable: (id: string) => id === "openrouter",
+    history: async (id: string) => sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now()),
     link: () => "ready",
     capture: () => true,
     snapshotAt: () => now() - 5_000,

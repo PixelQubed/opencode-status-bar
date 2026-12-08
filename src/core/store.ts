@@ -5,10 +5,13 @@
  * than the retention limit are dropped, so a provider that stopped reporting ends as unknown rather than as a figure
  * from weeks ago. Contributed figures are kept in memory only.
  *
- * Stored as `{ version: 2, entries }`. Figures stored by 0.1.x (an array of providers, no account) load as
+ * Each window's share over its current period is kept beside it (core/history.ts), for the detail view's graph.
+ *
+ * Stored as `{ version: 2, entries, history }` (`history` is optional: a store without it loads with none). Figures stored by 0.1.x (an array of providers, no account) load as
  * `unattributed`, which the service shows only for a provider with at most one connection.
  */
 import type { AllowanceWindow, Balance, SourceKind, Throttle } from "./allowance"
+import { UsageHistory, type Period } from "./history"
 import { UNATTRIBUTED, type AccountRef } from "./telemetry"
 
 export const RETENTION_MS = 14 * 86_400_000
@@ -56,10 +59,12 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 export class TelemetryStore {
   private readonly entries = new Map<string, Entry>()
   private readonly listeners = new Set<() => void>()
+  private readonly history: UsageHistory
   revision = 0
 
   constructor(saved?: unknown) {
     this.restore(saved)
+    this.history = new UsageHistory(isObj(saved) && saved.version === 2 ? saved.history : undefined)
   }
 
   /** Records a reading; true when anything changed. */
@@ -90,6 +95,7 @@ export class TelemetryStore {
       if (known && known.observedAt > w.observedAt) continue
       if (!known && entry.windows.size >= MAX_PER_ENTRY) continue
       entry.windows.set(w.id, w)
+      this.history.record(`${key}\u0001${w.id}`, w)
       changed = true
     }
     for (const b of balances) {
@@ -137,9 +143,17 @@ export class TelemetryStore {
     return () => this.listeners.delete(listener)
   }
 
+  /** The current period of each window of one provider's account that has one, by window id. */
+  historyOf(providerID: string, accountKey: string, now: number): Record<string, Period> {
+    this.prune(now)
+    return this.history.under(`${keyOf(providerID, accountKey)}\u0001`, now)
+  }
+
   /** The stored form: persisted entries only. */
   serialize(now: number) {
-    return { version: 2 as const, entries: this.list(now).filter(e => this.entries.get(keyOf(e.providerID, e.account.key))?.persist !== false) }
+    const entries = this.list(now).filter(e => this.entries.get(keyOf(e.providerID, e.account.key))?.persist !== false)
+    const kept = new Set(entries.flatMap(e => e.windows.map(w => `${keyOf(e.providerID, e.account.key)}\u0001${w.id}`)))
+    return { version: 2 as const, entries, history: this.history.serialize(now, key => kept.has(key)) }
   }
 
   private view(entry: Entry): StoreEntry {
@@ -178,6 +192,11 @@ export class TelemetryStore {
       if (entry.throttle && now - entry.throttle.at > RETENTION_MS) entry.throttle = undefined
       if (entry.windows.size === 0 && entry.balances.size === 0 && !entry.throttle) this.entries.delete(key)
     }
+    // History goes with its window.
+    this.history?.prune(now, key => {
+      const at = key.lastIndexOf("\u0001")
+      return this.entries.get(key.slice(0, at))?.windows.has(key.slice(at + 1)) === true
+    })
   }
 
   private restore(saved: unknown) {

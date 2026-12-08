@@ -28,6 +28,7 @@ import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsag
 import { UNATTRIBUTED, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
 import { activityState, compactions, mcpHealth, summariseTree, type TreeSummary } from "../core/workspace"
 import { parseGitSync, type GitSyncResult } from "../core/git-sync"
+import { parsePeriods, type Period } from "../core/history"
 import { optionOf } from "../core/widget-options"
 import { AntigravityRpc, StatusRpc } from "../rpc"
 
@@ -572,9 +573,30 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       .catch(() => undefined)
     if (!accept(value)) await reload()
   }
-  /** Asks every source for fresh figures (each at most once a minute) and OpenCode for its meters. */
-  const refresh = async () => {
-    await Promise.all([refreshOpencode(), refreshSources()])
+  /**
+   * Whether the bar can ask for a provider's figures: OpenCode's usage route, or a documented endpoint or local tool
+   * that is on and set up. Other figures arrive only with model responses, so there is nothing to ask.
+   */
+  const pollable = (providerID: string) =>
+    providerID === OPENCODE_PROVIDER ||
+    sources().some(s => (s.tier === "endpoint" || s.tier === "tool") && s.providerID !== undefined && family(s.providerID) === family(providerID) && s.state !== "off" && s.state !== "none")
+  /**
+   * Asks for fresh figures (each source at most once a minute): every source and OpenCode's meters, or for one
+   * provider only what can be asked for it. A provider with nothing to ask is read again from the server part.
+   */
+  const refresh = async (providerID?: string) => {
+    if (providerID === undefined) return void (await Promise.all([refreshOpencode(), refreshSources()]))
+    if (providerID === OPENCODE_PROVIDER) return refreshOpencode()
+    if (pollable(providerID)) return refreshSources()
+    return reload()
+  }
+  /** One provider's windows over their current period (core/history.ts); nothing from a server part before 1.1.0. */
+  const history = async (providerID: string): Promise<Record<string, Period>> => {
+    if (!serverCurrent()) return {}
+    return rpc()
+      .history({ providerID })
+      .then(parsePeriods)
+      .catch(() => ({}))
   }
 
   // ---- Providers in play: the routed session's model and every subagent's, so a subagent on another provider shows
@@ -710,6 +732,8 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     sourceSettings,
     setSources,
     refresh,
+    pollable,
+    history,
     link,
     capture: () => state()?.capture ?? true,
     snapshotAt,

@@ -15,6 +15,7 @@ import { cleanCodexPath } from "../core/codex-path"
 import { ENDPOINTS, ENDPOINT_MAX_BYTES, ENDPOINT_TIMEOUT_MS, sameHost, scrub, type EndpointSource } from "../core/endpoints"
 import { readFrame } from "../core/frames"
 import { headerMap, readHeaders, type HeaderSource } from "../core/headers"
+import type { Period } from "../core/history"
 import { SeenCounter } from "../core/seen"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits, type AcpState, type UsageLimits } from "../core/sources"
 import { TelemetryStore, type ObserveOptions, type Reading, type StoreEntry } from "../core/store"
@@ -577,6 +578,22 @@ export class TelemetryService {
     this.changed(false)
     // A new location is tried at once, so the settings page can say whether the CLI answered.
     if (this.settings.tools && before.codexPath !== this.settings.codexPath) await this.scheduler.poke(["tool:codex"], true)
+  }
+
+  /**
+   * One provider's windows over their current period, by window id, from the accounts OpenCode uses now (the figures
+   * the bar shows). Where two current entries have the same window, the one with the newer sample is kept.
+   */
+  history(providerID: string): Record<string, Period> {
+    const now = this.deps.now()
+    const out: Record<string, Period> = {}
+    for (const e of this.store.list(now)) {
+      if (e.providerID !== providerID || !this.isCurrent(e)) continue
+      for (const [id, p] of Object.entries(this.store.historyOf(e.providerID, e.account.key, now))) {
+        if ((out[id]?.samples.at(-1)?.at ?? -1) < (p.samples.at(-1)?.at ?? -1)) out[id] = p
+      }
+    }
+    return out
   }
 
   /** The user asked for fresh figures: every source that asks runs now, unless it ran within the last minute. */

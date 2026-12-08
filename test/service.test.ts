@@ -294,3 +294,36 @@ describe("telemetry contract", () => {
     expect(service.withdraw({ contract: 1, contributor: "acme-zai" })).toEqual({ removed: false })
   })
 })
+
+describe("manual refresh and history", () => {
+  test("a refresh reads the documented endpoints again, at most once a minute; passive figures have nothing to read", async () => {
+    const { clock, service, calls } = setup()
+    await service.start()
+    await clock.advance(30_000)
+    const first = calls.length
+    expect(first).toBe(2)
+    await service.refresh()
+    expect(calls.length).toBe(first)
+    await clock.advance(61_000)
+    await service.refresh()
+    expect(calls.length).toBe(first + 2)
+    // Anthropic's figures come only with model responses: no source of its own to ask.
+    expect(service.state().sources.some(s => s.providerID === "anthropic" && (s.tier === "endpoint" || s.tier === "tool"))).toBe(false)
+  })
+
+  test("history of the current account's windows, from the observations already recorded", async () => {
+    const { clock, service } = setup()
+    await service.start()
+    const reset = String(Math.floor((start + 4 * 3_600_000) / 1000))
+    service.observeResponse("anthropic", [["anthropic-ratelimit-unified-5h-utilization", "0.2"], ["anthropic-ratelimit-unified-5h-reset", reset]], 200, "claude")
+    await settle()
+    clock.set(start + 3_600_000)
+    service.observeResponse("anthropic", [["anthropic-ratelimit-unified-5h-utilization", "0.35"], ["anthropic-ratelimit-unified-5h-reset", reset]], 200, "claude")
+    await settle()
+    const h = service.history("anthropic")
+    const [id] = Object.keys(h)
+    expect(id).toBeDefined()
+    expect(h[id!]!.samples.map(s => s.used)).toEqual([20, 35])
+    expect(service.history("openai")).toEqual({})
+  })
+})

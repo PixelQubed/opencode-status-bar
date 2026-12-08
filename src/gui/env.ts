@@ -73,8 +73,9 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const stateOf = (w: AllowanceWindow | undefined): AllowanceState => classify(w, opts())
   const windowName = (w: AllowanceWindow) => {
     const base = t(`kind.${w.kind}`)
+    // The provider's wording after the length (`7d_fable` → "Fable", `7d_sonnet_4` → "Sonnet 4"), as a name.
     const extra = w.scope && /_(.+)$/.exec(w.scope)?.[1]
-    if (extra) return `${base} · ${extra}`
+    if (extra) return `${base} · ${extra.replace(/[_-]+/g, " ").replace(/(^|\s)(\p{Ll})/gu, (_, gap: string, c: string) => gap + c.toLocaleUpperCase(locale()))}`
     if (w.kind === "minute" && w.unit) return `${base} · ${t(`unit.${w.unit}`)}`
     return base
   }

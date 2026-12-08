@@ -270,8 +270,8 @@ export const styles = `
 .osb-head .osb-initial { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
 .osb-head .osb-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; }
 /* Under the cards, with room above and below so it reads as a footnote to them, not as part of the list after it. */
-.osb-pop p.osb-refreshed { margin: 10px 0 12px; padding-inline: 2px; }
-.osb-pop p.osb-refreshed ~ h3:first-of-type { margin-top: 0; }
+.osb-pop .osb-refreshed { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 10px 0 12px; padding-inline: 2px; }
+.osb-pop .osb-refreshed ~ h3:first-of-type { margin-top: 0; }
 .osb-pop h3 {
   margin: 10px 0 4px;
   font-size: 10px;
@@ -297,14 +297,8 @@ export const styles = `
 .osb-list li[data-tone="danger"] { color: ${dangerText}; }
 .osb-list li[data-tone="warning"] { color: ${warnText}; }
 .osb-list li[data-tone="muted"] { color: var(--v2-text-text-faint); }
-.osb-others li, .osb-files li { justify-content: space-between; }
-.osb-others { gap: 0; }
-.osb-others li { gap: 12px; padding: 3px 0; }
-.osb-other-name { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; }
-.osb-other-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.osb-others .osb-logo { width: 14px; height: 14px; }
-.osb-others .osb-initial { width: 16px; height: 16px; border-radius: 4px; font-size: 9px; }
-.osb-others li > span:last-child, .osb-files li > span:last-child { flex-shrink: 0; }
+.osb-files li { justify-content: space-between; }
+.osb-files li > span:last-child { flex-shrink: 0; }
 .osb-files [data-kind="added"] { color: ${successText}; }
 .osb-files [data-kind="deleted"] { color: ${dangerText}; }
 
@@ -317,7 +311,26 @@ export const styles = `
 .osb-win-head > span:last-child { margin-inline-start: auto; font-size: 13px; font-weight: 600; }
 .osb-win .osb-meter { width: 100%; height: 6px; border-radius: 3px; margin: 2px 0 1px; background: ${hairline(10)}; }
 .osb-win .osb-meter > span { border-radius: 3px; }
-.osb-win .osb-prov { color: var(--v2-text-text-faint, var(--v2-text-text-muted)); font-size: 10.5px; }
+/* Read again, in a view's top corner: the icon turns while the reading runs. */
+.osb-head > .osb-refresh { margin-inline-start: auto; flex: none; align-self: flex-start; margin-top: -3px; margin-inline-end: -6px; }
+@media (prefers-reduced-motion: no-preference) { .osb-refresh[data-busy] [data-slot="icon-svg"] { animation: osb-turn 700ms linear infinite; } }
+@keyframes osb-turn { to { transform: rotate(360deg); } }
+/* One window over its period (usage-chart.tsx). */
+.osb-chart { margin: 4px 0 0; display: grid; gap: 4px; color: var(--osb-tone, var(--v2-text-text-base)); }
+.osb-chart svg { display: block; width: 100%; height: 52px; overflow: visible; }
+.osb-chart path, .osb-chart line { fill: none; vector-effect: non-scaling-stroke; }
+.osb-chart-base { stroke: ${hairline(14)}; stroke-width: 1; }
+.osb-chart-area { fill: currentColor !important; opacity: 0.12; stroke: none; }
+.osb-chart-line { stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.osb-chart-even { stroke: var(--v2-text-text-muted); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
+.osb-chart-projection { stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4 3; opacity: 0.75; }
+.osb-chart-now { stroke: var(--v2-text-text-muted); stroke-width: 1; opacity: 0.45; }
+.osb-chart figcaption { font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
+.osb-chart-key { display: inline-flex; gap: 10px; flex: none; }
+.osb-chart-key > span::before { content: ""; display: inline-block; width: 12px; margin-inline-end: 4px; vertical-align: middle; border-top: 1.5px dashed currentColor; }
+.osb-key-even::before { border-top-style: dotted !important; opacity: 0.8; }
+.osb-key-projection::before { color: var(--v2-text-text-base); }
+@media (forced-colors: active) { .osb-chart-line, .osb-chart-projection { stroke: CanvasText; } .osb-chart-area { display: none; } }
 .osb-win[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
 .osb-win[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
 .osb-win[data-tone="success"] { --osb-tone: var(--v2-text-text-base); }
@@ -439,5 +452,5 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
-:root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot { animation: none !important; transition: none !important; }
+:root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot, :root[data-motion="reduce"] .osb-refresh * { animation: none !important; transition: none !important; }
 `

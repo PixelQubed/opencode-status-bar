@@ -172,6 +172,10 @@ export default Plugin.define({
         if (!acceptableDirectory(directory)) return { ok: false, reason: "unavailable" }
         return json(await gitSync.get(directory))
       },
+      history: async input => {
+        const providerID = isObj(input) ? input.providerID : undefined
+        return typeof providerID === "string" && providerID.length > 0 && providerID.length <= 200 ? json(service.history(providerID)) : {}
+      },
       report: async input => ({ accepted: service.report(input) }),
       telemetry: async () => json(service.telemetry()),
       publish: async input => service.publish(input),

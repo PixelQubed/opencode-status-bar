@@ -71,6 +71,25 @@
 - Keep: the widget moves to the "…" menu by its usual priority, at a priority you choose, or last of all (pinned).
 - These choices are read each time the bar fits itself, so changing one applies at once.
 
+### Allowance details
+- Each window in a provider's detail now has a graph of its current period: the share used as recorded locally, the
+  even pace that would use it all exactly at the reset, and a projection to the reset from the pace so far (the share
+  used since the window began, as a straight line). The line under it says where that pace leads ("At this pace, 61 %
+  used by the reset", or when it runs out). Graphs follow the provider's used-or-left choice and its warning colour.
+- The history behind them is kept by this plugin's server part from the figures it already records, with no request
+  of any kind: up to 240 samples per window (a run of equal values keeps only its ends), the current period only,
+  stored with the figures and dropped with them. A server part from before 1.1.0 has none; the detail then shows the
+  meter as before. Windows of a minute or less and cooldowns have no graph.
+- A provider's detail shows only that provider: the list of other providers is gone. The boxes no longer list the
+  header or field names a figure was read from, nor its source line; the source, basis and age are in the window
+  name's tooltip.
+- "Read again" is a refresh button in the corner of the provider and branch details; its icon turns while the
+  reading runs. For a provider it asks only what can be asked for that provider (OpenCode's usage route, or its
+  documented endpoint or local tool, each at most once a minute) and otherwise reads the server part's figures again;
+  its tooltip says which. It previously asked OpenCode's usage route and every source whichever provider was open.
+- Window names from a provider's own wording are capitalised: "Weekly · Fable" (was "Weekly · fable").
+- The "Status bar settings" button is gone from every detail view.
+
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.
