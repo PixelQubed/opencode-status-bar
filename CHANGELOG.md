@@ -75,8 +75,11 @@
   becomes the widget's own option only where it differs from that option's default, so most installs gain no options
   at all, and a widget's own choice is never replaced. The earlier fields are still written, from the current
   choices, so 1.0 reading the store keeps the nearest look.
-- Each widget's options are in its box in the layout editor, as a compact grid of names and controls, with nothing to
-  open first. Every change applies to the bar at once. An option set for this widget has a dot before its name and a
+- Each widget's box in the layout editor shows its name and a one-line description of what it shows; clicking it
+  opens the box onto that widget's options, a compact grid of names and controls, with a short animation (none when
+  reduced motion is asked for). Closed, its options are out of the tab order too; a box moved to another container
+  stays open or closed. The containers sit evenly inside their card: Desktop's settings list pads only its sides,
+  which left the editor 28 px in from the sides and 8 px from the top. Every change applies to the bar at once. An option set for this widget has a dot before its name and a
   reset beside it; its name's tooltip says what it does and whether it follows the bar's setting, has its own default,
   or is set for this widget (or, for one provider's allowance, for every provider). The reset in a widget's head
   returns all of its options (for the allowances, every provider's too), and every widget's can be reset together.

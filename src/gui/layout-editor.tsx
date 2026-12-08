@@ -2,8 +2,8 @@
  * The bar's layout, as three containers (left, centre and right) holding the items on that side in order: widgets,
  * dividers and spacers. An item moves by dragging its grip (within a container or to another, an empty one included)
  * or, with the grip focused, by the arrow keys: Up and Down move it one place, crossing into the next container at
- * either end, and Page Up and Page Down move it to the container before or after. Each widget's options sit in its
- * box. Every change applies to the bar at once, which is the preview.
+ * either end, and Page Up and Page Down move it to the container before or after. Each widget's box opens, from its
+ * name, onto its options. Every change applies to the bar at once, which is the preview.
  */
 import { For, Show, createMemo, createSignal } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
@@ -65,6 +65,14 @@ export function LayoutEditor(props: {
     if (kind === "spacer") return item(id)?.flex ? t("layout.spacer.flex") : t("layout.spacer")
     return props.nameOf(id)
   }
+  // Which widgets' boxes are open; kept here, not in each box, so a box moved to another container stays as it was.
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) =>
+    setExpanded(was => {
+      const next = new Set(was)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
   const addable = createMemo(() => widgets().filter(w => !w.on && kindOf(w.id) === "widget" && (props.builtIn(w.id) || props.extra?.registered(w.id))))
 
   // ---- What a screen reader hears after a move, and where focus goes: the moved item's grip.
@@ -151,12 +159,28 @@ export function LayoutEditor(props: {
     const hasOptions = () => kind === "widget" && definitionsFor(p.id).length > 0
     const own = () => hasOverrides(props.prefs(), p.id) || (p.id === "allowance" && Object.keys(props.prefs().widgetOptions).some(k => k.startsWith("allowance:")))
     const registered = () => kind !== "widget" || props.builtIn(p.id) || !props.extra || props.extra.registered(p.id)
-    const note = () => (kind === "widget" ? props.extra?.note(p.id) : undefined)
+    const note = () =>
+      kind === "widget" ? props.extra?.note(p.id) || props.describe(p.id) || undefined : t(`layout.${kind === "divider" ? "divider" : item(p.id)?.flex ? "spacer.flex" : "spacer"}.description`)
+    const open = () => expanded().has(p.id)
+    const bodyId = `osb-li-body-${p.id.replace(/[^a-z0-9-]/gi, "-")}`
+    const Text = () => (
+      <span class="osb-li-text">
+        <span class="osb-li-name">{name()}</span>
+        <Show when={note()}>
+          {text => (
+            <span class="osb-li-note" title={text()}>
+              {text()}
+            </span>
+          )}
+        </Show>
+      </span>
+    )
     return (
       <li
         class="osb-li"
         data-layout-item={p.id}
         data-kind={kind}
+        data-open={hasOptions() && open() ? "" : undefined}
         data-dragging={dragged() === p.id ? "" : undefined}
         data-drop-before={markBefore(p.side, p.id) ? "" : undefined}
       >
@@ -184,12 +208,14 @@ export function LayoutEditor(props: {
           >
             <GripDots />
           </span>
-          <span class="osb-li-text">
-            <span class="osb-li-name">{name()}</span>
-            <Show when={note() ?? (kind === "widget" ? undefined : t(`layout.${kind === "divider" ? "divider" : item(p.id)?.flex ? "spacer.flex" : "spacer"}.description`))}>
-              {text => <span class="osb-li-note">{text()}</span>}
-            </Show>
-          </span>
+          <Show when={hasOptions()} fallback={<span class="osb-li-label">{Text()}</span>}>
+            <button type="button" class="osb-li-label osb-li-toggle" aria-expanded={open()} aria-controls={bodyId} onClick={() => toggle(p.id)}>
+              {Text()}
+              <span class="osb-li-chevron" aria-hidden="true">
+                <ui.Icon name="chevron-down" size="small" />
+              </span>
+            </button>
+          </Show>
           <Show when={kind === "spacer"}>
             <span class="osb-li-controls">
               <ui.Select
@@ -248,8 +274,11 @@ export function LayoutEditor(props: {
           </span>
         </div>
         <Show when={hasOptions()}>
-          <div class="osb-li-body">
-            <WidgetOptions ctx={ctx} t={t} prefs={props.prefs} save={props.save} id={p.id} name={name()} providers={p.id === "allowance" ? props.providers : undefined} />
+          {/* Closed, it is hidden (out of the tab order too) once the closing animation has run. */}
+          <div class="osb-li-body" id={bodyId} role="group" aria-label={name()}>
+            <div class="osb-li-body-inner">
+              <WidgetOptions ctx={ctx} t={t} prefs={props.prefs} save={props.save} id={p.id} name={name()} providers={p.id === "allowance" ? props.providers : undefined} />
+            </div>
           </div>
         </Show>
       </li>

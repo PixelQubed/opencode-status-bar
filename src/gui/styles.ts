@@ -380,10 +380,12 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 /* The layout editor (layout-editor.tsx): the bar's three sides as rounded containers, each item a box with its grip
    at the start, its remove button at the end and, for a widget, its options under its name. */
 .osb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The host's settings list pads its rows at the sides only; the editor is not a row, so it pads itself evenly. */
+[data-component=settings-list]:has(> .osb-layout) { padding-inline: 0; }
 .osb-layout { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-.osb-zone { border: 1px solid ${hairline(10)}; border-radius: 10px; padding: 4px 6px 6px; background: ${hairline(2)}; transition: border-color 120ms ease, background-color 120ms ease; }
+.osb-zone { border: 1px solid ${hairline(10)}; border-radius: 10px; padding: 6px; background: ${hairline(2)}; transition: border-color 120ms ease, background-color 120ms ease; }
 .osb-zone[data-drop-into] { border-color: ${hairline(28)}; }
-.osb-zone-head { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-inline: 6px 0; }
+.osb-zone-head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-inline: 8px 0; margin-bottom: 6px; }
 .osb-zone-head h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--v2-text-text-base); }
 .osb-zone-count { flex: 1; min-width: 0; font-size: 11px; color: var(--v2-text-text-muted); }
 .osb-zone-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -393,13 +395,20 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-li { position: relative; border-radius: 8px; border: 1px solid ${hairline(7)}; background: var(--v2-background-bg-layer-01, ${hairline(3)}); transition: opacity 120ms ease, box-shadow 120ms ease; }
 .osb-li[data-dragging] { opacity: .4; }
 .osb-li[data-drop-before]::before { content: ""; position: absolute; inset-inline: 6px; top: -4px; height: 2px; border-radius: 1px; background: var(--v2-border-border-focus, Highlight); }
-.osb-li-head { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 2px 4px 2px 2px; }
+.osb-li-head { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px; }
 /* The grip: 28 px square, the eight dots centred in it on whole pixels. */
 .osb-grip { flex: none; box-sizing: border-box; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--v2-text-text-muted); cursor: grab; transition: background-color 120ms ease, color 120ms ease; }
 .osb-grip:hover { color: var(--v2-text-text-base); background: ${hairline(8)}; }
 .osb-grip:active { cursor: grabbing; }
 .osb-grip:focus-visible { outline: ${focus}; outline-offset: -2px; }
 .osb-grip-dots { display: block; fill: currentColor; flex: none; }
+.osb-li-label { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px; }
+.osb-li-toggle { margin: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; transition: background-color 120ms ease; }
+.osb-li-toggle:hover { background: ${hairline(6)}; }
+.osb-li-toggle:focus-visible { outline: ${focus}; outline-offset: -2px; }
+.osb-li-chevron { flex: none; display: inline-flex; margin-inline-start: auto; color: var(--v2-text-text-muted); transition: transform 200ms ease, color 120ms ease; }
+.osb-li-toggle:hover .osb-li-chevron { color: var(--v2-text-text-base); }
+.osb-li[data-open] .osb-li-chevron { transform: rotate(180deg); }
 .osb-li-text { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .osb-li-name { flex: none; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--v2-text-text-base); white-space: nowrap; }
 .osb-li-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
@@ -408,7 +417,12 @@ ${wash('.osb-tag[data-tone="success"]', successText)}
 .osb-li-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-inline-start: 4px; }
 /* Remove stands apart: a hairline and room between it and everything else in the box. */
 .osb-li-remove { display: inline-flex; margin-inline-start: 4px; padding-inline-start: 6px; border-inline-start: 1px solid ${hairline(9)}; }
-.osb-li-body { padding: 0 10px 6px 36px; }
+/* Opens by growing from no height to its own (grid rows 0fr to 1fr), fading in; hidden once closed. */
+.osb-li-body { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 200ms ease, visibility 0s linear 200ms; }
+.osb-li[data-open] .osb-li-body { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows 200ms ease, visibility 0s; }
+.osb-li-body-inner { min-height: 0; overflow: hidden; opacity: 0; transition: opacity 160ms ease; }
+.osb-li[data-open] .osb-li-body-inner { opacity: 1; transition-delay: 40ms; }
+.osb-li-body-inner > .osb-opts { padding: 2px 10px 8px 43px; }
 /* A widget's options in its box: a compact grid, each option its name and control on one line. */
 .osb-opts[data-inline] .osb-opts-scope { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; margin-bottom: 2px; }
 .osb-opts[data-inline] .osb-opts-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); column-gap: 18px; }

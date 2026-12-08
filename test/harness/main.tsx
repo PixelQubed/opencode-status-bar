@@ -111,7 +111,7 @@ const SettingsSection = (p: { title?: string; children: JSX.Element; footer?: JS
     <Show when={p.title}>
       <h2>{p.title}</h2>
     </Show>
-    <div class="osb-h-list">{p.children}</div>
+    <div class="osb-h-list" data-component="settings-list">{p.children}</div>
     <Show when={p.footer}>
       <div class="osb-h-footer">{p.footer}</div>
     </Show>
