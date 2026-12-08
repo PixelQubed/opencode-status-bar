@@ -1,0 +1,196 @@
+/**
+ * Each widget's own options. The global appearance settings stay the defaults; a widget's options override them only
+ * where the user chose to, and those choices are stored sparsely (`Prefs.widgetOptions`: widget id → option → value),
+ * so a saved layout without any keeps exactly the look it had. An option's default is read from the global settings
+ * every time (`gauge` follows the global gauge until the widget is given its own), and resetting an option, a widget
+ * or every widget removes the stored choice rather than storing the default.
+ *
+ * Allowances have one set of options for every provider and a set per provider (`allowance:<provider id>`) over it.
+ * Widgets contributed by other plugins have the layout options only. Options describe what a widget can show from
+ * telemetry the bar already has; nothing here makes a widget fetch anything more, except where an option says so
+ * (the branch's commits ahead and behind, off by default).
+ */
+import type { Keep, Yield } from "./layout"
+import { CONTEXT_WARN_CHOICES, PROVIDER_STYLES, type Prefs } from "./prefs"
+
+export type OptionValue = string | number | boolean
+export type WidgetOptions = Readonly<Record<string, OptionValue>>
+
+/** How much a widget says: as the global density and compact settings say, or always one of them. */
+export const PRESENTATIONS = ["inherit", "compact", "detailed"] as const
+export type Presentation = (typeof PRESENTATIONS)[number]
+export const YIELDS = ["normal", "early", "late", "never"] as const satisfies readonly Yield[]
+export const KEEPS = ["auto", "pinned", "high", "medium", "low"] as const satisfies readonly Keep[]
+
+export interface OptionDef {
+  readonly key: string
+  /** A switch, or one of a few choices. */
+  readonly kind: "bool" | "choice"
+  readonly choices?: readonly OptionValue[]
+  /** The value while the user has not chosen one: usually read from the global settings. */
+  default(prefs: Prefs): OptionValue
+  /** The settings group it is listed under. */
+  readonly group: "show" | "layout" | "judge"
+}
+
+const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean)): OptionDef => ({ key, kind: "bool", group, default: typeof d === "function" ? d : () => d })
+/** `choices` may be a function, read when used: prefs.ts imports this module, so its lists are not there yet at load. */
+const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], choices: readonly T[] | (() => readonly T[]), d: T | ((p: Prefs) => T)): OptionDef => ({
+  key,
+  kind: "choice",
+  get choices() {
+    return typeof choices === "function" ? choices() : choices
+  },
+  group,
+  default: typeof d === "function" ? (d as (p: Prefs) => T) : () => d,
+})
+
+/** Every widget, built-in or contributed, has these. */
+export const LAYOUT_OPTIONS: readonly OptionDef[] = [
+  choice("presentation", "layout", PRESENTATIONS, "inherit"),
+  // When the window is too narrow: when its details give way, and when the whole widget moves to the "…" menu.
+  choice("yield", "layout", YIELDS, "normal"),
+  choice("keep", "layout", KEEPS, "auto"),
+]
+
+const GAUGE_KINDS = ["bar", "ring", "none"] as const
+
+/** The options of each built-in widget, beyond the layout ones. Order is the order in settings. */
+export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
+  server: [bool("dot", "show", true), bool("name", "show", true), bool("kind", "show", false), bool("mcp", "show", true)],
+  branch: [
+    bool("icon", "show", true),
+    bool("name", "show", true),
+    bool("status", "show", p => p.gitStatus),
+    bool("files", "show", true),
+    bool("lines", "show", true),
+    // Commits ahead of and behind the upstream: one extra local Git read, paced with the working tree. Off by default.
+    bool("sync", "show", false),
+    bool("separators", "show", false),
+  ],
+  sessions: [bool("agent", "show", true), bool("state", "show", true), bool("elapsed", "show", false), bool("subagents", "show", true), bool("running", "show", true)],
+  model: [choice("provider", "show", ["none", "name", "logo", "both"] as const, "name"), bool("name", "show", true), bool("variant", "show", true), choice("source", "show", ["auto", "selected", "observed"] as const, "auto")],
+  context: [
+    bool("icon", "show", p => p.contextIcon),
+    choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
+    bool("percent", "show", p => p.contextPercent),
+    bool("used", "show", true),
+    bool("limit", "show", true),
+    choice("warnAt", "judge", () => CONTEXT_WARN_CHOICES, p => p.contextWarnAt),
+  ],
+  tokens: [
+    bool("total", "show", true),
+    bool("input", "show", true),
+    bool("output", "show", true),
+    bool("reasoning", "show", false),
+    bool("cacheRead", "show", false),
+    bool("cacheWrite", "show", false),
+    bool("cost", "show", true),
+    choice("scope", "show", ["tree", "session"] as const, "tree"),
+  ],
+  allowance: [
+    choice("mark", "show", () => PROVIDER_STYLES, p => p.providerStyle),
+    choice("windows", "show", ["auto", "headline", "two", "all"] as const, "auto"),
+    choice("gauge", "show", GAUGE_KINDS, p => p.gauge),
+    bool("percent", "show", true),
+    bool("reset", "show", true),
+    bool("balance", "show", true),
+    choice("display", "judge", ["used", "left"] as const, p => p.allowanceDisplay),
+  ],
+  directory: [bool("icon", "show", true), choice("path", "show", ["leaf", "parent"] as const, "leaf")],
+  title: [bool("icon", "show", true), choice("length", "show", [20, 32, 48] as const, 32)],
+  duration: [bool("icon", "show", true), choice("mode", "show", ["auto", "turn", "session"] as const, "auto")],
+  clock: [bool("icon", "show", true), choice("hours", "show", ["locale", "24", "12"] as const, "locale"), bool("date", "show", false)],
+  cost: [bool("icon", "show", true)],
+  mcp: [bool("icon", "show", true), bool("issuesOnly", "show", false)],
+  requests: [bool("icon", "show", true)],
+}
+
+/** The option set an id uses: `allowance:<provider>` uses the allowance set; unknown ids (contributions) only layout. */
+export const familyOf = (id: string) => (id.startsWith("allowance:") ? "allowance" : id)
+export function definitionsFor(id: string): readonly OptionDef[] {
+  return [...(WIDGET_OPTIONS[familyOf(id)] ?? []), ...LAYOUT_OPTIONS]
+}
+const definition = (id: string, key: string) => definitionsFor(id).find(d => d.key === key)
+
+const valid = (def: OptionDef, value: unknown): value is OptionValue => (def.kind === "bool" ? typeof value === "boolean" : (def.choices ?? []).includes(value as OptionValue))
+
+/**
+ * The value of one option for one widget: the widget's own choice, else (for one provider's allowance) the choice for
+ * every allowance, else the default from the global settings.
+ */
+export function optionOf(prefs: Prefs, id: string, key: string): OptionValue | undefined {
+  const def = definition(id, key)
+  if (!def) return undefined
+  const all = prefs.widgetOptions ?? {}
+  const own = all[id]?.[key]
+  if (own !== undefined && valid(def, own)) return own
+  if (id !== familyOf(id)) {
+    const family = all[familyOf(id)]?.[key]
+    if (family !== undefined && valid(def, family)) return family
+  }
+  return def.default(prefs)
+}
+
+/** Every option of a widget, resolved. */
+export function optionsOf(prefs: Prefs, id: string): Record<string, OptionValue> {
+  const out: Record<string, OptionValue> = {}
+  for (const def of definitionsFor(id)) out[def.key] = optionOf(prefs, id, def.key)!
+  return out
+}
+
+/** Where an option's value comes from: the widget's own choice, all allowances' choice, or the global default. */
+export function sourceOf(prefs: Prefs, id: string, key: string): "own" | "family" | "default" {
+  const def = definition(id, key)
+  const all = prefs.widgetOptions ?? {}
+  if (def && valid(def, all[id]?.[key])) return "own"
+  if (def && id !== familyOf(id) && valid(def, all[familyOf(id)]?.[key])) return "family"
+  return "default"
+}
+
+/** Whether a widget has any choice of its own. */
+export const hasOverrides = (prefs: Prefs, id: string) => Object.keys(prefs.widgetOptions?.[id] ?? {}).length > 0
+/** Whether any widget has a choice of its own. */
+export const anyOverrides = (prefs: Prefs) => Object.values(prefs.widgetOptions ?? {}).some(o => Object.keys(o).length > 0)
+
+/** Sets one option for one widget, or removes the choice (`undefined`), returning the new record. */
+export function setOption(all: Prefs["widgetOptions"], id: string, key: string, value: OptionValue | undefined): Record<string, WidgetOptions> {
+  const next: Record<string, WidgetOptions> = { ...(all ?? {}) }
+  const own = { ...(next[id] ?? {}) }
+  if (value === undefined) delete own[key]
+  else own[key] = value
+  if (Object.keys(own).length > 0) next[id] = own
+  else delete next[id]
+  return next
+}
+
+/** Removes every choice of one widget (`id`), or of every widget (no id). */
+export function resetOptions(all: Prefs["widgetOptions"], id?: string): Record<string, WidgetOptions> {
+  if (id === undefined) return {}
+  const next: Record<string, WidgetOptions> = { ...(all ?? {}) }
+  delete next[id]
+  return next
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+const OPTION_ID = /^[a-z0-9][a-z0-9._:-]{0,120}$/i
+
+/**
+ * Stored choices, repaired: known ids only (a built-in widget, an allowance or one provider's, or a contribution's
+ * id), known options for that widget with a valid value, bounded in size. Anything else is dropped, so a newer or
+ * hand-edited store never breaks the bar.
+ */
+export function normaliseOptions(saved: unknown): Record<string, WidgetOptions> {
+  const out: Record<string, WidgetOptions> = {}
+  if (!isRecord(saved)) return out
+  for (const [id, raw] of Object.entries(saved).slice(0, 128)) {
+    if (!OPTION_ID.test(id) || !isRecord(raw)) continue
+    const own: Record<string, OptionValue> = {}
+    for (const [key, value] of Object.entries(raw)) {
+      const def = definition(id, key)
+      if (def && valid(def, value)) own[key] = value
+    }
+    if (Object.keys(own).length > 0) out[id] = own
+  }
+  return out
+}

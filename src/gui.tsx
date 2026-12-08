@@ -49,6 +49,8 @@ const prefsSchema = Schema.Struct({
   providerStyle: optional(Schema.Literals(["name", "icon", "both"])),
   providerNames: optional(Schema.Record(Schema.String, Schema.String)),
   providerIcons: optional(Schema.Record(Schema.String, Schema.String)),
+  // Each widget's own options (1.1.0): an optional key, so 1.0.x stores load unchanged and keep their look.
+  widgetOptions: optional(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])))),
 })
 
 export default Plugin.define({

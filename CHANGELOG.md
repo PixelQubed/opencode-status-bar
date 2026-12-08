@@ -21,6 +21,13 @@
   own; it is 26 px tall (was 25 px). Small is 24 px (was 25 px), large 32 px (was 33 px), and a ring that holds its
   figure makes the bar 30 px (was 29 px). Medium stays 28 px.
 
+### Each widget's own options
+- Every widget can now have options of its own over the global appearance settings, which stay the defaults: a widget
+  follows the global gauge, density, provider style and so on until it is given its own choice, and a choice can be
+  reset to follow the global setting again. Allowances have options for every provider and per provider. Choices are
+  stored sparsely in a new optional `widgetOptions` key, so stores from 1.0 load unchanged and look exactly as before;
+  unknown or invalid entries are dropped when read.
+
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.

@@ -5,6 +5,8 @@
  * restart in which the contributor loads late).
  */
 
+import { normaliseOptions, type WidgetOptions } from "./widget-options"
+
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
 export type Side = "start" | "end"
@@ -101,6 +103,8 @@ export interface Prefs {
   readonly providerNames: Readonly<Record<string, string>>
   /** Icons the user gave providers, by provider id. */
   readonly providerIcons: Readonly<Record<string, ProviderIcon>>
+  /** Each widget's own options where the user chose them, by widget id (see widget-options.ts); empty for most installs. */
+  readonly widgetOptions: Readonly<Record<string, WidgetOptions>>
 }
 
 export const DEFAULT_WIDGETS: readonly WidgetPref[] = [
@@ -153,6 +157,7 @@ export const DEFAULT_PREFS: Prefs = {
   providerStyle: "icon",
   providerNames: {},
   providerIcons: {},
+  widgetOptions: {},
 }
 
 export const WARN_CHOICES = [50, 70, 80, 90, 95] as const
@@ -256,6 +261,7 @@ export function normalise(saved: Saved | undefined): Prefs {
     providerStyle: pick(s.providerStyle, PROVIDER_STYLES, DEFAULT_PREFS.providerStyle),
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
+    widgetOptions: normaliseOptions(s.widgetOptions),
   }
 }
 
