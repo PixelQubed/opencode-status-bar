@@ -461,9 +461,10 @@ export function inRange(value: unknown, range: Range, fallback: number): number 
 type StoredScales = { sizePct?: unknown; spacingPct?: unknown; ringWeightPct?: unknown }
 
 /**
- * Normalised preferences by what they were made from, and each result by itself. Preferences are never changed in place
- * (every change saves a new object), so the same stored value always normalises to the same Prefs: reading it again
- * costs a lookup, and every reader shares one object, which the option caches key on (core/option-space.ts).
+ * Normalised preferences by what they were made from, and each result by itself, so reading the same value again costs
+ * a lookup and every reader shares one object, which the option caches key on (core/option-space.ts). Only for values
+ * never changed in place: the plugin's own (every change makes a new object). The host's store changes its value in
+ * place, so that value is read with `readStored`, never through this cache.
  */
 const normalised = new WeakMap<object, Prefs>()
 
@@ -474,6 +475,18 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
   }
   const out = repair(saved)
   if (saved && typeof saved === "object") normalised.set(saved, out)
+  normalised.set(out, out)
+  return out
+}
+
+/**
+ * The preferences in a value the host's store holds. The host applies each write in place (Solid's `reconcile` on the
+ * same object), so the value is never a new object, and `normalise`, which caches by object, would go on returning the
+ * first reading: this reads it afresh every time. Call it in a memo, which reruns only when the stored value changes
+ * (gui/prefs-store.ts). The result is cached by itself, so `normalise` of it is a lookup.
+ */
+export function readStored(saved: (Saved & StoredScales) | undefined): Prefs {
+  const out = repair(saved)
   normalised.set(out, out)
   return out
 }

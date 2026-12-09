@@ -4,7 +4,7 @@
 //   node test/harness/checks/run.mjs [check ...] [--reps 3] [--baseline <git ref>] [--scales 1.25,1.5,1.75]
 //                                    [--url http://127.0.0.1:28968/] [--cdp <port>]
 //
-// Checks: hover, flicker, fit, layout, cleanup, perf, markup ("all" runs every one; with none named, every one but perf and markup).
+// Checks: hover, flicker, fit, layout, settings, cleanup, perf, markup ("all" runs every one; with none named, every one but perf and markup).
 // Starts what it needs and is not already running: the harness's Vite server (extracting the Desktop's stylesheet first
 // if it never was) and a headless Chromium with its own profile; stops what it started. Results and captures go to
 // .qualification/checks/<time>/ (git-ignored). Exit code 1 when a check fails.
@@ -17,7 +17,7 @@ import { connect } from "./cdp.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..", "..", "..")
-const ALL = ["hover", "flicker", "fit", "layout", "cleanup", "perf", "markup"]
+const ALL = ["hover", "flicker", "fit", "layout", "settings", "cleanup", "perf", "markup"]
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {

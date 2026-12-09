@@ -7,12 +7,14 @@
  * headless browser can set a scene and measure it. Not part of the plugin; never bundled into dist/.
  */
 import { For, Show, createRoot, createSignal, type JSX } from "solid-js"
+import { createStore, reconcile, unwrap } from "solid-js/store"
 import { render } from "solid-js/web"
 import { Diagnostics } from "../../src/core/ledger"
 import { DEFAULT_PREFS, normalise, stored as toStored, type Prefs } from "../../src/core/prefs"
 import { i18n } from "../../src/i18n"
 import { Bar } from "../../src/gui/bar"
 import { createContributions } from "../../src/gui/contrib"
+import { createPrefsStore } from "../../src/gui/prefs-store"
 import { SettingsView } from "../../src/gui/settings"
 import { styles } from "../../src/gui/styles"
 import type { Status } from "../../src/gui/status"
@@ -131,15 +133,24 @@ const SettingsRow = (p: { title: JSX.Element; description?: JSX.Element; id?: st
 
 const ui = { Icon, Tooltip, Button, IconButton, Select, Switch, TextInput, Menu, SettingsLayout, SettingsSection, SettingsRow }
 
-// ---- Preferences, persisted only in memory, written and read as the plugin writes its store (core/prefs.ts stored).
-const [stored, setStored] = createSignal<unknown>(toStored(DEFAULT_PREFS))
-const prefs = () => normalise(stored() as never)
-const save = (next: Prefs) => setStored(toStored(next))
-const prefsStore = {
+// ---- Preferences, persisted only in memory, in a store that behaves as the host's does: each write is applied in place
+// (Solid's `reconcile` on the same object), and the plugin reads and changes it through gui/prefs-store.ts as in Desktop.
+const [hostValue, setHostValue] = createStore<Record<string, unknown>>(toStored(DEFAULT_PREFS) as never)
+let hostWrites = 0
+const host = {
   get value() {
-    return prefs()
+    return hostValue
   },
-  set: save,
+  set: (next: Record<string, unknown>) => {
+    hostWrites++
+    setHostValue(reconcile(next))
+  },
+}
+const { prefs, store: prefsStore, flush } = createRoot(() => createPrefsStore(host))
+// The harness API sets up scenes: its changes are written at once, as a page that closed would write them.
+const save = (next: Prefs) => {
+  prefsStore.set(next)
+  flush()
 }
 
 const ctx = {
@@ -200,8 +211,15 @@ window.osb = {
   prefs: () => prefs(),
   setPrefs: (patch: Partial<Prefs>) => save(normalise({ ...prefs(), ...patch })),
   /** Loads a store as an earlier version wrote it (for migration checks). */
-  load: (raw: unknown) => setStored(raw),
-  stored: () => stored(),
+  load: (raw: unknown) => {
+    flush()
+    host.set(raw as Record<string, unknown>)
+  },
+  stored: () => structuredClone(unwrap(hostValue)),
+  /** Writes made to the store so far: a settled change is one write, however many steps it took. */
+  writes: () => hostWrites,
+  /** Writes a change that is still settling now. */
+  flush: () => flush(),
   /** Restores the defaults, with `patch` over them in the same save. */
   resetPrefs: (patch: Partial<Prefs> = {}) => save(normalise({ ...DEFAULT_PREFS, ...patch })),
   set: (patch: Partial<Scene>) => data.set(patch),

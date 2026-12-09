@@ -49,10 +49,8 @@ export const PAGE = "status-bar"
 export const TABS = ["widgets", "detail", "providers", "advanced"] as const
 export type Tab = (typeof TABS)[number]
 
-export interface PrefsStore {
-  readonly value: Prefs
-  set(next: Prefs): void
-}
+import type { PrefsStore } from "./prefs-store"
+export type { PrefsStore }
 
 /** What the page needs to know about widgets other plugins contribute. */
 export interface ExtraWidgets {
@@ -87,6 +85,8 @@ export function SettingsView(props: {
   // The bar is this page's preview: while the page is open it shows sample figures where it has no live ones.
   onMount(() => props.onPreview?.(true))
   onCleanup(() => props.onPreview?.(false))
+  // A change still settling is written as the page closes, not left to the timer.
+  onCleanup(() => props.prefs.flush?.())
   // In a settings window the bar is drawn where the main window draws it: the last thing in the window's shell, below
   // the page and outside it, full width, so what the preview shows is what the bar will look like.
   const [shell, setShell] = createSignal<HTMLElement>()

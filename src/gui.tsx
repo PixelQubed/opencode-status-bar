@@ -7,12 +7,13 @@ import { Schema } from "effect"
 import { createSignal } from "solid-js"
 import { Diagnostics } from "./core/ledger"
 import { prefsFor } from "./core/placement"
-import { DEFAULT_PREFS, normalise, stored, type Prefs } from "./core/prefs"
+import { DEFAULT_PREFS, stored, type Prefs } from "./core/prefs"
 import { i18n } from "./i18n"
 import { Bar } from "./gui/bar"
 import { HOST_PLACEMENTS } from "./gui/placements"
 import { createContributions } from "./gui/contrib"
-import { PAGE, SettingsView, type PrefsStore } from "./gui/settings"
+import { createPrefsStore } from "./gui/prefs-store"
+import { PAGE, SettingsView } from "./gui/settings"
 import { createStatus } from "./gui/status"
 import { styles } from "./gui/styles"
 
@@ -99,14 +100,7 @@ export default Plugin.define({
     usage: Store.global(Schema.Array(Schema.Unknown), [] as readonly unknown[]),
   },
   setup(ctx) {
-    const store = ctx.stores.prefs
-    const prefs = (): Prefs => normalise(store.value as Parameters<typeof normalise>[0])
-    const prefsStore: PrefsStore = {
-      get value() {
-        return prefs()
-      },
-      set: next => store.set(stored(next) as typeof prefsSchema.Type),
-    }
+    const { prefs, store: prefsStore } = createPrefsStore<typeof prefsSchema.Type>(ctx.stores.prefs)
     const diagnostics = new Diagnostics()
     const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, clear: () => ctx.stores.usage.set([]) })
     const contrib = createContributions(diagnostics, (key, params) => ctx.t(key, params))
