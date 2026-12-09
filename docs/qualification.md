@@ -58,6 +58,58 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## 1.1.1 candidate, 2026-12-09
+
+Windows 11, OpenCode Desktop 2.5.0, isolated profile on port 28967 (`scripts/isolated-desktop.ps1`), Codex CLI 0.174.0,
+Antigravity CLI 1.5.27, Claude Code 2.1.334. No account identifier, token, prompt or provider answer is recorded here.
+
+### Why figures stopped (OpenCode 2.5.0)
+
+| Stage | Evidence | Result |
+| --- | --- | --- |
+| Live history | Live log and store, read-only | Figures were last recorded on 2026-12-07 10:06 by 0.1.0-rc.2's direct reads (retired in 1.0.0); 1.0.0 (from 10:07) and 1.1.0 (from 2026-12-09 15:14, on OpenCode 2.5.0 from 15:15) recorded none |
+| Delivery | One authorised ChatGPT request in the isolated profile, traced by a temporary diagnostic plugin that kept names only | The `http.response` hook fired with the response's own headers; no WebSocket was used; the step's `native` data held only a response id and service tier |
+| Cause | OpenCode 2.5.0 source and the profile's connection | The OpenAI sign-in is `chatgpt-token-sharing`, whose requests go to `api.openai.com/v1/responses`. Only the legacy `chatgpt-browser` and `chatgpt-headless` sign-ins use `chatgpt.com/backend-api/codex`, the route that sent `x-codex-*` plan headers. No OpenCode handler alters OpenAI responses |
+| OpenAI's position | openai/sign-in-with-chatgpt-devkit#3 (2026-10-01, closed), openai/codex#54219 (open), the Sign in with ChatGPT docs (errors and recovery, profiles and sessions, models and inference, token reference, preview limitations) | Plan usage reads are "not supported at the moment"; only `subscription_sharing_usage_limit_exceeded`, `subscription_sharing_usage_unavailable` and `subscription_sharing_user_not_eligible` are documented, with no reset fields |
+| Claude | OpenCode 2.4.4 and 2.5.0 Claude Agent driver and `session.step.ended` schema | Unchanged: figures arrive only when Claude Agent runs inside OpenCode (last used 2026-12-07); Claude Code used elsewhere never reached the bar |
+
+Conclusion: no plugin, SDK or runtime capture defect. The ChatGPT route OpenCode 2.5.0 uses by default carries no plan
+usage. 1.1.1 says so, shows a reported limit, and adds the CLI sources below.
+
+### CLI sources
+
+| Check | How | Result |
+| --- | --- | --- |
+| Codex, end to end | Isolated server, `setSources { cli: true }` then `state` over RPC | PASS: `cli:codex` ok, `v0.174.0`; provider `cli-codex`, account `cli:codex:<digest>`, label "Pro Lite"; weekly window 88 %, reset 2026-12-10 07:38 UTC, the same figure the CLI's own read gave |
+| Codex, answers out of order | The first isolated run recorded `cli:codex` without a digest: the limits answer came before the account answer | Fixed (the exchange waits for both) and covered by a unit test; the restarted server recorded the digest |
+| Codex, reads only | The CLI's protocol schema (`codex app-server generate-json-schema`, 110 client methods); the methods sent | Only `initialize`, `initialized`, `account/read` (`refreshToken: false`) and `account/rateLimits/read`; none starts a thread or turn. `~/.codex/sessions`: 2,698 files before and after every read of the day, none new |
+| Codex, version gate | `rust-v0.47.0` diverges from openai/codex#5302 and `rust-v0.48.0` contains it (GitHub compare); unit tests with 0.47.0 and 0.40.0 user agents | Older builds stop after `initialize` and report the version; an unknown method is reported the same way |
+| Antigravity, end to end | The server's own runner and parser (`src/cli-host.ts`, `src/core/cli.ts`), signed in | PASS: 1.5.27; four buckets (two Gemini with resets, two Claude-and-GPT without, none assumed) |
+| Antigravity, reads only | `agy conversations list` before and after; the answer's `command.name` and `num_turns` | 40 saved conversations before and after; `command.name: "usage"`, `num_turns: 0` |
+| Antigravity in the isolated profile | The launcher sets `AGY_BIN` to a missing file | Reported quietly as not installed, as the ACP plugin would: the override is obeyed |
+| Antigravity signed out | An empty home folder | Not reached: the CLI keeps its sign-in in the system keyring, and signing the owner out was not done. Unverified |
+| Claude Code bridge, end to end | `prepareBridge` over RPC, then the bridge fed a status line input in the documented shape | PASS: script written under the profile's `~/.local/state/opencode-status-bar`; the file kept only `v`, `at`, `version` and `rate_limits` (no session id, paths or cost); the server showed `cli:claude-code` ok and provider `cli-claude-code` with 8 % and 42 % at the bridge's time, within a minute. Claude Code itself was never run, and its settings were not touched. Not run from a live Claude Code status line |
+| Leftover processes | `codex.exe` and `agy.exe` processes after the reads | None of ours: the three `codex.exe` running belonged to the ChatGPT app and a Codex daemon started earlier |
+| Cost per read | 5 Codex exchanges, 3 Antigravity reads, through the server's runner | Codex median 954 ms (894 to 1,808); Antigravity median 2,824 ms (2,811 to 2,956); `agy --version` 144 to 154 ms, once per build. At most one read per CLI per 5 minutes, one process at a time |
+| Duplicate reads | Unit test: three refreshes at once | One run per CLI |
+| Settings migration | Isolated store (1.0 `tools: false`); live store read-only | The isolated profile started with CLI usage off (kept as an opt-out); the live store has only 0.1.x `enabled: true`, so it will start on |
+
+### Checks, commit `35af07c`
+
+| Check | Result |
+| --- | --- |
+| `bun run check` | PASS: TypeScript clean; 363 tests, 0 failures; `dist/gui-experimental.cjs` 448.99 kB (gzip 136.01 kB), SHA-256 `9af22de7…`, rebuilt identically from `git archive HEAD` |
+| Graph and Expired commit `7dbbe00` alone | PASS: TypeScript clean; 348 tests, 0 failures |
+| Browser suite, `run.mjs --scales 1.25,1.5,1.75` | PASS: hover, flicker, fit, layout, settings, sizes, graphs (new), cli (new, Providers tab at 1,100 and 760 px), cleanup; hover at 125, 150 and 175 % |
+| `markup --baseline 8762a96` | PASS: every view's markup identical to 1.1.0 in all seven scenes (16 views each) |
+| `perf --baseline 8762a96 --reps 5` | PASS, every figure within budget. Median ms per event, 1.1.0 → 1.1.1: open 23.92 → 26.46, open and close 27.21 → 26.60, idle tick 2.54 → 1.01, figures closed 3.01 → 3.05, figures open 4.83 → 5.14, resize frame 2.18 → 2.38, pointer move 1.37 → 1.43, Widgets setting 8.03 → 8.77, Detail View setting 11.50 → 12.98; no nodes or listeners left after closing |
+| Package, Windows | PASS: `scripts/pack.mjs HEAD`, `scripts/verify-pack.mjs`: 77 files, version 1.1.1, dist-tag `latest`, SHA-256 `55709ec459775644d8b71c79841236fb0c8f4b0f1113963e3522fd7f68deb84e` |
+| Linux, the qualify job's steps | PASS in `node:24` under Podman (Node 24.23.0, npm 11.21.3, Bun 1.3.14, git 2.39.5), cloned from a Git bundle at `35af07c`: `npm ci`; `bun run check` 363 pass; the GUI bundle reproduced (`9af22de7…`); `npm audit --omit=dev --audit-level=low`, `npm audit --audit-level=high` and `bun audit` 0 vulnerabilities; the same tarball, `55709ec4…` |
+
+Not run: the Desktop on-screen pass of the Providers tab and the ChatGPT note (the harness renders the same components
+with stated figures); the CLI reads on Linux or macOS (the executable resolution there is covered by unit tests only);
+a live Claude Code status line feeding the bridge.
+
 ## 1.1.0 accepted, 2026-12-09, commit `71b70b8`
 
 The owner accepted Status Bar 1.1.0 at `71b70b8` on 2026-12-09, on the qualification records below. The accepted
