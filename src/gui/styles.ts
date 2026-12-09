@@ -612,14 +612,29 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 /* The Detail View tab, one grid. Where the settings column has room for the options beside the preview at the view's
    own width (measured, gui/detail-settings.tsx), the options are on the left under the View row and the preview on the
    right, kept in view while the options scroll. Otherwise they stack: View, the preview, the options. */
-.osb-dv { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "preview" "opts"; gap: 12px 24px; padding: 4px 0; }
-.osb-dv[data-beside] { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; grid-template-areas: "view preview" "opts preview"; }
+.osb-dv { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "preview" "opts"; gap: 12px 16px; padding: 4px 0; }
+/* Beside: View across the top, then the options (taking what is left) and the preview at its own width on the right.
+   The preview has its own frame, so the list keeps only 8 px beside it (END_ROOM in detail-settings.tsx). */
+[data-component=settings-list]:has(> .osb-dv[data-beside]) { padding-inline-end: 8px; }
+.osb-dv[data-beside] { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; grid-template-areas: "view view" "opts preview"; }
 .osb-dv-view { grid-area: view; min-width: 0; }
 .osb-dv-opts { grid-area: opts; min-width: 0; }
 .osb-dv-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .osb-dv-preview { grid-area: preview; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 8px; }
-.osb-dv[data-beside] .osb-dv-preview { position: sticky; top: 12px; align-self: start; padding-top: 8px; }
+.osb-dv[data-beside] .osb-dv-preview { position: sticky; top: calc(var(--osb-dv-stuck, 0px) + 12px); align-self: start; padding-top: 8px; }
 .osb-dv-preview > .osb-dv-tag { justify-self: start; }
+.osb-dv-fit { min-width: 0; }
+/* A narrow options column (beside the preview): each row keeps its title and its control on one line where both fit
+   whole, the control at its own width, and puts the control on a line of its own, at the end, where they do not, so no
+   value is cut short and no title runs into its control. */
+@container (max-width: 400px) {
+  .osb-dv-opts .osb-opts[data-inline] .osb-opt { flex-wrap: wrap; column-gap: 12px; row-gap: 2px; padding: 2px 0; }
+  .osb-dv-opts .osb-opts[data-inline] .osb-opt-name { flex: 1 1 96px; }
+  .osb-dv-opts .osb-opts[data-inline] .osb-opt-control { width: auto; max-width: 100%; flex: 0 1 auto; margin-inline-start: auto; }
+  .osb-dv-opts .osb-opts[data-inline] .osb-opt[data-kind=range] .osb-opt-control { width: 176px; }
+  .osb-dv-opts .osb-opts[data-inline] .osb-opts-scope { flex-wrap: wrap; row-gap: 2px; }
+  .osb-dv-opts .osb-opts[data-inline] .osb-opts-scope > :last-child { flex: none; max-width: 100%; margin-inline-start: auto; }
+}
 .osb-dv-tag { font-size: 11px; line-height: 15px; padding: 1px 7px; border-radius: 999px; background: var(--v2-background-bg-layer-02); color: var(--v2-text-text-muted); }
 .osb-dv-tag[data-demo] { color: ${warnText}; background: color-mix(in srgb, var(--v2-state-fg-warning) 14%, transparent); }
 .osb-pop[data-static] { position: relative; z-index: auto; max-height: none; overflow: visible; animation: none; }

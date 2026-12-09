@@ -22,11 +22,17 @@ import { DETAIL_SPACE, Overrides, WidgetOptions } from "./widget-settings"
 
 type T = (key: string, params?: Record<string, string | number>) => string
 
-/** Built-in widgets whose view has something to configure or preview, in the order the selector lists them. */
-/** The options column at its narrowest (a row's title beside its control column), and the gap to the preview, in px. */
-const OPTIONS_MIN = 380
-const GAP = 24
+/**
+ * Side by side: the options column at its narrowest (compact rows, a title beside its control), the gap to the preview,
+ * in px, and the least the preview is scaled to fit beside them, so it stays readable and as the view is drawn.
+ */
+const OPTIONS_MIN = 240
+const GAP = 16
+const LEAST_SCALE = 0.8
+/** Beside the preview (which has its own frame), the settings list keeps this much room at its end instead of its own. */
+const END_ROOM = 8
 
+/** Built-in widgets whose view has something to configure or preview, in the order the selector lists them. */
 const VIEWS = ["context","tokens", "branch", "model", "sessions", "server", "cost", "mcp", "requests", "duration", "title", "directory", "clock"] as const
 
 export function DetailSettings(props: {
@@ -83,16 +89,55 @@ export function DetailSettings(props: {
     }
   }
 
-  // Side by side when the column holds the options at their narrowest beside the preview at the view's own width (its
-  // configured width, or what its content takes); else stacked. Measured, so the preview is never squeezed below the
-  // size the real view has. ResizeObserver answers before the frame is painted, so the layout never shows the other way first.
+  // Side by side wherever the column holds the options at their narrowest beside the preview: at the view's own width
+  // (its configured width, or what its content takes), or scaled down to fit, never below LEAST_SCALE; stacked only
+  // when even that does not fit. The preview is laid out as the real view is and only drawn smaller, so its graphs,
+  // crosshair and tooltip read the same. Measured, not a breakpoint, so Wide Mode's wider column (when it is installed)
+  // only gives the options more room. ResizeObserver answers before the frame is painted, so the layout never shows the
+  // other way first.
   let grid: HTMLDivElement | undefined
   let pop: HTMLElement | undefined
   const [room, setRoom] = createSignal(0)
   const [need, setNeed] = createSignal(0)
+  const fit = createMemo(() => {
+    const n = need()
+    if (n <= 0) return undefined
+    const scale = Math.min(1, (room() - GAP - OPTIONS_MIN) / n)
+    return scale >= LEAST_SCALE ? Math.floor(scale * 100) / 100 : undefined
+  })
+  const beside = () => fit() !== undefined
+  const shown = () => fit() ?? 1
+  // The preview sticks below what the page keeps stuck above it (OpenCode's settings header, whose height follows the
+  // window's width): sticky elements before the view's ancestors and over its column (not a sidebar beside it), inside
+  // the element that scrolls.
+  const [stuck, setStuck] = createSignal(0)
+  const watched = new Set<Element>()
+  const stuckAbove = () => {
+    if (!grid) return 0
+    const own = grid.getBoundingClientRect()
+    let bottom = 0
+    for (let el = grid.parentElement; el && el !== document.body; el = el.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(el).overflowY)) break
+      for (let s = el.previousElementSibling; s; s = s.previousElementSibling) {
+        const css = getComputedStyle(s)
+        if (css.position !== "sticky") continue
+        if (!watched.has(s)) { watched.add(s); observer?.observe(s) }
+        const box = s.getBoundingClientRect()
+        if (box.right <= own.left || box.left >= own.right) continue
+        bottom = Math.max(bottom, (parseFloat(css.top) || 0) + box.height)
+      }
+    }
+    return Math.round(bottom)
+  }
   const measure = () => {
-    setRoom(grid?.clientWidth ?? 0)
-    setNeed(pop?.isConnected ? pop.offsetWidth : 0)
+    setStuck(stuckAbove())
+    // The room side by side: the grid's width with the list's end padding as it is when side by side (styles.ts), so
+    // the choice does not depend on the layout it makes.
+    const list = grid?.parentElement
+    const end = list ? parseFloat(getComputedStyle(list).paddingInlineEnd) || 0 : 0
+    setRoom((grid?.clientWidth ?? 0) + Math.max(0, end - END_ROOM))
+    // The view's own width: what it takes on screen, divided by the scale it is drawn at.
+    setNeed(pop?.isConnected ? pop.getBoundingClientRect().width / shown() : 0)
   }
   const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
   onMount(() => {
@@ -106,12 +151,11 @@ export function DetailSettings(props: {
     observer?.observe(el)
     el.addEventListener("click", inert, true)
   }
-  const beside = () => need() > 0 && room() >= OPTIONS_MIN + GAP + need()
 
   return (
     <>
       <ui.SettingsSection title={t("settings.section.detail")} footer={<span>{t("settings.detail.footer")}</span>}>
-        <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined}>
+        <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined} style={stuck() ? { "--osb-dv-stuck": `${stuck()}px` } : undefined}>
           <div class="osb-dv-view">
             <ui.SettingsRow id="detail-view" title={t("settings.detail.view")} description={t("settings.detail.view.description")}>
               <ui.Select label={t("settings.detail.view")} value={current()} options={views()} onChange={v => setView(v)} />
@@ -123,9 +167,11 @@ export function DetailSettings(props: {
             </span>
             <Show when={detail()} fallback={<p class="osb-note">{t("settings.detail.nothing")}</p>}>
               {d => (
-                <div class="osb-pop" data-static="" data-motion={frame().motion} style={frame().style} ref={preview}>
-                  <div class="osb-detail" data-colour={frame().colour} style={frame().inner as JSX.CSSProperties}>
-                    <Show when={props.active?.() !== false}>{d().body()}</Show>
+                <div class="osb-dv-fit" style={shown() < 1 ? { zoom: String(shown()) } : undefined} data-scale={shown() < 1 ? String(shown()) : undefined}>
+                  <div class="osb-pop" data-static="" data-motion={frame().motion} style={frame().style} ref={preview}>
+                    <div class="osb-detail" data-colour={frame().colour} style={frame().inner as JSX.CSSProperties}>
+                      <Show when={props.active?.() !== false}>{d().body()}</Show>
+                    </div>
                   </div>
                 </div>
               )}

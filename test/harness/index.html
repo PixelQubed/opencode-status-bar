@@ -15,7 +15,8 @@
       .osb-h-page { max-width: 720px; margin: 0 auto; padding: 40px 24px; display: flex; flex-direction: column; gap: 24px; }
       /* Wide Mode's contract, as its stylesheet applies it: a page that opted in takes the width a check sets. */
       .osb-h-page:has([data-wide-mode]) { max-width: var(--osb-h-wide, 720px); }
-      .osb-h-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+      /* As Desktop's settings header: it stays at the top of the page while the page scrolls under it. */
+      .osb-h-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; position: sticky; top: 0; z-index: 10; padding: 12px 0; background: var(--v2-background-bg-base, #141414); }
       .osb-h-head h1 { font-size: 16px; margin: 0 0 4px; }
       .osb-h-head p { margin: 0; color: var(--v2-text-text-muted); font-size: 13px; }
       .osb-h-sections { display: flex; flex-direction: column; gap: 24px; }

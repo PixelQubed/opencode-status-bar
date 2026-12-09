@@ -1,55 +1,83 @@
-// The Detail View tab's layout at the settings column widths OpenCode and Wide Mode give it, and the other tabs in a
+// The Detail View tab's layout at the settings column widths OpenCode (in narrower windows too) and Wide Mode give it, and the other tabs in a
 // widened column. Wide Mode is emulated by its contract's own rule (test/harness/index.html: a page carrying
 // `data-wide-mode` takes the width a check sets); its real stylesheet in a Desktop window is a separate, manual check
 // (docs/qualification.md).
 import { box, load, openTab } from "./lib.mjs"
 
-const OPTIONS_MIN = 380
-const GAP = 24
+// The least the options column and the preview's scale may be side by side (OPTIONS_MIN, LEAST_SCALE in detail-settings.tsx).
+const OPTIONS_MIN = 240
+const LEAST_SCALE = 0.8
+// Each case says what the column must give: the preview beside the options at its own size, beside them scaled down
+// to fit, or stacked (a window too narrow for both). Without Wide Mode first: side by side must not need it.
 const COLUMNS = [
-  { name: "opencode-column" },
-  { name: "wide-780", wide: 780 },
-  { name: "wide-900", wide: 900 },
-  { name: "wide-900-view-480", wide: 900, prefs: { detailDefaults: { width: 480 } } },
-  { name: "wide-1200", wide: 1200 },
-  { name: "wide-1200-light", wide: 1200, scheme: "light" },
+  { name: "opencode-column", expect: "beside" },
+  { name: "window-760", window: 760, expect: "beside" },
+  { name: "window-680", window: 680, expect: "scaled" },
+  { name: "window-560", window: 560, expect: "stacked" },
+  { name: "wide-780", wide: 780, expect: "beside" },
+  { name: "wide-900", wide: 900, expect: "beside" },
+  { name: "wide-900-view-480", wide: 900, prefs: { detailDefaults: { width: 480 } }, expect: "beside" },
+  { name: "wide-1200", wide: 1200, expect: "beside" },
+  { name: "wide-1200-light", wide: 1200, scheme: "light", expect: "beside" },
 ]
+
+// Option rows whose title and control overlap, and visible text cut short, in the options column and the View row.
+const crowded = `(() => {
+  const overlaps = [...document.querySelectorAll('.osb-dv-opts .osb-opt, .osb-dv-opts .osb-opts-scope')].filter(o => o.offsetParent).filter(o => {
+    const kids = [...o.children].map(k => k.getBoundingClientRect()).filter(b => b.width > 0)
+    return kids.some((p, a) => kids.some((q, b) => b > a && p.right > q.left + 1 && q.right > p.left + 1 && p.bottom > q.top + 1 && q.bottom > p.top + 1))
+  }).map(o => o.textContent.trim().slice(0, 24))
+  const cut = [...document.querySelectorAll('.osb-dv-opts *, .osb-dv-view *')].filter(e => e.offsetParent && !e.classList.contains('sr-only') && e.children.length === 0 && e.textContent.trim() && e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim().slice(0, 24))
+  const opts = document.querySelector('.osb-dv-opts').getBoundingClientRect()
+  const outside = [...document.querySelectorAll('.osb-dv-opts *')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && (b.right > opts.right + 1 || b.left < opts.left - 1) }).length
+  return { overlaps, cut, outside }
+})()`
 
 export default {
   name: "layout",
-  description: "Detail View options beside a sticky preview where the column has room, stacked otherwise; Wide Mode opt-in",
+  description: "Detail View options beside a sticky preview with or without Wide Mode, scaled to fit, stacked only when too narrow",
   async run(page, ctx) {
     const results = {}
     const failures = []
     for (const c of COLUMNS) {
-      await load(page, ctx.url, { width: 1600, height: 900, page: "settings", wide: c.wide, prefs: c.prefs, scheme: c.scheme })
+      await load(page, ctx.url, { width: c.window ?? 1600, height: 900, page: "settings", wide: c.wide, prefs: c.prefs, scheme: c.scheme })
       await openTab(page, "Detail View")
       await page.sleep(600)
       const r = {
         optIn: await page.eval(`!!document.querySelector('[data-wide-mode]')`),
         beside: await page.eval(`document.querySelector('.osb-dv').hasAttribute('data-beside')`),
+        scale: await page.eval(`Number(document.querySelector('.osb-dv-fit')?.dataset.scale ?? 1)`),
         grid: await page.eval(box(".osb-dv")),
         view: await page.eval(box(".osb-dv-view")),
         opts: await page.eval(box(".osb-dv-opts")),
         preview: await page.eval(box(".osb-dv-preview")),
         pop: await page.eval(box(".osb-dv-preview .osb-pop")),
+        crowded: await page.eval(crowded),
         sideways: await page.eval(`(() => { const m = document.querySelector('.osb-h-main'); return m.scrollWidth - m.clientWidth })()`),
       }
       await page.shot(ctx.file(`layout-${c.name}.png`))
-      const fits = r.grid.w >= OPTIONS_MIN + GAP + r.pop.w
+      const got = !r.beside ? "stacked" : r.scale < 1 ? "scaled" : "beside"
       if (!r.optIn) failures.push(`${c.name}: the page carries no data-wide-mode`)
-      if (r.beside !== fits) failures.push(`${c.name}: ${r.beside ? "side by side" : "stacked"} with a ${r.grid.w}px column and a ${r.pop.w}px preview`)
+      if (got !== c.expect) failures.push(`${c.name}: ${got} (scale ${r.scale}) with a ${r.grid.w}px column, expected ${c.expect}`)
       if (r.sideways > 0) failures.push(`${c.name}: the page scrolls sideways by ${r.sideways}px`)
+      if (r.crowded.overlaps.length) failures.push(`${c.name}: titles and controls overlap in ${r.crowded.overlaps.join(", ")}`)
+      if (r.crowded.cut.length) failures.push(`${c.name}: text cut short: ${r.crowded.cut.join(", ")}`)
+      if (r.crowded.outside > 0) failures.push(`${c.name}: ${r.crowded.outside} elements outside the options column`)
       const fixed = c.prefs?.detailDefaults?.width
-      if (fixed && r.pop.w !== fixed) failures.push(`${c.name}: the preview is ${r.pop.w}px, its view ${fixed}px`)
+      if (fixed && Math.abs(r.pop.w - fixed * r.scale) > 1) failures.push(`${c.name}: the preview is ${r.pop.w}px, its view ${fixed}px at ${r.scale}`)
       if (r.beside) {
-        if (!(r.preview.x >= r.opts.right && r.view.x === r.opts.x)) failures.push(`${c.name}: the preview is not to the right of the options`)
-        await page.eval(`document.querySelector('.osb-h-main').scrollTop = 600`)
+        if (r.scale < LEAST_SCALE) failures.push(`${c.name}: the preview is drawn at ${r.scale}, below ${LEAST_SCALE}`)
+        if (r.opts.w < OPTIONS_MIN) failures.push(`${c.name}: the options column is ${r.opts.w}px, below ${OPTIONS_MIN}px`)
+        if (!(r.preview.x >= r.opts.right && r.view.x === r.opts.x && r.preview.right <= r.grid.right + 12)) failures.push(`${c.name}: the preview is not to the right of the options, inside the list`)
+        // Scrolled: the preview stays in view just below the page's sticky header, the options moving under it.
+        await page.eval(`document.querySelector('.osb-h-main').scrollTop = 400`)
         await page.sleep(200)
-        r.scrolled = { preview: await page.eval(box(".osb-dv-preview")), opts: await page.eval(box(".osb-dv-opts")) }
-        if (r.scrolled.preview.y < 0 || r.scrolled.preview.y > 60) failures.push(`${c.name}: the preview did not stay in view (top at ${r.scrolled.preview.y}px)`)
+        r.scrolled = { head: await page.eval(box(".osb-h-head")), preview: await page.eval(box(".osb-dv-preview")), opts: await page.eval(box(".osb-dv-opts")) }
+        const below = r.scrolled.preview.y - r.scrolled.head.bottom
+        if (below < 0 || below > 24) failures.push(`${c.name}: scrolled, the preview's top is ${below}px from the header's bottom`)
         await page.shot(ctx.file(`layout-${c.name}-scrolled.png`))
         const g = await page.eval(box(".osb-dv-preview .osb-graph svg"))
+        await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.x + g.w * 0.3, y: g.y + g.h / 2 })
         await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.x + g.w * 0.4, y: g.y + g.h / 2 })
         await page.sleep(120)
         r.hover = await page.eval(`({ cross: !!document.querySelector('.osb-dv-preview .osb-graph-cross'), tip: !!document.querySelector('.osb-tip') })`)

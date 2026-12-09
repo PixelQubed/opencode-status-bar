@@ -58,6 +58,53 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## Detail View side by side, 2026-12-09, on `0299c71`
+
+The Detail View tab puts the options and the preview side by side in OpenCode's own settings column, with or without
+Wide Mode. The options column keeps at least 240 px with compact rows; the preview keeps the view's own width, or is
+drawn smaller (CSS `zoom`, never below 0.8) where that does not fit; only a narrower window stacks. Beside the preview the
+list's end padding is 8 px (scoped to this list with `:has()`, as the Widgets list already is). The preview sticks below
+whatever the page keeps stuck above it: OpenCode's settings header, which the harness did not have, so the preview
+first stuck behind it in Desktop.
+
+Isolated Desktop (OpenCode Desktop 2.4.5, profile `.qualification`, port 28967, display scale 1.25), driven inside its
+own window only, through Wide Mode's QA harness plugin (loopback, token; `webContents` input and capture, no OS input),
+first with Wide Mode (`3253b1c`, v1.0.2) installed, then with its entry removed from the profile and the Desktop
+restarted (no Wide Mode stylesheet in the page). Widths are in CSS px: the window's, the settings column's (`.settings-content`), the options column's and the preview's.
+
+| Window | Settings column, Wide Mode / without | Layout (both) | Options | Preview |
+| --- | --- | --- | --- | --- |
+| 1920 | not measured / 728 | Side by side | 296 (without) | 380, its own width |
+| 1600 | 949 / 728 | Side by side | 517 / 296 | 380 |
+| 1294 | 728 / 728 | Side by side | 296 | 380 |
+| 1000 | 696 | Side by side | 264 | 380 |
+| 950 | 646 | Side by side, preview at 0.93 | 241 | 353 |
+| 900 | 596 | Side by side, preview at 0.8 | 240 | 304 |
+| 880 | 576 | Stacked (the settings sidebar is still shown) | 528 | 380 |
+| 800 | 784 (sidebar folded into a menu) | Side by side | 320 | 380 |
+| 700 | 698 | Side by side | 250 | 380 |
+| 650 | 648 | Side by side, preview at 0.89 | 242 | 338 |
+| 600 | 598 | Stacked | 534 | 380 |
+
+At every width, with and without Wide Mode: no option's title and control overlap, no visible text is cut short (the
+switches' screen-reader labels aside), nothing leaves the options column and nothing scrolls sideways. Selects and
+sliders that do not fit beside their title move to a line of their own, at full width of their value. Scrolled, the
+preview's top stays 12 px below the settings header's bottom (1294: 213 to 225 px; 900: 261 to 273 px) until the
+options end. Pointing at the preview's graph at 1294 (scale 1), 900 (0.8) and 600 (stacked) shows the crosshair and the
+tooltip, which is drawn at full size inside the window. Screenshots in `.qualification/wide-qa/shots/` (`dv-wide-*`,
+`dv-plain-*`, `dv3-wide-900`), not committed.
+
+Harness (`node test/harness/checks/run.mjs`), with the page header made sticky as OpenCode's is:
+
+| Check | Result |
+| --- | --- |
+| `layout` | PASS: OpenCode's column (Detail View grid 644 px) and a 760 px window side by side at scale 1; 680 px window at 0.85 (options 241 px); 560 px stacked; Wide Mode 780, 900, 900 with a 480 px view, 1200 and 1200 light side by side. No overlap, nothing cut short; scrolled 400 px, the preview 12 px below the header; crosshair and tooltip in every side-by-side case. Inactive tabs and other tabs as before |
+| `hover`, `flicker`, `fit`, `cleanup` | PASS |
+| `markup` against `0299c71` | Only the Detail View preview differs, by its new `osb-dv-fit` wrapper; the 16 views are identical in all 7 scenes (expected FAIL on the preview) |
+| `perf` against `0299c71` | PASS (ms net per event, median of 3, this build / `0299c71`): a Detail View setting 11.04 / 9.75 (the layout measures again when the preview changes size; within 16.7 ms); every other event within 0.2 ms or faster (idle tick 0.70 / 0.70, resize frame 2.18 / 2.18, pointer move 1.11 / 1.11, opening 24.34 / 24.51) |
+| `bun run check` | PASS: TypeScript clean; 332 tests, 0 failures; bundle 438.02 kB (gzip 133.36 kB), not committed |
+
+Not checked: other display scales in Desktop; a window shorter than the preview; Linux.
 ## Performance and refactoring pass, 2026-12-09, commit `530119b`
 
 Branch `feat/widget-configuration`, commits `8308d5b` to `530119b`: the scripted harness checks (`8308d5b`), caches

@@ -209,12 +209,13 @@ built-in widgets' and contributed widgets' views). The preview is drawn by the s
 the view's own width, type and size, so it shows what the view will show, and every change applies at once to both.
 Point at its graphs as in the real view; its buttons do nothing.
 
-Where the settings column has room for the options beside the preview at the view's width, the options are on the left,
-under **View**, and the preview is on the right, kept in view while the options scroll. Otherwise (OpenCode's own
-settings column is narrower than that) the preview sits between **View** and the options. The page follows
-[Wide Mode](https://github.com/PixelQubed/opencode-wide-mode)'s layout contract: with Wide Mode installed and on for
-plugin pages, the page takes the width Wide Mode gives it, and the Detail View tab goes side by side. Wide Mode is not
-needed; without it the page is as wide as OpenCode makes it.
+The options are on the left, under **View**, and the preview is on the right, kept in view below the settings header
+while the options scroll. Where the column is narrow, an option's control moves to a line of its own under its title
+rather than being cut short, and the preview is drawn a little smaller (never below 80 %) rather than squeezed; pointing
+at its graphs works as in the view. Only in a window too narrow for both does the preview sit between **View** and the
+options. The page follows [Wide Mode](https://github.com/PixelQubed/opencode-wide-mode)'s layout contract: with Wide
+Mode installed and on for plugin pages, the page takes the width Wide Mode gives it, and the options get the extra room.
+Wide Mode is not needed; without it the page is as wide as OpenCode makes it.
 
 The preview draws your own figures and the plugin's local history wherever there are any, tagged **Live figures**.
 Where there is nothing live to show (the settings page has no session, and a provider may not have reported yet) it is

@@ -296,11 +296,14 @@
   provider and one per provider. **Reset This View's Options** and **Reset Every View's Options**.
 - The options are stored under three new optional keys, `detailOptions`, `detailDefaults` and `detailEnforced`, sparse
   like the widget options; every default draws the views as before, so existing stores need no migration.
-- Where the settings column has room for the options beside the preview at the view's own width (measured from the
-  column and the preview, not a fixed breakpoint), the options are on the left under View and the preview on the right,
-  kept in view while the options scroll; otherwise the preview sits between View and the options. The page carries
-  Wide Mode's `data-wide-mode` opt-in, so Wide Mode, when installed and on for plugin pages, may widen it; nothing
-  depends on Wide Mode, and without it the page is unchanged.
+- The options and the preview are side by side in OpenCode's own settings column: the options on the left under View,
+  their rows compact (a title beside its control, the control on a line of its own only where both do not fit), and the
+  preview on the right, kept in view below the settings header while the options scroll. The preview is at the view's
+  own width, or drawn smaller to fit (never below 80 %), with its graphs, crosshair and tooltip as in the view; the
+  list keeps less padding beside it than its own. Only a window too narrow for both (in Desktop, about 880 px with the
+  settings sidebar shown, 600 px without) stacks View, the preview and the options. Measured from the column and the
+  preview, not a fixed breakpoint. The page carries Wide Mode's `data-wide-mode` opt-in, so Wide Mode, when installed
+  and on for plugin pages, gives the options more room; nothing depends on it.
 - New figures, a changed setting or reset settings no longer show bars in place of the graphs for a moment. The preview
   built its view again on each of them, which read the history afresh and drew each window as a bar until the read
   returned; the cards were also built again whenever new figures arrived. Cards now keep their place by window id and
