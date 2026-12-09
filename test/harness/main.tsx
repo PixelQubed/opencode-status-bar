@@ -16,7 +16,7 @@ import { createContributions } from "../../src/gui/contrib"
 import { SettingsView } from "../../src/gui/settings"
 import { styles } from "../../src/gui/styles"
 import type { Status } from "../../src/gui/status"
-import { scene, type Scene } from "./scene"
+import { historyCalls, scene, type Scene } from "./scene"
 import { measure } from "./measure"
 
 declare global {
@@ -208,4 +208,5 @@ window.osb = {
   page: (p: "session" | "settings" | "window") => setPage(p),
   locale: (l: string, d: "ltr" | "rtl" = "ltr") => (setLocale(l), setDir(d), (document.documentElement.dir = d)),
   measure,
+  historyCalls: () => historyCalls.n,
 }

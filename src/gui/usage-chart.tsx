@@ -338,10 +338,18 @@ function GraphTip(props: { env: Env; anchor: SVGSVGElement; fraction: number; se
     const x = rect.left + (rtl ? 1 - props.fraction : props.fraction) * rect.width
     const width = el.offsetWidth
     const height = el.offsetHeight
-    const left = clamp(x - width / 2, 8, window.innerWidth - width - 8)
     const above = rect.top - height - 8
-    const top = above >= 8 ? above : Math.min(rect.bottom + 8, window.innerHeight - height - 8)
-    setPos({ left: Math.round(left), top: Math.round(top) })
+    const below = rect.bottom + 8
+    if (above >= 8 || below + height <= window.innerHeight - 8) {
+      // Above the plotting area, else below it, centred on the moment and kept inside the window.
+      const left = clamp(x - width / 2, 8, window.innerWidth - width - 8)
+      setPos({ left: Math.round(left), top: Math.round(above >= 8 ? above : below) })
+      return
+    }
+    // No room above or below (a very short window): beside the moment, on the side with room, never under the pointer.
+    const right = x + 12
+    const left = right + width <= window.innerWidth - 8 ? right : Math.max(8, x - 12 - width)
+    setPos({ left: Math.round(left), top: Math.round(clamp(rect.top + rect.height / 2 - height / 2, 8, Math.max(8, window.innerHeight - height - 8))) })
   }
   createEffect(on(() => [props.fraction, props.readings], () => queueMicrotask(place)))
   onMount(place)

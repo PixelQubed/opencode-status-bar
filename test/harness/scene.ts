@@ -35,6 +35,9 @@ function sampleHistory(windows: readonly AllowanceWindow[], now: number): Record
   return out
 }
 
+/** How often the views asked for history: pointing at a graph must not ask again. */
+export const historyCalls = { n: 0 }
+
 const MIN = 60_000
 const HOUR = 60 * MIN
 const START = Date.UTC(2026, 11, 8, 10, 0, 0)
@@ -160,7 +163,7 @@ export function scene() {
     setSources: async () => undefined,
     refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
     pollable: (id: string) => id === "openrouter",
-    history: async (id: string) => sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now()),
+    history: async (id: string) => ((historyCalls.n += 1), sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())),
     link: () => "ready",
     capture: () => true,
     snapshotAt: () => now() - 5_000,
