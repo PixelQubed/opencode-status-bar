@@ -120,6 +120,10 @@ export const styles = `
   all: unset;
   /* The bar's font, or the widget's own: a widget with a font of its own sets the variable on its cell. */
   font-family: var(--osb-font);
+  /* Its type and height from its own size (a widget sized apart from the bar sets the variables on its cell), not the
+     bar's, which is its largest widget's. */
+  font-size: var(--osb-fs);
+  --osb-cell-h: max(calc(var(--osb-size-cell) - var(--osb-trim) / 2), calc(var(--osb-ring) + 2px));
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;

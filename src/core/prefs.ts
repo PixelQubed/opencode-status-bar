@@ -833,7 +833,6 @@ export function metricsOf(look: { scale: number; padding: number; gap: number },
   const px = (n: number) => `${r2(Math.max(0, n))}px`
   return {
     ...scaleOf(look.scale, centred),
-    "--osb-size-cell": px(along(look.scale, [[90, 16], [100, 18], [110, 22]])),
     "--osb-gap": px(look.gap),
     ...paddingOf(sp),
     // Below the normal padding the bar is also shorter, as compact mode's (and density's) was.
@@ -852,14 +851,15 @@ export function gapIn(value: unknown): number {
 }
 
 /**
- * A widget's type and gauge measurements at a size: what a cell sets for itself when its size is not the bar's (the
- * bar's height follows the largest widget).
+ * A widget's type, height and gauge measurements at a size: what a cell sets for itself when its size is not the bar's.
+ * The bar is as tall as its largest widget needs; every other widget keeps its own size within it.
  */
-export function scaleOf(scale: number, centred = false): Record<"--osb-fs" | "--osb-ring-n" | "--osb-ring" | "--osb-ring-font" | "--osb-ring-glyph", string> {
+export function scaleOf(scale: number, centred = false): Record<"--osb-fs" | "--osb-size-cell" | "--osb-ring-n" | "--osb-ring" | "--osb-ring-font" | "--osb-ring-glyph", string> {
   const px = (n: number) => `${r2(Math.max(0, n))}px`
   const ring = r2(centred ? along(scale, [[90, 16], [100, 18], [110, 24]]) : along(scale, [[90, 12], [100, 14], [110, 18]]))
   return {
     "--osb-fs": px(along(scale, [[90, 10], [100, 11], [110, 12]])),
+    "--osb-size-cell": px(along(scale, [[90, 16], [100, 18], [110, 22]])),
     "--osb-ring-n": String(ring),
     "--osb-ring": `${ring}px`,
     "--osb-ring-font": px(along(scale, [[90, 5.5], [100, 6.5], [110, 8]])),
