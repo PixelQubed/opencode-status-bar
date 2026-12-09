@@ -29,7 +29,7 @@ async function once(page, url) {
   r.evalOverhead = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval("void 0"); await page.sleep(60) } })
   r.moveOverhead = await measure(page, 30, async () => { for (let i = 0; i < 30; i++) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 3 + (i % 2), y: 3 }); await page.sleep(16) } })
   // The bar alone: countdown ticks (its 15 s interval) and new figures.
-  r.idleTick = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval(`osb.now(${(i + 1) * 15000})`); await page.sleep(60) } })
+  r.idleTick = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval("osb.now(osb.time() + 15000)"); await page.sleep(60) } })
   r.figuresClosed = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval(newFigures(i)); await page.sleep(60) } })
   // Resizing the window, one width per frame, 1400 to 500 px (the fit).
   r.resizeFrame = await measure(page, 61, async () => { for (let i = 0; i <= 60; i++) { await page.viewport(1400 - i * 15, 900); await page.sleep(16) } })
@@ -37,7 +37,7 @@ async function once(page, url) {
   await page.sleep(300)
   // The allowance view open: its first render, the clock (every second while a view is open), new figures, pointing.
   r.open = await measure(page, 1, async () => { await openAllowance(page); await page.sleep(500) })
-  r.openTick = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval(`osb.now(${200000 + (i + 1) * 1000})`); await page.sleep(60) } })
+  r.openTick = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval("osb.now(osb.time() + 1000)"); await page.sleep(60) } })
   r.figuresOpen = await measure(page, 10, async () => { for (let i = 0; i < 10; i++) { await page.eval(newFigures(i)); await page.sleep(60) } })
   const g = await page.eval(`(() => { const s = document.querySelector('.osb-pop .osb-graph svg'); if (!s) return null; const b = s.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height } })()`)
   if (g) r.pointerMove = await measure(page, 121, async () => { for (let i = 0; i <= 120; i++) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.x + (g.w * i) / 120, y: g.y + g.h / 2 }); await page.sleep(16) } await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 }) })

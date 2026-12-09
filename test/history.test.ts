@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { AllowanceWindow } from "../src/core/allowance"
-import { MAX_SAMPLES, UsageHistory, carryPeriods, charted, parsePeriods, project } from "../src/core/history"
+import { MAX_SAMPLES, UsageHistory, carryPeriods, charted, parsePeriods, periodFits, project, startsNewPeriod } from "../src/core/history"
 import { TelemetryStore } from "../src/core/store"
 
 const H = 3_600_000
@@ -114,5 +114,41 @@ describe("carryPeriods", () => {
 
   test("the first read is taken as it is", () => {
     expect(carryPeriods(undefined, {}, [{ id: "5h", resetsAt: now + 2 * H }], now)).toEqual({})
+  })
+})
+
+describe("a period is drawn only while it is the window's own", () => {
+  const H = 3_600_000
+  const now = 1_000 * H
+  const period = { resetsAt: now + 2 * H, startsAt: now - 3 * H, samples: [{ at: now - H, used: 40 }] }
+
+  test("the same period: its reset read a little differently, or moved on with the share still rising (a rolling window)", () => {
+    expect(periodFits(period, { resetsAt: now + 2 * H + 3_000, observedAt: now, usedPercent: 41 }, now)).toBe(true)
+    expect(periodFits(period, { resetsAt: now + 3 * H, observedAt: now, usedPercent: 45 }, now)).toBe(true)
+  })
+
+  test("not once it is over, or figures from after its reset began the next one", () => {
+    expect(periodFits(period, { resetsAt: now + 7 * H, observedAt: now + 2 * H + 60_000, usedPercent: 2 }, now + 2 * H + 60_000)).toBe(false)
+    expect(periodFits(period, { resetsAt: now + 2 * H, observedAt: now, usedPercent: 40 }, now + 2 * H)).toBe(false)
+    // The reset moved on by hours and the share fell: a new period, though the clock has not reached the old reset.
+    expect(startsNewPeriod(period, { resetsAt: now + 7 * H, observedAt: now, usedPercent: 3 })).toBe(true)
+    expect(periodFits(period, { resetsAt: now + 7 * H, observedAt: now, usedPercent: 3 }, now)).toBe(false)
+  })
+
+  test("the server part records by the same rule", () => {
+    const h = new UsageHistory()
+    const w = (observedAt: number, resetsAt: number, usedPercent: number) => win(usedPercent, observedAt, { resetsAt })
+    h.record("k", w(now - H, now + 2 * H, 40))
+    const before = h.get("k", now)!
+    const next = w(now, now + 7 * H, 3)
+    expect(startsNewPeriod(before, next)).toBe(true)
+    h.record("k", next)
+    expect(h.get("k", now)!.samples).toEqual([{ at: now, used: 3 }])
+  })
+
+  test("a carried period must also still be the window's", () => {
+    const had = { "5h": period }
+    expect(carryPeriods(had, {}, [{ id: "5h", resetsAt: now + 2 * H, observedAt: now, usedPercent: 41 }], now)["5h"]).toBe(period)
+    expect(carryPeriods(had, {}, [{ id: "5h", resetsAt: now + 2 * H, observedAt: now + 2 * H, usedPercent: 1 }], now)["5h"]).toBeUndefined()
   })
 })

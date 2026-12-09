@@ -37,7 +37,7 @@ function demoProviders(now: number): ProviderView[] {
     defaultName: name,
     windows,
     balances: [],
-    others: 0,
+    others: 0, accountKey: "",
     active: true,
     installed: true,
     observedAt: now - MINUTE,

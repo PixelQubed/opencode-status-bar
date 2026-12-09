@@ -69,7 +69,7 @@ export const provider = (providerID: string, name: string, windows: AllowanceWin
   defaultName: name,
   windows,
   balances,
-  others: 0,
+  others: 0, accountKey: "",
   active: true,
   installed: true,
   observedAt: START - MIN,

@@ -205,7 +205,9 @@ window.osb = {
   /** Restores the defaults, with `patch` over them in the same save. */
   resetPrefs: (patch: Partial<Prefs> = {}) => save(normalise({ ...DEFAULT_PREFS, ...patch })),
   set: (patch: Partial<Scene>) => data.set(patch),
+  /** Sets the clock (ms since the epoch); `time()` reads it. */
   now: (ms: number) => data.setNow(ms),
+  time: () => status.now(),
   page: (p: "session" | "settings" | "window") => setPage(p),
   locale: (l: string, d: "ltr" | "rtl" = "ltr") => (setLocale(l), setDir(d), (document.documentElement.dir = d)),
   measure,

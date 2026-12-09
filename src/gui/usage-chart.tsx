@@ -8,7 +8,7 @@
  * (never clipped, never under the pointer). Leaving clears it. Readings say what they are: recorded, held from the last
  * observation, projected from the pace so far, or nothing yet; nothing between observations is interpolated.
  */
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js"
+import { For, Index, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import { evenAt, fractionOf, pointerFraction, readAt, timeAt, type Reading, type Timeline } from "../core/chart"
 import { clock, dateFormat, pct } from "../core/format"
@@ -266,10 +266,12 @@ export function PeriodGraph(props: {
             <For each={columns()}>
               {c => <rect class="osb-graph-col" data-projected={c.projected ? "" : undefined} x={f1(c.x)} y={f1(c.y)} width={f1(c.w)} height={f1(c.h)} rx={f1(Math.min(c.w / 2, 3) * (props.look.rounding / 100))} />}
             </For>
-            <For each={props.series}>
+            {/* By position, not by object: new figures (new series objects for the same windows) redraw each line in
+                place rather than building its group again. */}
+            <Index each={props.series}>
               {s => (
-                <g class="osb-graph-series" data-series={colourOf(s)}>
-                  <Show when={props.look.style !== "columns" && steps(s.timeline)}>
+                <g class="osb-graph-series" data-series={colourOf(s())}>
+                  <Show when={props.look.style !== "columns" && steps(s().timeline)}>
                     {p => (
                       <>
                         <Show when={props.look.style === "area"}>
@@ -279,32 +281,32 @@ export function PeriodGraph(props: {
                       </>
                     )}
                   </Show>
-                  <Show when={props.look.style !== "columns" && projectionPath(s.timeline)}>{d => <path class="osb-graph-projection" d={d()} />}</Show>
+                  <Show when={props.look.style !== "columns" && projectionPath(s().timeline)}>{d => <path class="osb-graph-projection" d={d()} />}</Show>
                 </g>
               )}
-            </For>
+            </Index>
             <Show when={props.axis === "time" && first()}>{tl => <line class="osb-graph-now" x1={f1(xOf(tl(), tl().now))} x2={f1(xOf(tl(), tl().now))} y1="0" y2={H()} />}</Show>
             <Show when={fraction() !== undefined}>
               <Show when={props.look.crosshair}>
                 <line class="osb-graph-cross" x1={f1(fraction()! * w())} x2={f1(fraction()! * w())} y1="0" y2={H()} />
               </Show>
               <Show when={props.look.points}>
-                <For each={props.series}>
+                <Index each={props.series}>
                   {(s, i) => (
-                    <Show when={readings()?.[i()]}>
+                    <Show when={readings()?.[i]}>
                       {r => (
                         <>
                           <Show when={props.look.even && r().even !== undefined}>
                             <circle class="osb-graph-pt" data-kind="even" cx={f1(fraction()! * w())} cy={f1(y(r().even!))} r="2" />
                           </Show>
                           <Show when={r().used !== undefined}>
-                            <circle class="osb-graph-pt" data-kind={r().kind} data-series={colourOf(s)} cx={f1(fraction()! * w())} cy={f1(y(r().used!))} r="3" />
+                            <circle class="osb-graph-pt" data-kind={r().kind} data-series={colourOf(s())} cx={f1(fraction()! * w())} cy={f1(y(r().used!))} r="3" />
                           </Show>
                         </>
                       )}
                     </Show>
                   )}
-                </For>
+                </Index>
               </Show>
             </Show>
           </svg>
@@ -382,32 +384,32 @@ function GraphTip(props: { env: Env; anchor: SVGSVGElement; fraction: number; se
         >
           <b>{when(props.readings[0]?.at ?? 0)}</b>
         </Show>
-        <For each={props.readings}>
+        <Index each={props.readings}>
           {(r, i) => (
-            <div class="osb-tip-row" data-kind={r.kind}>
+            <div class="osb-tip-row" data-kind={r().kind}>
               <Show when={props.axis === "period"}>
-                <span class="osb-tip-name" data-series={String(props.series[i()]?.colour ?? 1)}>
-                  {props.series[i()]?.name} · {when(r.at)}
+                <span class="osb-tip-name" data-series={String(props.series[i]?.colour ?? 1)}>
+                  {props.series[i]?.name} · {when(r().at)}
                 </span>
               </Show>
               <span>
-                <Show when={r.used !== undefined} fallback={t("chart.read.none")}>
-                  <b>{t(shownKey, { value: value(r.used!) })}</b>
-                  <Show when={full()}> · {t(otherKey, { value: other(r.used!) })}</Show>
+                <Show when={r().used !== undefined} fallback={t("chart.read.none")}>
+                  <b>{t(shownKey, { value: value(r().used!) })}</b>
+                  <Show when={full()}> · {t(otherKey, { value: other(r().used!) })}</Show>
                 </Show>
               </span>
-              <Show when={r.used !== undefined}>
-                <span class="osb-tip-kind">{kind(r)}</span>
+              <Show when={r().used !== undefined}>
+                <span class="osb-tip-kind">{kind(r())}</span>
               </Show>
-              <Show when={full() && props.axis === "time" && r.even !== undefined && props.look.even}>
-                <span class="osb-tip-kind">{t("chart.tip.even", { value: value(r.even!) })}</span>
+              <Show when={full() && props.axis === "time" && r().even !== undefined && props.look.even}>
+                <span class="osb-tip-kind">{t("chart.tip.even", { value: value(r().even!) })}</span>
               </Show>
-              <Show when={full() && props.axis === "time" && r.kind !== "projected" && props.look.projection && props.series[i()]?.timeline.projectionEnd}>
+              <Show when={full() && props.axis === "time" && r().kind !== "projected" && props.look.projection && props.series[i]?.timeline.projectionEnd}>
                 {end => <span class="osb-tip-kind">{t("chart.tip.projection", { value: value(end().used), time: when(end().at) })}</span>}
               </Show>
             </div>
           )}
-        </For>
+        </Index>
       </div>
     </Portal>
   )
@@ -456,35 +458,36 @@ export function CompareBars(props: {
   const shown = (used: number) => clamp(props.look.left ? 100 - used : used, 0, 100)
   return (
     <div class="osb-compare">
-      <For each={props.rows}>
+      {/* By position, not by object: new figures move each bar in place rather than building its row again. */}
+      <Index each={props.rows}>
         {r => {
-          const even = () => (props.look.even && r.timeline ? evenAt(r.timeline, r.timeline.now) : undefined)
-          const reset = () => (props.look.projection ? r.timeline?.projectionEnd?.used : undefined)
+          const even = () => (props.look.even && r().timeline ? evenAt(r().timeline!, r().timeline!.now) : undefined)
+          const reset = () => (props.look.projection ? r().timeline?.projectionEnd?.used : undefined)
           const radius = () => `${(4 * props.look.rounding) / 100}px`
           return (
-            <div class="osb-compare-row" data-tone={r.tone}>
-              <span class="osb-compare-name">{r.name}</span>
+            <div class="osb-compare-row" data-tone={r().tone}>
+              <span class="osb-compare-name">{r().name}</span>
               <span class="osb-compare-track" style={{ "border-radius": radius() }}>
                 <Show when={reset() !== undefined}>
                   <span
                     class="osb-compare-ahead"
                     style={{
-                      "inset-inline-start": `${Math.min(shown(r.used), shown(reset()!))}%`,
-                      width: `${Math.abs(shown(reset()!) - shown(r.used))}%`,
+                      "inset-inline-start": `${Math.min(shown(r().used), shown(reset()!))}%`,
+                      width: `${Math.abs(shown(reset()!) - shown(r().used))}%`,
                       "border-radius": radius(),
                     }}
                   />
                 </Show>
-                <span class="osb-compare-fill" style={{ width: `${shown(r.used)}%`, "border-radius": radius() }} />
+                <span class="osb-compare-fill" style={{ width: `${shown(r().used)}%`, "border-radius": radius() }} />
                 <Show when={even() !== undefined}>
                   <span class="osb-compare-even" style={{ "inset-inline-start": `${shown(even()!)}%` }} />
                 </Show>
               </span>
-              <span class="osb-compare-value">{r.text}</span>
+              <span class="osb-compare-value">{r().text}</span>
             </div>
           )
         }}
-      </For>
+      </Index>
     </div>
   )
 }
@@ -493,7 +496,7 @@ export function CompareBars(props: {
 export function GraphKey(props: { t: (key: string) => string; even: boolean; projection: boolean; series?: readonly Series[] }): JSX.Element {
   return (
     <span class="osb-chart-key" aria-hidden="true">
-      <For each={props.series ?? []}>{s => <span class="osb-key-series" data-series={String(s.colour ?? 1)}>{s.name}</span>}</For>
+      <Index each={props.series ?? []}>{s => <span class="osb-key-series" data-series={String(s().colour ?? 1)}>{s().name}</span>}</Index>
       <Show when={props.even}>
         <span class="osb-key-even">{props.t("chart.even")}</span>
       </Show>

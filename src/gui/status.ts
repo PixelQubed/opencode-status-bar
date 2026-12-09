@@ -48,6 +48,11 @@ export interface ProviderView {
   readonly account?: string
   /** Figures of other accounts the service keeps but does not show as current. */
   readonly others: number
+  /**
+   * Which accounts the figures shown are of (OpenCode's connection keys, never a secret; never shown). A view keeps what
+   * it read of one account's history for that account alone, so a switch never draws another account's periods.
+   */
+  readonly accountKey: string
   /** The plugin that published these figures, when another plugin did. */
   readonly contributor?: string
   /** The provider of the routed session's model, or of one of its subagents. */
@@ -640,11 +645,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       label?: string
       others: number
       contributor?: string
+      accounts: Set<string>
     }
     const byID = new Map<string, Merged>()
     const entry = (id: string): Merged => {
       let e = byID.get(id)
-      if (!e) byID.set(id, (e = { windows: [], balances: [], others: 0 }))
+      if (!e) byID.set(id, (e = { windows: [], balances: [], others: 0, accounts: new Set() }))
       return e
     }
     const newest = <T extends { id: string; observedAt: number }>(list: T[], items: readonly T[]) => {
@@ -661,6 +667,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
         e.others++
         continue
       }
+      e.accounts.add(p.account.key)
       newest(e.windows, p.windows)
       newest(e.balances, p.balances)
       if (p.throttle && (!e.throttle || p.throttle.at > e.throttle.at)) e.throttle = p.throttle
@@ -675,7 +682,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     // A provider is listed even without telemetry, so the bar can say it is unknown instead of leaving it out.
     for (const id of [...inPlay, ...installed.map(p => p.id)]) {
       if (byID.has(id)) continue
-      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [], balances: [], others: 0 })
+      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [], balances: [], others: 0, accounts: new Set() })
     }
     const isInstalled = (providerID: string) => installed.some(p => family(p.id) === family(providerID))
     const custom = prefs().providerNames
@@ -688,6 +695,7 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
       throttle: e.throttle,
       account: e.label,
       others: e.others,
+      accountKey: [...e.accounts].sort().join("\u0001"),
       contributor: e.contributor,
       active: inPlay.some(id => family(id) === family(providerID)),
       installed: isInstalled(providerID),

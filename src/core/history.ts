@@ -49,7 +49,7 @@ export function lengthOf(w: Pick<AllowanceWindow, "kind" | "windowSeconds">): nu
 export function carryPeriods(
   had: Readonly<Record<string, Period>> | undefined,
   read: Readonly<Record<string, Period>>,
-  windows: readonly Pick<AllowanceWindow, "id" | "resetsAt">[],
+  windows: readonly Observed[],
   now: number,
 ): Record<string, Period> {
   const out: Record<string, Period> = { ...read }
@@ -57,10 +57,28 @@ export function carryPeriods(
   for (const w of windows) {
     const p = had[w.id]
     if (out[w.id] || !p || w.resetsAt === undefined) continue
-    if (p.resetsAt > now && Math.abs(p.resetsAt - w.resetsAt) <= SAME_RESET_MS) out[w.id] = p
+    if (periodFits(p, w, now) && Math.abs(p.resetsAt - w.resetsAt) <= SAME_RESET_MS) out[w.id] = p
   }
   return out
 }
+
+/** What of a window decides whether a period is still its own. */
+type Observed = Pick<AllowanceWindow, "id" | "resetsAt"> & Partial<Pick<AllowanceWindow, "observedAt" | "usedPercent">>
+
+/**
+ * Whether an observation of a window begins a new period after `p`: it was made at or after the period's reset, or the
+ * window's reset moved on by more than a reading's drift while its share fell. The server part records history by this
+ * rule (UsageHistory.record), and a view draws a period only while it holds (periodFits).
+ */
+export function startsNewPeriod(p: Pick<Period, "resetsAt" | "samples">, w: Omit<Observed, "id">): boolean {
+  if (w.resetsAt === undefined) return false
+  const last = p.samples.at(-1)
+  const used = w.usedPercent === undefined ? undefined : Math.min(100, Math.max(0, w.usedPercent))
+  return (w.observedAt !== undefined && w.observedAt >= p.resetsAt) || (w.resetsAt - p.resetsAt > SAME_RESET_MS && last !== undefined && used !== undefined && used < last.used)
+}
+
+/** Whether a period is still a window's current one: not over by `now`, and not ended by the window's latest figures. */
+export const periodFits = (p: Pick<Period, "resetsAt" | "samples">, w: Omit<Observed, "id">, now: number): boolean => w.resetsAt !== undefined && p.resetsAt > now && !startsNewPeriod(p, w)
 
 /** Whether a window can have history: a share, a reset time, and a period longer than a few minutes. */
 export function charted(w: AllowanceWindow): boolean {
@@ -90,8 +108,7 @@ export class UsageHistory {
     const resetsAt = w.resetsAt!
     const length = lengthOf(w)
     let p = this.periods.get(key)
-    const last = p?.samples.at(-1)
-    const reset = p !== undefined && (w.observedAt >= p.resetsAt || (resetsAt - p.resetsAt > SAME_RESET_MS && last !== undefined && used < last.used))
+    const reset = p !== undefined && startsNewPeriod(p, w)
     if (!p || reset) {
       if (!p && this.periods.size >= MAX_PERIODS) this.evict()
       p = { resetsAt, startsAt: length !== undefined ? resetsAt - length : undefined, samples: [] }

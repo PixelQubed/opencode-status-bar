@@ -29,16 +29,18 @@ export const openTab = (page, name) => page.eval(`(() => { const t = [...documen
 /** An expression for an element's box, rounded to whole CSS pixels, or null. */
 export const box = sel => `(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom) } : null })()`
 
+/** Providers with their figures changed by `windows`, each observed when its newest window was (as the status says). */
+export const withWindows = windows => `osb.set({ providers: osb.providers().map(p => { const ws = p.windows.map(w => (${windows})(w, p)); return { ...p, windows: ws, observedAt: ws.length ? Math.max(...ws.map(w => w.observedAt)) : p.observedAt } }) })`
+
 /**
  * New figures as a reload brings them: the same windows as new objects, observed a second later, the share a point up
  * or down, the reset a few seconds off (as providers report it).
  */
 export const newFigures = i =>
-  `osb.set({ providers: osb.providers().map(p => ({ ...p, windows: p.windows.map(w => ({ ...w, usedPercent: w.usedPercent === undefined ? undefined : Math.max(1, Math.min(99, w.usedPercent + ${i % 2 ? 1 : -1})), observedAt: w.observedAt + ${1000 * (i + 1)}, resetsAt: w.resetsAt === undefined ? undefined : w.resetsAt + ${i % 2 ? 2000 : -2000} })) })) })`
+  withWindows(`w => ({ ...w, usedPercent: w.usedPercent === undefined ? undefined : Math.max(1, Math.min(99, w.usedPercent + ${i % 2 ? 1 : -1})), observedAt: w.observedAt + ${1000 * (i + 1)}, resetsAt: w.resetsAt === undefined ? undefined : w.resetsAt + ${i % 2 ? 2000 : -2000} })`)
 
 /** Shares that change the cells' widths: every window at `value` percent. */
-export const shareAll = (value, step) =>
-  `osb.set({ providers: osb.providers().map(p => ({ ...p, windows: p.windows.map(w => ({ ...w, usedPercent: w.usedPercent === undefined ? undefined : ${value}, observedAt: w.observedAt + ${step * 1000} })) })) })`
+export const shareAll = (value, step) => withWindows(`w => ({ ...w, usedPercent: w.usedPercent === undefined ? undefined : ${value}, observedAt: w.observedAt + ${step * 1000} })`)
 
 /** CDP performance metrics by name. */
 export const metrics = async page => Object.fromEntries((await page.send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]))
@@ -70,7 +72,7 @@ export const recorder = root => `(() => {
   const tick = () => { if (!rec.on) return; rec.frames.push(shape()); requestAnimationFrame(tick) }
   requestAnimationFrame(tick)
   rec.stop = () => { rec.on = false; mo.disconnect() }
-  rec.collect = () => { const f = rec.frames; const out = { frames: f.length, barFrames: f.filter(s => s.includes('B')).length, shapes: [...new Set(f)], rebuilt: rec.rebuilt, kinds: rec.kinds, barSeen: rec.barSeen }; rec.frames = []; rec.rebuilt = 0; rec.kinds = {}; rec.barSeen = 0; return out }
+  rec.collect = () => { const f = rec.frames; const out = { frames: f.length, barFrames: f.filter(s => s.includes('B')).length, shapes: [...new Set(f)], first: f[0], last: f.at(-1), rebuilt: rec.rebuilt, kinds: rec.kinds, barSeen: rec.barSeen }; rec.frames = []; rec.rebuilt = 0; rec.kinds = {}; rec.barSeen = 0; return out }
   window.__rec = rec
   return true
 })()`
