@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULT_LOOK, GAUGE_STYLES, SINGLE_STYLES, arcGeometry, barGeometry, capacity, concentricGeometry, dotGeometry, lit, needleGeometry, needleTurn, ringGeometry, segmentGeometry, singleOf, stackGeometry, verticalGeometry, type GaugeLook } from "../src/core/gauge"
+import { DEFAULT_LOOK, GAUGE_STYLES, SINGLE_STYLES, arcGeometry, barGeometry, capacity, concentricGeometry, dotGeometry, lit, needleGeometry, needleTurn, partOpacity, ringGeometry, segmentGeometry, singleOf, stackGeometry, verticalGeometry, type GaugeLook } from "../src/core/gauge"
 import { DEFAULT_PREFS, anyCentred, barMetrics, cleanFont, fontStack, normalise, stored, type Prefs } from "../src/core/prefs"
 import { applies, definitionsFor, optionOf, setOption } from "../src/core/widget-options"
 
@@ -75,6 +75,17 @@ test("a share lights whole cells, then part of the next", () => {
   expect(lit(35, 10)).toEqual([1, 1, 1, 0.5, 0, 0, 0, 0, 0, 0])
   expect(lit(-5, 3)).toEqual([0, 0, 0])
   expect(lit(140, 2)).toEqual([1, 1])
+})
+
+test("a part-lit segment fades in rather than being cut off", () => {
+  expect(partOpacity(0)).toBe(0)
+  expect(partOpacity(1)).toBe(1)
+  expect(partOpacity(0.5)).toBe(0.6)
+  expect(partOpacity(0.01)).toBeGreaterThan(0.2)
+  // Stronger as more of it is lit, never past full.
+  const steps = [0.1, 0.3, 0.5, 0.7, 0.9].map(partOpacity)
+  expect([...steps].sort((a, b) => a - b)).toEqual(steps)
+  expect(Math.max(...steps)).toBeLessThan(1)
 })
 
 describe("options", () => {

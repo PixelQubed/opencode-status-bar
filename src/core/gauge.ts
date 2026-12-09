@@ -179,3 +179,10 @@ export function lit(value: number, n: number): number[] {
   const v = (clamp(value, 0, 100) / 100) * n
   return Array.from({ length: n }, (_, i) => r2(clamp(v - i, 0, 1)))
 }
+
+/**
+ * How strongly a segment of a segmented bar is drawn from the part of it a share lights: a part-lit segment fades in
+ * across its whole width rather than being cut off, from a fifth for a sliver to full strength when it is whole. An
+ * unlit segment shows only the track.
+ */
+export const partOpacity = (f: number) => (f <= 0 ? 0 : f >= 1 ? 1 : r2(0.2 + 0.8 * f))

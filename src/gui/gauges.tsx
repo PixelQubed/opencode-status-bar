@@ -16,6 +16,7 @@ import {
   lit,
   needleGeometry,
   needleTurn,
+  partOpacity,
   ringGeometry,
   segmentGeometry,
   singleOf,
@@ -156,7 +157,9 @@ const Segments = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
         <For each={lit(p.share.value, g().n)}>
           {f => (
             <span class="osb-g-box" style={{ width: px(g().seg), height: px(g().h), "border-radius": px(g().radius) }}>
-              <Level value={f * 100} />
+              <span class="osb-g-part" style={{ opacity: partOpacity(f) }}>
+                <Level value={100} />
+              </span>
             </span>
           )}
         </For>
