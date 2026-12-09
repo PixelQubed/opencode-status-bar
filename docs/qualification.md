@@ -94,7 +94,7 @@ usage. 1.1.1 says so, shows a reported limit, and adds the CLI sources below.
 | Duplicate reads | Unit test: three refreshes at once | One run per CLI |
 | Settings migration | Isolated store (1.0 `tools: false`); live store read-only | The isolated profile started with CLI usage off (kept as an opt-out); the live store has only 0.1.x `enabled: true`, so it will start on |
 
-### Checks, commit `35af07c`
+### Checks, commit `35af07c` (package and Linux rerun at `5cbfd74`)
 
 | Check | Result |
 | --- | --- |
@@ -103,8 +103,8 @@ usage. 1.1.1 says so, shows a reported limit, and adds the CLI sources below.
 | Browser suite, `run.mjs --scales 1.25,1.5,1.75` | PASS: hover, flicker, fit, layout, settings, sizes, graphs (new), cli (new, Providers tab at 1,100 and 760 px), cleanup; hover at 125, 150 and 175 % |
 | `markup --baseline 8762a96` | PASS: every view's markup identical to 1.1.0 in all seven scenes (16 views each) |
 | `perf --baseline 8762a96 --reps 5` | PASS, every figure within budget. Median ms per event, 1.1.0 → 1.1.1: open 23.92 → 26.46, open and close 27.21 → 26.60, idle tick 2.54 → 1.01, figures closed 3.01 → 3.05, figures open 4.83 → 5.14, resize frame 2.18 → 2.38, pointer move 1.37 → 1.43, Widgets setting 8.03 → 8.77, Detail View setting 11.50 → 12.98; no nodes or listeners left after closing |
-| Package, Windows | PASS: `scripts/pack.mjs HEAD`, `scripts/verify-pack.mjs`: 77 files, version 1.1.1, dist-tag `latest`, SHA-256 `55709ec459775644d8b71c79841236fb0c8f4b0f1113963e3522fd7f68deb84e` |
-| Linux, the qualify job's steps | PASS in `node:24` under Podman (Node 24.23.0, npm 11.21.3, Bun 1.3.14, git 2.39.5), cloned from a Git bundle at `35af07c`: `npm ci`; `bun run check` 363 pass; the GUI bundle reproduced (`9af22de7…`); `npm audit --omit=dev --audit-level=low`, `npm audit --audit-level=high` and `bun audit` 0 vulnerabilities; the same tarball, `55709ec4…` |
+| Package, Windows | PASS: `scripts/pack.mjs HEAD`, `scripts/verify-pack.mjs`: 77 files, version 1.1.1, dist-tag `latest`. At `35af07c` SHA-256 `55709ec4…`; at `5cbfd74` (the bridge keeps the last figures when a refresh has none, a test added; 363 tests pass) SHA-256 `2aff2a8fa62ec3b55a94ba35e44217f9698aaa19e3ed3910fc4b5d34990ec538` |
+| Linux, the qualify job's steps | PASS in `node:24` under Podman (Node 24.23.0, npm 11.21.3, Bun 1.3.14, git 2.39.5), cloned from a Git bundle, run at `35af07c` and again at `5cbfd74`: `npm ci`; `bun run check` 363 pass; the GUI bundle reproduced (`9af22de7…`); `npm audit --omit=dev --audit-level=low`, `npm audit --audit-level=high` and `bun audit` 0 vulnerabilities; the same tarball as Windows each time, at `5cbfd74` `2aff2a8f…` |
 
 Not run: the Desktop on-screen pass of the Providers tab and the ChatGPT note (the harness renders the same components
 with stated figures); the CLI reads on Linux or macOS (the executable resolution there is covered by unit tests only);
