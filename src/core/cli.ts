@@ -287,8 +287,9 @@ export function parseBridge(text: string): CliReading & { at?: number } {
 
 /**
  * The bridge the user adds to Claude Code's `statusLine` setting themselves. It keeps only `rate_limits` and the
- * Claude Code version from the status line input, writes them atomically beside itself, and prints nothing, or what
- * the user's own status line command prints when it is given after `--then`.
+ * Claude Code version from the status line input, writes them atomically beside itself (only when the input carries a
+ * figure, so a refresh without one leaves the last figures), and prints nothing, or what the user's own status line
+ * command prints when it is given after `--then`.
  */
 export const claudeBridgeScript = (): string => `#!/usr/bin/env node
 // OpenCode Status Bar: Claude Code status line bridge. Keeps only rate_limits and the version; prints nothing, or the
@@ -305,9 +306,12 @@ try {
   const keep = w => (w && typeof w === "object" ? { used_percentage: w.used_percentage, resets_at: w.resets_at } : undefined)
   const limits = body && typeof body.rate_limits === "object" && body.rate_limits ? body.rate_limits : {}
   const out = { v: 1, at: Date.now(), version: typeof body?.version === "string" ? body.version.slice(0, 40) : undefined, rate_limits: { five_hour: keep(limits.five_hour), seven_day: keep(limits.seven_day) } }
-  const file = join(dirname(fileURLToPath(import.meta.url)), ${JSON.stringify(BRIDGE_FILE)})
-  writeFileSync(file + ".tmp", JSON.stringify(out))
-  renameSync(file + ".tmp", file)
+  // A refresh without figures (before a session's first response, or not a subscription) keeps the last ones.
+  if ([out.rate_limits.five_hour, out.rate_limits.seven_day].some(w => typeof w?.used_percentage === "number")) {
+    const file = join(dirname(fileURLToPath(import.meta.url)), ${JSON.stringify(BRIDGE_FILE)})
+    writeFileSync(file + ".tmp", JSON.stringify(out))
+    renameSync(file + ".tmp", file)
+  }
 } catch {}
 const then = process.argv.indexOf("--then")
 if (then > 0 && process.argv[then + 1]) {

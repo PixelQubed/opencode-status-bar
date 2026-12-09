@@ -139,6 +139,13 @@ describe("coding-agent CLIs", () => {
       expect(JSON.parse(written).rate_limits.five_hour.extra).toBeUndefined()
       const chained = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script, "--then", "node", "-e", "\"process.stdin.on('data',d=>process.stdout.write(JSON.parse(d).model.id))\""], { input, encoding: "utf8" })
       expect(chained.stdout.trim()).toBe("m")
+      // A refresh without figures (before the first response) leaves the last figures in place.
+      const last = readFileSync(join(dir, BRIDGE_FILE), "utf8")
+      const empty = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script], { input: JSON.stringify({ version: "2.1.334", model: { id: "m" } }), encoding: "utf8" })
+      expect(empty.status).toBe(0)
+      expect(readFileSync(join(dir, BRIDGE_FILE), "utf8")).toBe(last)
+      spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script], { input: "not json", encoding: "utf8" })
+      expect(readFileSync(join(dir, BRIDGE_FILE), "utf8")).toBe(last)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
