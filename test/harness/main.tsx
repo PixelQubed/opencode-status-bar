@@ -202,7 +202,8 @@ window.osb = {
   /** Loads a store as an earlier version wrote it (for migration checks). */
   load: (raw: unknown) => setStored(raw),
   stored: () => stored(),
-  resetPrefs: () => save(DEFAULT_PREFS),
+  /** Restores the defaults, with `patch` over them in the same save. */
+  resetPrefs: (patch: Partial<Prefs> = {}) => save(normalise({ ...DEFAULT_PREFS, ...patch })),
   set: (patch: Partial<Scene>) => data.set(patch),
   now: (ms: number) => data.setNow(ms),
   page: (p: "session" | "settings" | "window") => setPage(p),
@@ -211,6 +212,8 @@ window.osb = {
   historyCalls: () => historyCalls.n,
   /** Makes each history read take this long, as an RPC to the server part can. */
   historyDelay: (ms: number) => void (historyCalls.delay = ms),
+  /** What each part of the plugin holds now (timers, listeners, observers, channels, subscriptions), by ledger. */
+  diagnostics: () => diagnostics.snapshot(),
   /** Emulates Wide Mode widening a page that opted in: the settings column's width, or undefined for the app's own. */
   wide: (px?: number) => (px === undefined ? document.documentElement.style.removeProperty("--osb-h-wide") : document.documentElement.style.setProperty("--osb-h-wide", `${px}px`)),
   /** The scene's providers as the views read them, to send them back changed (new figures arriving). */
