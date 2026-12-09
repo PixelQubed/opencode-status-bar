@@ -54,6 +54,21 @@ export default {
     }
     compare("settings opened, every tab shown, closed, 10 times", a, await settle())
 
+    // A view opened again while it is still closing stays open: the end of the closing animation does not close it.
+    await page.eval(`osb.page("session")`)
+    await page.sleep(300)
+    await openAllowance(page)
+    await page.sleep(200)
+    await openAllowance(page)
+    await page.sleep(30)
+    await openAllowance(page)
+    await page.sleep(600)
+    const reopened = await page.eval("!!document.querySelector('.osb-pop')")
+    results["opened again while closing"] = { open: reopened }
+    if (!reopened) failures.push("opened again while closing: the view closed when the earlier closing animation ended")
+    await openAllowance(page)
+    await page.sleep(400)
+
     const shown = await page.eval("osb.diagnostics()")
     await page.eval("osb.setPrefs({ visible: false })")
     await page.sleep(300)

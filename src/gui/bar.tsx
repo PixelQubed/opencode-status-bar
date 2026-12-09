@@ -147,7 +147,12 @@ function BarBody(props: BarProps) {
   const [open, setOpen] = createSignal<Open | undefined>()
   const [closing, setClosing] = createSignal(false)
   createEffect(() => status.setFast(open() !== undefined))
+  // The end of a closing view's animation. Opening a view again before then cancels it, so it never closes the view
+  // opened since.
+  let cancelClose: (() => void) | undefined
   const finishClose = () => {
+    cancelClose?.()
+    cancelClose = undefined
     setClosing(false)
     setOpen(undefined)
   }
@@ -157,7 +162,7 @@ function BarBody(props: BarProps) {
     if (refocus) current.el.focus()
     if (reducedMotion()) return finishClose()
     setClosing(true)
-    ledger.timeout(finishClose, CLOSE_MS)
+    cancelClose = ledger.timeout(finishClose, CLOSE_MS)
   }
   const isOpen = (id: string) => open()?.id === id && !closing()
   const toggle = (id: string, el: HTMLElement) => {
