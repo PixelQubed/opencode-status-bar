@@ -176,7 +176,7 @@ render(
       fallback={
         <div class="osb-h-window" data-slot="settings-window-shell">
           <main class="osb-h-main">
-            <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(() => undefined)} onPreview={setPreviewing} preview={barHere} />
+            <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(() => undefined)} contrib={contrib} onPreview={setPreviewing} preview={barHere} />
           </main>
         </div>
       }
@@ -184,7 +184,7 @@ render(
     <div class="osb-h-window">
       <main class="osb-h-main">
         <Show when={page() === "settings"} fallback={<div class="osb-h-session" />}>
-          <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(() => undefined)} onPreview={setPreviewing} />
+          <SettingsView ctx={ctx} prefs={prefsStore} status={status} diag={diagnostics} extra={contrib.extra(() => undefined)} contrib={contrib} onPreview={setPreviewing} />
         </Show>
       </main>
       <div class="osb-h-bottom" data-slot="window.bottom">

@@ -149,6 +149,9 @@ export default Plugin.define({
         { id: "developer", title: ctx.t("settings.developer"), keywords: "status bar developer mode diagnostics debug telemetry sources technical" },
         { id: "hide-unavailable", title: ctx.t("settings.hideUnavailable"), keywords: "status bar hide unavailable unknown" },
         { id: "widgets-add", title: ctx.t("settings.tab.widgets"), keywords: "status bar widgets layout arrangement add remove order reorder drag move side left centre center right divider separator line spacer space gap options context branch git allowance warning gauge ring arc needle presentation compact detailed label style padding" },
+        { id: "detail-view", title: ctx.t("settings.tab.detail"), keywords: "status bar detail view popover graph chart history projection pace hover tooltip crosshair layout cards combined stacked compare width preview" },
+        { id: "detail-override-width", title: ctx.t("opt.detail.width"), keywords: "status bar detail view width wide narrow popover overrides lock" },
+        { id: "detail-override-font", title: ctx.t("settings.section.detailOverrides"), keywords: "status bar detail view font size padding spacing colour motion animation overrides lock" },
         { id: "scope", title: ctx.t("settings.scope"), keywords: "quota allowance provider" },
         { id: "stale", title: ctx.t("settings.stale"), keywords: "quota allowance stale age" },
         { id: "git-refresh", title: ctx.t("settings.gitRefresh"), keywords: "git refresh interval" },
@@ -163,6 +166,7 @@ export default Plugin.define({
           status={status}
           diag={diagnostics}
           extra={contrib.extra(forget)}
+          contrib={contrib}
           onPreview={setPreviewing}
           preview={() => <Bar ctx={ctx} status={status} prefs={prefs} openSettings={openSettings} diag={diagnostics} contrib={contrib} previewing={() => true} />}
         />

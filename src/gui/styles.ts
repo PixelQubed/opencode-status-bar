@@ -609,6 +609,18 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
+/* The Detail View tab: options beside the preview, the preview under them when the page is narrow. */
+/* The preview comes first: above the options in a narrow page, beside them (and kept in view) in a wide one. */
+.osb-dv-wrap { container-type: inline-size; }
+.osb-dv { display: flex; flex-flow: row-reverse wrap; gap: 16px 24px; align-items: flex-start; padding: 12px 0 4px; }
+.osb-dv-opts { flex: 1 1 320px; min-width: 0; }
+.osb-dv-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.osb-dv-preview { flex: 1 1 340px; min-width: 0; display: grid; justify-items: center; gap: 8px; padding: 12px; border-radius: 10px; background: ${hairline(3)}; }
+.osb-dv-preview > .osb-dv-tag { justify-self: start; }
+@container (min-width: 720px) { .osb-dv-preview { flex: 0 1 420px; position: sticky; top: 8px; } }
+.osb-dv-tag { font-size: 11px; line-height: 15px; padding: 1px 7px; border-radius: 999px; background: var(--v2-background-bg-layer-02); color: var(--v2-text-text-muted); }
+.osb-dv-tag[data-demo] { color: ${warnText}; background: color-mix(in srgb, var(--v2-state-fg-warning) 14%, transparent); }
+.osb-pop[data-static] { position: relative; z-index: auto; max-height: none; overflow: visible; animation: none; }
 .osb-pop[data-motion="off"], .osb-pop[data-motion="off"] * { animation: none !important; transition: none !important; }
 :root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot, :root[data-motion="reduce"] .osb-refresh * { animation: none !important; transition: none !important; }
 `

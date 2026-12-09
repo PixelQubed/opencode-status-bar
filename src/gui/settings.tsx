@@ -41,10 +41,12 @@ import type { Status } from "./status"
 import type { SourceHealth } from "../core/telemetry"
 import { LayoutEditor } from "./layout-editor"
 import { NoReset, Overrides } from "./widget-settings"
+import { DetailSettings } from "./detail-settings"
+import type { Contributions } from "./contrib"
 
 export const PAGE = "status-bar"
 
-export const TABS = ["widgets", "providers", "advanced"] as const
+export const TABS = ["widgets", "detail", "providers", "advanced"] as const
 export type Tab = (typeof TABS)[number]
 
 export interface PrefsStore {
@@ -75,6 +77,8 @@ export function SettingsView(props: {
   status: Status
   diag: Diagnostics
   extra?: ExtraWidgets
+  /** Contributed widgets, so the Detail View tab can preview their views. */
+  contrib?: Contributions
   onPreview?: (on: boolean) => void
   /** The bar itself, for a settings window, which has no bar of its own to preview the page's changes in. */
   preview?: () => JSX.Element
@@ -398,6 +402,9 @@ export function SettingsView(props: {
             />
           </ctx.ui.SettingsSection>
           <Overrides ctx={ctx} t={t} prefs={p} save={save} />
+        </Panel>
+        <Panel id="detail">
+          <DetailSettings ctx={ctx} t={t} prefs={p} save={save} status={props.status} contrib={props.contrib} nameOf={nameOf} />
         </Panel>
         <Panel id="providers">
           <ctx.ui.SettingsSection>
