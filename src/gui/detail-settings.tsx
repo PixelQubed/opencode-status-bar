@@ -26,6 +26,8 @@ type T = (key: string, params?: Record<string, string | number>) => string
  * Side by side: the options column at its narrowest (compact rows, a title beside its control), the gap to the preview,
  * in px, and the least the preview is scaled to fit beside them, so it stays readable and as the view is drawn.
  */
+/** The room kept between the preview and what is stuck above it, or the foot of the scrolling area, px. */
+const STICK_GAP = 12
 const OPTIONS_MIN = 256
 const GAP = 16
 const LEAST_SCALE = 0.8
@@ -112,17 +114,32 @@ export function DetailSettings(props: {
   // window's width): sticky elements before the view's ancestors and over its column (not a sidebar beside it), inside
   // the element that scrolls.
   const [stuck, setStuck] = createSignal(0)
+  // Where it sticks: below that, or, when it is taller than the room left below it, as far up as shows its foot, so
+  // every part of it can be scrolled into view (else its lower part stays out of view until the options end).
+  const [top, setTop] = createSignal<number>()
+  let side: HTMLDivElement | undefined
+  let scroller: Element | undefined
   const watched = new Set<Element>()
+  const watch = (el: Element) => {
+    if (!watched.has(el)) {
+      watched.add(el)
+      observer?.observe(el)
+    }
+  }
   const stuckAbove = () => {
     if (!grid) return 0
     const own = grid.getBoundingClientRect()
     let bottom = 0
     for (let el = grid.parentElement; el && el !== document.body; el = el.parentElement) {
-      if (/(auto|scroll)/.test(getComputedStyle(el).overflowY)) break
+      if (/(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+        scroller = el
+        watch(el)
+        break
+      }
       for (let s = el.previousElementSibling; s; s = s.previousElementSibling) {
         const css = getComputedStyle(s)
         if (css.position !== "sticky") continue
-        if (!watched.has(s)) { watched.add(s); observer?.observe(s) }
+        watch(s)
         const box = s.getBoundingClientRect()
         if (box.right <= own.left || box.left >= own.right) continue
         bottom = Math.max(bottom, (parseFloat(css.top) || 0) + box.height)
@@ -131,7 +148,11 @@ export function DetailSettings(props: {
     return Math.round(bottom)
   }
   const measure = () => {
-    setStuck(stuckAbove())
+    const above = stuckAbove()
+    setStuck(above)
+    const height = side?.offsetHeight ?? 0
+    const view = scroller?.clientHeight ?? 0
+    setTop(height > 0 && view > 0 ? Math.min(above + STICK_GAP, view - height - STICK_GAP) : undefined)
     setRoom(grid?.clientWidth ?? 0)
     // The view's own width: what it takes on screen, divided by the scale it is drawn at.
     setNeed(pop?.isConnected ? pop.getBoundingClientRect().width / shown() : 0)
@@ -139,6 +160,7 @@ export function DetailSettings(props: {
   const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure)
   onMount(() => {
     if (grid) observer?.observe(grid)
+    if (side) observer?.observe(side)
     measure()
   })
   onCleanup(() => observer?.disconnect())
@@ -170,8 +192,8 @@ export function DetailSettings(props: {
         </ui.SettingsSection>
       </div>
       {/* The options in their sections on the left, the preview in its own frame on the right (stacked when narrow). */}
-      <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined} style={stuck() ? { "--osb-dv-stuck": `${stuck()}px` } : undefined}>
-        <div class="osb-dv-preview" aria-label={t("settings.detail.preview")} role="group">
+      <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined} style={{ "--osb-dv-stuck": stuck() ? `${stuck()}px` : undefined, "--osb-dv-top": top() !== undefined ? `${top()}px` : undefined }}>
+        <div class="osb-dv-preview" ref={side} aria-label={t("settings.detail.preview")} role="group">
           <span class="osb-dv-tag" data-demo={demo() ? "" : undefined} title={demo() ? t("settings.detail.demo.tip") : t("settings.detail.live.tip")}>
             {demo() ? t("settings.detail.demo") : t("settings.detail.live")}
           </span>

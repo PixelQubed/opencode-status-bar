@@ -618,7 +618,7 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 .osb-dv-opts { grid-area: opts; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .osb-dv-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .osb-dv-preview { grid-area: preview; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 8px; }
-.osb-dv[data-beside] .osb-dv-preview { position: sticky; top: calc(var(--osb-dv-stuck, 0px) + 12px); align-self: start; }
+.osb-dv[data-beside] .osb-dv-preview { position: sticky; top: var(--osb-dv-top, calc(var(--osb-dv-stuck, 0px) + 12px)); align-self: start; }
 .osb-dv-preview > .osb-dv-tag { justify-self: start; }
 .osb-dv-fit { min-width: 0; }
 /* The options' sections: the host's sections and lists, with compact rows. Each row has its title on the left and its

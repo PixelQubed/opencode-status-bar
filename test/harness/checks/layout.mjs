@@ -86,6 +86,23 @@ export default {
       } else if (!(r.view.bottom <= r.preview.y && r.preview.bottom <= r.opts.y)) failures.push(`${c.name}: stacked, but not View, preview, options in that order`)
       results[c.name] = r
     }
+    // A window shorter than the preview: scrolled through the options, the preview's foot comes into view and stays
+    // there (it sticks higher, its top under the header), rather than staying out of view until the options end.
+    {
+      await load(page, ctx.url, { width: 1400, height: 560, page: "settings" })
+      await openTab(page, "Detail View")
+      await page.sleep(300)
+      const feet = []
+      for (const f of [0.3, 0.5, 0.7]) {
+        await page.eval(`(() => { const m = document.querySelector(".osb-h-main"), g = document.querySelector(".osb-dv"); m.scrollTop += g.getBoundingClientRect().top - m.getBoundingClientRect().top + f_ * (g.offsetHeight - m.clientHeight) })()`.replace("f_", String(f)))
+        await page.sleep(200)
+        feet.push(await page.eval(`(() => { const m = document.querySelector(".osb-h-main").getBoundingClientRect(), p = document.querySelector(".osb-dv-preview").getBoundingClientRect(); return { taller: p.height > m.height - 100, foot: Math.round(m.bottom - p.bottom) } })()`))
+      }
+      results.shortWindow = feet
+      if (!feet[0].taller) failures.push("short window: the preview fits, so this case checks nothing (make the window shorter)")
+      for (const [i, s] of feet.entries()) if (s.foot < 0) failures.push(`short window, scrolled ${[30, 50, 70][i]} %: the preview's foot is ${-s.foot}px out of view`)
+      await page.shot(ctx.file("layout-short-window.png"))
+    }
     // Inactive tabs: their rows stay in the page for the host's settings search, the Detail View preview draws only while
     // its tab is shown, a row the search marks brings its tab forward, and the arrow keys move between tabs.
     {
