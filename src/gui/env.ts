@@ -147,4 +147,4 @@ const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b
 export type Env = ReturnType<typeof createEnv>
 
 export const toneOf = (state: AllowanceState): Tone =>
-  state === "exhausted" ? "danger" : state === "warning" ? "warning" : state === "stale" || state === "unknown" ? "muted" : undefined
+  state === "exhausted" ? "danger" : state === "warning" ? "warning" : state === "stale" || state === "expired" || state === "unknown" ? "muted" : undefined

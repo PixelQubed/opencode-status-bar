@@ -4,10 +4,10 @@
  */
 import { For, Match, Show, Switch, createMemo, createSignal, type JSX } from "solid-js"
 import { ordered, type AllowanceWindow } from "../../core/allowance"
-import { noHistory, timeline, type Reading, type Timeline } from "../../core/chart"
+import { emptyTimeline, noHistory, stillTimeline, timeline, type Reading, type Timeline } from "../../core/chart"
 import { OVER_TIME_STYLES, TIME_STYLES } from "../../core/detail-options"
 import { age, clock, countdown, pct } from "../../core/format"
-import { periodFits, type Period } from "../../core/history"
+import { lengthOf, periodFits, type Period } from "../../core/history"
 import { basisOf } from "../../core/provenance"
 import { Row } from "../parts"
 import type { ProviderView } from "../status"
@@ -38,8 +38,8 @@ export const EachWindow = (p: { provider: ProviderView; children: (w: () => Allo
 }
 
 /** A graph's room, empty, while the history it will draw is on its way. */
-export const GraphRoom = (p: { height: number }) => (
-  <div class="osb-graph" aria-busy="true">
+export const GraphRoom = (p: { height: number; busy?: boolean }) => (
+  <div class="osb-graph" aria-busy={p.busy === false ? undefined : "true"}>
     <div class="osb-graph-area" style={{ height: `${p.height}px` }} />
   </div>
 )
@@ -74,10 +74,23 @@ export function createWindowViews(scope: DetailScope) {
   const toneOfWindow = (state: string) => (state === "exhausted" ? "danger" : state === "warning" ? "warning" : state === "ok" ? "success" : undefined)
   /** A window that can be graphed now: a share, a reset ahead, not stale. */
   const live = (w: AllowanceWindow, id: string) => w.usedPercent !== undefined && w.resetsAt !== undefined && w.resetsAt > status.now() && env.stateOf(w, id) !== "stale"
-  const timelineOf = (w: AllowanceWindow, id: string, period: Period | undefined): Timeline | undefined =>
-    period && live(w, id) && periodFits(period, w, status.now()) ? timeline(period, w.usedPercent!, w.observedAt, status.now()) : undefined
-  /** Why a window has no graph: its own reason, or a server part from before 1.1.0, which keeps no history. */
+  /** A window in its current period: a share and a reset ahead, stale or not. */
+  const current = (w: AllowanceWindow) => w.usedPercent !== undefined && w.resetsAt !== undefined && w.resetsAt > status.now()
+  /** The window's period as recorded; a stale window's as far as it was seen, with no pace read from it. */
+  const timelineOf = (w: AllowanceWindow, id: string, period: Period | undefined): Timeline | undefined => {
+    if (!period || !current(w) || !periodFits(period, w, status.now())) return undefined
+    const tl = timeline(period, w.usedPercent!, w.observedAt, status.now())
+    return env.stateOf(w, id) === "stale" ? stillTimeline(tl) : tl
+  }
+  /** A current window's period with nothing recorded, for the chosen style to draw empty, where its length is known. */
+  const emptyOf = (w: AllowanceWindow): Timeline | undefined => {
+    const length = lengthOf(w)
+    return current(w) && length !== undefined ? emptyTimeline(w.resetsAt!, length, status.now()) : undefined
+  }
+  /** Why a window has no graph: its own reason, or a server part from before 1.1.0, which keeps no history. A window that
+   *  has reset since it was seen says so in its reset line. */
   const whyNone = (w: AllowanceWindow, period: Period | undefined): string | undefined => {
+    if (w.resetsAt !== undefined && w.resetsAt <= status.now()) return undefined
     const why = noHistory(w, period, demo())
     if (!why) return undefined
     if (why === "no-period" && !status.serverCurrent()) return t("chart.none.server")
@@ -86,7 +99,7 @@ export function createWindowViews(scope: DetailScope) {
   /** Where the pace leads, in words; the projection is labelled as one. */
   const interpretation = (tl: Timeline | undefined, left: boolean) => {
     const p = tl?.projection
-    if (!tl) return undefined
+    if (!tl || tl.stale) return undefined
     if (!p) return t("chart.early")
     if (p.runsOutAt !== undefined && p.runsOutAt < tl.end) {
       return p.runsOutAt <= status.now() ? t("chart.out") : t("chart.runsOut", { time: countdown(p.runsOutAt - status.now()), clock: clock(p.runsOutAt, status.now(), locale()) })
@@ -130,10 +143,21 @@ export function createWindowViews(scope: DetailScope) {
     const g = () => look.graph(d.id)
     const tl = createMemo(() => timelineOf(w(), d.id, d.period))
     const series = (): Series | undefined => (tl() ? { key: w().id, name: env.windowName(w()), timeline: tl()! } : undefined)
+    // With nothing recorded for its period, the chosen style is still drawn: the period empty (axes, markers and the
+    // even pace), with the reason beneath, rather than the share as a bar as if another style were chosen.
+    const empty = createMemo((): Series | undefined => {
+      if (tl()) return undefined
+      const span = emptyOf(w())
+      return span ? { key: w().id, name: env.windowName(w()), timeline: span } : undefined
+    })
     // The moment the pointer is on in the graph: the window's figure shows the share then, said as what it is.
     const [reading, setReading] = createSignal<Reading | undefined>()
     const shown = (used: number) => pct(Math.round((g().left ? 100 - used : used) * 10) / 10, locale())
+    // A window that has reset since it was seen: its last figure is of a period that is over, so nothing is said of
+    // now (its history stays; its reset line says why).
+    const expired = () => state() === "expired"
     const figure = () => {
+      if (expired()) return t("na")
       const r = reading()
       if (r?.kind === "none") return t("na")
       if (r?.used !== undefined) return t(g().left ? "allowance.left" : "allowance.used", { value: shown(r.used) })
@@ -155,7 +179,12 @@ export function createWindowViews(scope: DetailScope) {
             <span class="osb-tag">{t(`allowance.basis.${basisOf(w())}`)}</span>
           </Show>
           <StateBadge state={state()} tone={tone()} />
-          <Show when={style() === "sparkline" && series()}>{s => <Sparkline series={s()} look={g()} label={summary() ?? env.windowName(w())} />}</Show>
+          <Show when={style() === "sparkline" && w().usedPercent !== undefined}>
+            {/* An expired window's sparkline is its slot, empty: `empty()` needs a current period. */}
+            <Show when={series() ?? empty()} fallback={<svg class="osb-spark" width="64" height="16" viewBox="0 0 64 16" aria-hidden="true" />}>
+              {s => <Sparkline series={s()} look={g()} label={summary() ?? env.windowName(w())} />}
+            </Show>
+          </Show>
           <span data-point={reading()?.kind}>{figure()}</span>
         </div>
         <Show when={w().usedPercent !== undefined}>
@@ -166,7 +195,13 @@ export function createWindowViews(scope: DetailScope) {
             <Match when={waiting()}>
               <GraphRoom height={g().height} />
             </Match>
-            <Match when={style() !== "sparkline" || !series()}>
+            <Match when={OVER_TIME_STYLES.includes(style()) && empty()}>
+              {s => <PeriodGraph env={env} series={[s()]} look={g()} axis="time" hover={d.hover} onRead={r => setReading(r?.[0])} label={env.windowName(w())} demo={demo()} />}
+            </Match>
+            <Match when={OVER_TIME_STYLES.includes(style())}>
+              <GraphRoom height={g().height} busy={false} />
+            </Match>
+            <Match when={!TIME_STYLES.includes(style()) && !expired()}>
               <ShareBar id={d.id} value={g().left ? 100 - w().usedPercent! : w().usedPercent!} muted={state() === "stale"} />
             </Match>
           </Switch>

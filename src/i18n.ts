@@ -435,6 +435,7 @@ const en = {
   "allowance.otherAccounts.one": "Figures for {{count}} other account are kept and shown when you switch to it.",
   "allowance.otherAccounts.other": "Figures for {{count}} other accounts are kept and shown when you switch to them.",
   "allowance.state.stale": "Stale",
+  "allowance.state.expired": "Expired",
   "allowance.state.exhausted": "Exhausted",
   "allowance.state.warning": "Near limit",
   "allowance.state.unknown": "Unknown",

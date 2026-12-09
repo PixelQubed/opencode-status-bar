@@ -6,7 +6,7 @@ const now = Date.UTC(2026, 11, 5, 12, 0, 0)
 const opts = { now, staleAfterMs: 30 * 60_000, warnAt: 80 }
 const w = (over: Partial<AllowanceWindow>): AllowanceWindow => ({ id: "x", kind: "five-hour", observedAt: now, source: "response-headers", fields: [], ...over })
 
-describe("classification keeps unknown, stale and exhausted apart", () => {
+describe("classification keeps unknown, expired, stale and exhausted apart", () => {
   test("nothing observed is unknown", () => expect(classify(undefined, opts)).toBe("unknown"))
   test("a window without a figure or status is unknown", () => expect(classify(w({}), opts)).toBe("unknown"))
   test("ok below the threshold", () => expect(classify(w({ usedPercent: 10 }), opts)).toBe("ok"))
@@ -22,8 +22,37 @@ describe("classification keeps unknown, stale and exhausted apart", () => {
   test("stale when old, even if it said exhausted", () => {
     expect(classify(w({ usedPercent: 100, observedAt: now - 31 * 60_000 }), opts)).toBe("stale")
   })
-  test("stale once the window has reset since it was observed", () => {
-    expect(classify(w({ limited: true, resetsAt: now - 1 }), opts)).toBe("stale")
+  test("expired once the window has reset since it was observed, whatever it said: never ok or exhausted", () => {
+    expect(classify(w({ limited: true, resetsAt: now - 1 }), opts)).toBe("expired")
+    expect(classify(w({ usedPercent: 0, resetsAt: now - 1 }), opts)).toBe("expired")
+    expect(classify(w({ usedPercent: 53, resetsAt: now - 1, observedAt: now - 2 * 86_400_000 }), opts)).toBe("expired")
+    // Its reset still ahead, an old figure is stale, not expired.
+    expect(classify(w({ usedPercent: 23, resetsAt: now + 3_600_000, observedAt: now - 2 * 86_400_000 }), opts)).toBe("stale")
+  })
+  test("an expired window never leads a current one, even a stale one", () => {
+    const windows = [w({ id: "5h", usedPercent: 90, resetsAt: now - 1 }), w({ id: "7d", kind: "weekly", usedPercent: 23, resetsAt: now + 86_400_000, observedAt: now - 2 * 86_400_000 })]
+    expect(headline(windows, opts)!.id).toBe("7d")
+  })
+})
+
+describe("a fresh figure refreshes its window even when the share is unchanged", () => {
+  test("the same share read again moves the observation on, and the window is no longer stale", () => {
+    const store = new TelemetryStore()
+    const account = { key: "" }
+    const at = now - 2 * 86_400_000
+    store.observe("anthropic", account, { windows: [w({ id: "5h", usedPercent: 40, resetsAt: now + 3_600_000, observedAt: at })] }, at)
+    expect(classify(store.find("anthropic", "")!.windows[0], opts)).toBe("stale")
+    expect(store.observe("anthropic", account, { windows: [w({ id: "5h", usedPercent: 40, resetsAt: now + 3_600_000, observedAt: now })] }, now)).toBe(true)
+    const seen = store.find("anthropic", "")!
+    expect(seen.windows[0]!.observedAt).toBe(now)
+    expect(seen.updatedAt).toBe(now)
+    expect(classify(seen.windows[0], opts)).toBe("ok")
+  })
+  test("an older reading never replaces a newer one", () => {
+    const store = new TelemetryStore()
+    store.observe("anthropic", { key: "" }, { windows: [w({ id: "5h", usedPercent: 40, observedAt: now })] }, now)
+    store.observe("anthropic", { key: "" }, { windows: [w({ id: "5h", usedPercent: 10, observedAt: now - 60_000 })] }, now)
+    expect(store.find("anthropic", "")!.windows[0]!.usedPercent).toBe(40)
   })
 })
 

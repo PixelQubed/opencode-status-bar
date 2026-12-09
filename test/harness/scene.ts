@@ -35,8 +35,9 @@ function sampleHistory(windows: readonly AllowanceWindow[], now: number): Record
   return out
 }
 
-/** How often the views asked for history: pointing at a graph must not ask again. */
-export const historyCalls = { n: 0, delay: 0 }
+/** How often the views asked for history: pointing at a graph must not ask again. `without`: window ids the server part
+ *  has recorded nothing for, as for a window not seen since history began. */
+export const historyCalls = { n: 0, delay: 0, without: new Set<string>() }
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -167,7 +168,9 @@ export function scene() {
       historyCalls.n += 1
       // As slow as the plugin's server part can be over RPC, when a check sets it.
       if (historyCalls.delay > 0) await new Promise(done => setTimeout(done, historyCalls.delay))
-      return sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())
+      const periods = sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())
+      for (const w of historyCalls.without) delete periods[w]
+      return periods
     },
     link: () => "ready",
     capture: () => true,

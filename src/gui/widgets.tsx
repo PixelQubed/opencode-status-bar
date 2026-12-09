@@ -769,13 +769,13 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
             <Show when={o("percent") === true || gauge() === "none" || meters().length === 0}>
               <Show
                 when={env.detailedFor(id) && !metersGone() && meters().length > 1}
-                fallback={<Tick value={value()} stale={state() === "stale"} reserve />}
+                fallback={<Tick value={value()} stale={state() === "stale" || state() === "expired"} reserve />}
               >
                 <Tick
                   value={meters()
                     .map(w => `${o("labels") === false ? "" : `${short(w)} `}${pct(env.shown(w.usedPercent!, id), locale())}`)
                     .join(" · ")}
-                  stale={state() === "stale"}
+                  stale={state() === "stale" || state() === "expired"}
                 />
               </Show>
             </Show>

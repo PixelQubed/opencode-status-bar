@@ -106,7 +106,7 @@ test("every widget and window kind has copy", () => {
     expect(en[`widget.${id}.description`]).toBeDefined()
   }
   for (const kind of ["five-hour", "daily", "weekly", "monthly", "rolling", "minute", "cooldown", "budget", "other"]) expect(en[`kind.${kind}`]).toBeDefined()
-  for (const state of ["stale", "exhausted", "warning", "unknown", "ok"]) expect(en[`allowance.state.${state}`]).toBeDefined()
+  for (const state of ["expired", "stale", "exhausted", "warning", "unknown", "ok"]) expect(en[`allowance.state.${state}`]).toBeDefined()
   for (const source of ["response-headers", "socket-frame", "opencode-usage", "acp-cooldown"]) expect(en[`allowance.source.${source}`]).toBeDefined()
 })
 

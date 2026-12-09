@@ -250,6 +250,8 @@ window.osb = {
   historyCalls: () => historyCalls.n,
   /** Makes each history read take this long, as an RPC to the server part can. */
   historyDelay: (ms: number) => void (historyCalls.delay = ms),
+  /** Window ids whose history the server part returns nothing for (an empty list: every window has history). */
+  withoutHistory: (ids: string[]) => void (historyCalls.without = new Set(ids)),
   /** What each part of the plugin holds now (timers, listeners, observers, channels, subscriptions), by ledger. */
   diagnostics: () => diagnostics.snapshot(),
   /** Emulates Wide Mode widening a page that opted in: the settings column's width, or undefined for the app's own. */

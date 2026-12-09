@@ -125,13 +125,15 @@ export interface ActiveResultView {
 
 /**
  * What the bar says about a window.
- * - `unknown`: no figure was ever reported.
- * - `stale`: the figure is older than the stale limit, or the window has reset since it was observed.
+ * - `unknown`: no figure was ever reported (unavailable).
+ * - `expired`: the window has reset since its figure was observed: the figure describes a window that is over, and the
+ *   current share is unknown until a new figure arrives (a reset never means the whole allowance is left).
+ * - `stale`: the figure is older than the stale limit, its window still running.
  * - `exhausted`: the provider reported it exhausted, rejecting, or at 100 %.
  * - `warning`: at or above the warning threshold, or the provider said it is close.
  * - `ok`: reported and below the threshold.
  */
-export type AllowanceState = "unknown" | "stale" | "exhausted" | "warning" | "ok"
+export type AllowanceState = "unknown" | "expired" | "stale" | "exhausted" | "warning" | "ok"
 
 export interface ClassifyOptions {
   readonly now: number
@@ -142,7 +144,7 @@ export interface ClassifyOptions {
 export function classify(window: AllowanceWindow | undefined, options: ClassifyOptions): AllowanceState {
   if (!window) return "unknown"
   // A window that has reset since it was observed no longer describes the present, whatever it said.
-  if (window.resetsAt !== undefined && window.resetsAt <= options.now) return "stale"
+  if (window.resetsAt !== undefined && window.resetsAt <= options.now) return "expired"
   if (options.now - window.observedAt > options.staleAfterMs) return "stale"
   if (window.limited || (window.usedPercent !== undefined && window.usedPercent >= 100) || window.remaining === 0) return "exhausted"
   if (window.usedPercent === undefined && window.status === undefined) return "unknown"
@@ -168,7 +170,7 @@ export function hasReset(window: AllowanceWindow, now: number): boolean {
 }
 
 /** Severity order for choosing what a compact chip shows first. */
-const rank: Record<AllowanceState, number> = { exhausted: 4, warning: 3, ok: 2, stale: 1, unknown: 0 }
+const rank: Record<AllowanceState, number> = { exhausted: 4, warning: 3, ok: 2, stale: 1, expired: 0, unknown: 0 }
 
 /**
  * The window a compact chip leads with: the most severe current one, then the most used, then the shortest. A window

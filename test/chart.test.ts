@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { evenAt, fractionOf, noHistory, pointerFraction, readAt, settle, timeAt, timeline } from "../src/core/chart"
+import { emptyTimeline, evenAt, fractionOf, noHistory, pointerFraction, readAt, settle, stillTimeline, timeAt, timeline } from "../src/core/chart"
 
 const H = 3_600_000
 // A five-hour period that started at 0 and resets at 5 h; observations at 1 h (10 %) and 2 h (20 %), now 3 h at 30 %.
@@ -75,5 +75,27 @@ describe("why a window has no graph", () => {
     expect(noHistory({ usedPercent: 3 }, undefined, false)).toBe("no-reset")
     expect(noHistory({ resetsAt: 1, usedPercent: 3 }, undefined, false)).toBe("no-period")
     expect(noHistory({ resetsAt: 1, usedPercent: 3 }, period, false)).toBeUndefined()
+  })
+})
+
+describe("a graph for a stale window or one with nothing recorded", () => {
+  test("a stale window keeps what was recorded, ends at its last observation and projects nothing", () => {
+    // Observed at 3 h; now 4.5 h, past the stale limit.
+    const still = stillTimeline(timeline(period, 30, 3 * H, 4.5 * H))
+    expect(still.samples.map(s => s.used)).toEqual([10, 20, 30])
+    expect(still.now).toBe(3 * H)
+    expect(still.projection).toBeUndefined()
+    expect(still.projectionEnd).toBeUndefined()
+    expect(still.stale).toBe(true)
+    // Past its last observation nothing is read, neither held nor projected.
+    expect(readAt(still, 4 * H).kind).toBe("none")
+    expect(readAt(still, 2 * H)).toMatchObject({ kind: "recorded", used: 20 })
+  })
+  test("an empty period spans the window's length up to its reset, with nothing in it", () => {
+    const empty = emptyTimeline(5 * H, 5 * H, 2 * H)
+    expect([empty.start, empty.end, empty.now, empty.samples.length, empty.startKnown]).toEqual([0, 5 * H, 2 * H, 0, true])
+    expect(empty.projection).toBeUndefined()
+    expect(readAt(empty, 1 * H).kind).toBe("none")
+    expect(emptyTimeline(5 * H, 5 * H, 9 * H).now).toBe(5 * H)
   })
 })

@@ -38,6 +38,8 @@ export interface Timeline {
   readonly projectionEnd?: Sample
   /** Whether the period's start is known (else the graph starts at the first observation). */
   readonly startKnown: boolean
+  /** The figure is stale: the history is drawn as recorded, up to its last observation, with no pace read from it. */
+  readonly stale?: boolean
 }
 
 /** A window's period as a graph reads it: its span, its observations with the latest figure, and the projection. */
@@ -58,6 +60,21 @@ export function timeline(period: Period, used: number, observedAt: number, now: 
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const r1 = (v: number) => Math.round(v * 10) / 10
+
+/**
+ * A stale window's period: what was recorded, ending at its last observation (`now` there, so nothing is drawn as held
+ * since), and no projection, since a pace read from an old figure would say nothing about now.
+ */
+export function stillTimeline(t: Timeline): Timeline {
+  const last = t.samples.at(-1)?.at ?? t.start
+  return { ...t, now: Math.min(Math.max(last, t.start), t.end), projection: undefined, projectionEnd: undefined, stale: true }
+}
+
+/** A window's current period with nothing recorded in it, for a graph to draw empty: its span, from its length. */
+export function emptyTimeline(resetsAt: number, length: number, now: number): Timeline {
+  const start = resetsAt - length
+  return { start, end: resetsAt, now: Math.min(Math.max(now, start), resetsAt), samples: [], startKnown: true }
+}
 
 /** The moment at a fraction (0 to 1) of the period, and back. */
 export const timeAt = (t: Pick<Timeline, "start" | "end">, fraction: number) => t.start + clamp(fraction, 0, 1) * (t.end - t.start)
