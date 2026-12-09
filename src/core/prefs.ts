@@ -29,9 +29,13 @@
  * settings and changes nothing else.
  */
 
+import { cleanFont, MAX_FONT } from "./font-name"
 import { GAUGE_STYLES, singleOf, type GaugeStyle } from "./gauge"
 import { normaliseDetailDefaults, normaliseDetailEnforced, normaliseDetailOptions } from "./detail-options"
 import { definitionsFor, globalValue, normaliseDefaults, normaliseEnforced, normaliseOptions, optionOf, setOption, type WidgetOptions } from "./widget-options"
+
+/** A custom font list (font-name.ts): names only, comma-separated, bounded; exported here for the modules that use it. */
+export { cleanFont, MAX_FONT }
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
 export type WidgetId = (typeof WIDGETS)[number]
@@ -74,8 +78,6 @@ export type Gauge = GaugeStyle
  * is a font the user names (installed on the computer), with the app's own type after it for anything it lacks.
  */
 export const TYPEFACES = ["host", "mono", "custom"] as const
-/** The longest custom font list kept. */
-export const MAX_FONT = 120
 /** Before 1.1.0 size, spacing and ring weight were a few fixed steps; they are now percentages (see `barMetrics`). */
 export const SIZES = ["small", "medium", "large"] as const
 export const SPACINGS = ["tight", "normal", "loose"] as const
@@ -417,17 +419,6 @@ function migrateBarWide(g: BarWide, options: Record<string, WidgetOptions>, raw:
   return normaliseOptions(out)
 }
 
-/** A custom font list: names only (letters, digits, spaces, dashes, dots, underscores), comma-separated, bounded. */
-export function cleanFont(value: unknown): string {
-  if (typeof value !== "string") return ""
-  return value
-    .split(",")
-    .map(name => name.replace(/["']/g, "").replace(/[^\p{L}\p{N} ._-]+/gu, " ").replace(/\s+/g, " ").trim())
-    .filter(Boolean)
-    .slice(0, 6)
-    .join(", ")
-    .slice(0, MAX_FONT)
-}
 const GENERIC_FONTS = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "math", "emoji"])
 /** The CSS font list for a custom font: each name quoted (generic families as they are), then the app's own type. */
 export function fontStack(font: string): string | undefined {

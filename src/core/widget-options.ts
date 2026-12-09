@@ -21,13 +21,11 @@
  */
 import { COLOURS, GAUGE_STYLES, SINGLE_STYLES } from "./gauge"
 import type { Keep, Yield } from "./layout"
-import { MAX_FONT, PROVIDER_STYLES, cleanFont, shownIds, type Prefs } from "./prefs"
+import { bool, choice, createOptionSpace, familyOfList, font, range, type Family, type OptionDef, type OptionValue } from "./option-space"
+import { PROVIDER_STYLES, shownIds, type Prefs } from "./prefs"
 
-export type OptionValue = string | number | boolean
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v)
-}
-export type WidgetOptions = Readonly<Record<string, OptionValue>>
+// The rules both option spaces share live in option-space.ts; these names are kept for the modules that use them.
+export { isFontValue, resetOptions, setOption, type OptionDef, type OptionValue, type WidgetOptions } from "./option-space"
 
 /**
  * How much a widget says. Standard: icons and values. Detailed: text labels and secondary figures as well. Compact:
@@ -39,74 +37,22 @@ export type Presentation = (typeof PRESENTATIONS)[number]
 export const YIELDS = ["normal", "early", "late", "never"] as const satisfies readonly Yield[]
 export const KEEPS = ["auto", "pinned", "high", "medium", "low"] as const satisfies readonly Keep[]
 
-export interface OptionDef {
-  readonly key: string
-  /** A switch, one of a few choices, a percentage on a slider, or a font (`host`, `mono` or font names). */
-  readonly kind: "bool" | "choice" | "range" | "font"
-  readonly choices?: readonly OptionValue[]
-  /** For a slider: its range and step. */
-  readonly range?: { readonly min: number; readonly max: number; readonly step: number }
-  /** What a slider's figure counts: a percentage (the default), pixels, or a number of things. */
-  readonly unit?: "%" | "px" | "count"
-  /** Whether the option applies, given the widget's other options (a gauge's shape, say); settings list only those. */
-  readonly when?: (option: (key: string) => OptionValue | undefined) => boolean
-  /** The value while the user has not chosen one: usually read from the global settings. */
-  default(prefs: Prefs): OptionValue
-  /** Whether that default is one of the bar's own settings (else a fixed value). */
-  readonly follows: boolean
-  /** The settings group it is listed under. */
-  readonly group: "show" | "gauge" | "layout" | "judge"
-}
-
-const bool = (key: string, group: OptionDef["group"], d: boolean | ((p: Prefs) => boolean), when?: OptionDef["when"]): OptionDef => ({
-  key,
-  kind: "bool",
-  when,
-  group,
-  default: typeof d === "function" ? d : () => d,
-  follows: typeof d === "function",
-})
-/** `choices` may be a function, read when used: prefs.ts imports this module, so its lists are not there yet at load. */
-const choice = <T extends OptionValue>(key: string, group: OptionDef["group"], choices: readonly T[] | (() => readonly T[]), d: T | ((p: Prefs) => T), when?: OptionDef["when"]): OptionDef => ({
-  key,
-  kind: "choice",
-  when,
-  get choices() {
-    return typeof choices === "function" ? choices() : choices
-  },
-  group,
-  default: typeof d === "function" ? (d as (p: Prefs) => T) : () => d,
-  follows: typeof d === "function",
-})
-
 /** Every widget, built-in or contributed, has a presentation, listed first: it decides which details there are. */
 export const PRESENTATION_OPTION: OptionDef = choice("presentation", "show", PRESENTATIONS, "standard")
 /** How a widget's small text labels read; they show only in the detailed presentation. */
 export const LABEL_CASE_OPTION: OptionDef = choice("labelCase", "show", ["sentence", "upper"] as const, "sentence", o => o("presentation") === "detailed")
 /** A widget's type: the app's own (`host`), its code font (`mono`), or fonts installed on the computer, by name. */
-export const FONT_OPTION: OptionDef = { key: "font", kind: "font", group: "show", default: () => "host", follows: false }
+export const FONT_OPTION: OptionDef = font("font", "show")
 /** A widget's size: its type and gauges, in percent of the medium size (90 % and 110 % were Small and Large). */
-export const SCALE_OPTION: OptionDef = { key: "scale", kind: "range", range: { min: 80, max: 130, step: 1 }, unit: "%", group: "show", default: () => 100, follows: false }
+export const SCALE_OPTION: OptionDef = range("scale", "show", 80, 130, 1, 100, "%")
 /** Every widget, built-in or contributed, has these. */
 export const LAYOUT_OPTIONS: readonly OptionDef[] = [
   // The room inside the widget, around and between its parts, in percent of the normal room.
-  { key: "padding", kind: "range", range: { min: 0, max: 200, step: 5 }, unit: "%", group: "layout", default: () => 100, follows: false },
+  range("padding", "layout", 0, 200, 5, 100, "%"),
   // When the window is too narrow: when its details give way, and when the whole widget moves to the "…" menu.
   choice("yield", "layout", YIELDS, "normal"),
   choice("keep", "layout", KEEPS, "auto"),
 ]
-
-/** A figure on a slider, with a fixed default: a percentage unless `unit` says otherwise. */
-const range = (key: string, group: OptionDef["group"], min: number, max: number, step: number, d: number, unit?: OptionDef["unit"], when?: OptionDef["when"]): OptionDef => ({
-  key,
-  kind: "range",
-  range: { min, max, step },
-  unit,
-  when,
-  group,
-  default: () => d,
-  follows: false,
-})
 
 /** The gauge styles an option applies to. */
 const drawnAs =
@@ -233,8 +179,8 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
  * unknown ids (contributions) only the options every widget has.
  */
 export const familyOf = (id: string) => (id.startsWith("allowance:") ? "allowance" : id.startsWith("divider:") ? "divider" : id.startsWith("spacer:") ? "spacer" : id)
-/** Each family's definitions, in order and by key, built once: definitions never change while the plugin runs. */
-type Family = { readonly list: readonly OptionDef[]; readonly byKey: ReadonlyMap<string, OptionDef> }
+
+/** Each family's definitions, built once: definitions never change while the plugin runs. */
 const built = new Map<string, Family>()
 function familyFor(id: string): Family {
   const family = familyOf(id)
@@ -242,17 +188,15 @@ function familyFor(id: string): Family {
   const name = family === "divider" || family === "spacer" || WIDGET_OPTIONS[family] ? family : ""
   let out = built.get(name)
   if (!out) {
-    const list =
+    out = familyOfList(
       name === "divider" ? DIVIDER_OPTIONS
       : name === "spacer" ? SPACER_OPTIONS
-      : [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS[name] ?? []), ...LAYOUT_OPTIONS]
-    out = { list, byKey: new Map(list.map(d => [d.key, d])) }
+      : [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS[name] ?? []), ...LAYOUT_OPTIONS],
+    )
     built.set(name, out)
   }
   return out
 }
-export const definitionsFor = (id: string): readonly OptionDef[] => familyFor(id).list
-
 /**
  * The options every widget can take from the defaults for every widget, and that can be enforced: those widgets share,
  * with the same default everywhere. Each is listed with the definition the defaults use; a widget whose own option
@@ -263,86 +207,38 @@ export type GlobalKey = (typeof GLOBAL_KEYS)[number]
 export const isGlobalKey = (key: string): key is GlobalKey => (GLOBAL_KEYS as readonly string[]).includes(key)
 /** The definitions the defaults for every widget list, in order: the allowances' for the gauge (every style). */
 let globals: readonly OptionDef[] | undefined
-let globalByKey: ReadonlyMap<string, OptionDef> | undefined
 export function globalDefinitions(): readonly OptionDef[] {
   const pool = [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS.allowance ?? []), ...LAYOUT_OPTIONS]
   return (globals ??= GLOBAL_KEYS.map(key => pool.find(d => d.key === key)!).filter(Boolean))
 }
-const globalDefinition = (key: string) => (globalByKey ??= new Map(globalDefinitions().map(d => [d.key, d]))).get(key)
+
+/** The widgets' option space: their choices, the defaults for every widget and the options enforced for every widget. */
+export const WIDGETS_SPACE = createOptionSpace({
+  stored: { options: "widgetOptions", defaults: "widgetDefaults", enforced: "widgetEnforced" },
+  familyOf,
+  definitions: familyFor,
+  globals: globalDefinitions,
+  // Placed dividers and spacers have their own options only.
+  takesGlobals: id => familyOf(id) !== "divider" && familyOf(id) !== "spacer",
+})
+
+export const definitionsFor = WIDGETS_SPACE.definitionsFor
 /** The value the defaults for every widget give an option, when they give one. */
-export function globalOf(prefs: Prefs, key: string): OptionValue | undefined {
-  const def = globalDefinition(key)
-  const value = prefs.widgetDefaults?.[key]
-  return def && value !== undefined && valid(def, value) ? value : undefined
-}
+export const globalOf = WIDGETS_SPACE.globalOf
 /** The value every widget is given for a shared option, unless it has its own: the default set in Overrides, else the option's own. */
-export function globalValue(prefs: Prefs, key: string): OptionValue | undefined {
-  return globalOf(prefs, key) ?? globalDefinition(key)?.default(prefs)
-}
-/** Whether a font option's value is one the bar can use: the app's type, its code font, or cleaned font names. */
-export const isFontValue = (value: unknown): value is string =>
-  value === "host" || value === "mono" || (typeof value === "string" && value.length > 0 && value.length <= MAX_FONT && cleanFont(value) === value)
+export const globalValue = WIDGETS_SPACE.globalValue
 /** Whether an option is enforced for every widget (and has a default to enforce). */
-export const isEnforced = (prefs: Prefs, key: string) => isGlobalKey(key) && (prefs.widgetEnforced ?? []).includes(key)
-const definition = (id: string, key: string) => familyFor(id).byKey.get(key)
-
-const valid = (def: OptionDef, value: unknown): value is OptionValue => {
-  if (def.kind === "bool") return typeof value === "boolean"
-  if (def.kind === "font") return isFontValue(value)
-  if (def.kind === "range") {
-    const r = def.range!
-    return typeof value === "number" && Number.isInteger(value) && value >= r.min && value <= r.max && (value - r.min) % r.step === 0
-  }
-  return (def.choices ?? []).includes(value as OptionValue)
-}
-
-/** The value every widget is given for an option, where it applies to this one: an enforced or a default one. */
-function shared(prefs: Prefs, id: string, def: OptionDef): OptionValue | undefined {
-  if (familyOf(id) === "divider" || familyOf(id) === "spacer" || !isGlobalKey(def.key)) return undefined
-  const value = globalOf(prefs, def.key) ?? (isEnforced(prefs, def.key) ? globalDefinition(def.key)!.default(prefs) : undefined)
-  return value !== undefined && valid(def, value) ? value : undefined
-}
-
+export const isEnforced = WIDGETS_SPACE.isEnforced
 /**
  * The value of one option for one widget: the value enforced for every widget, else the widget's own choice, else
  * (for one provider's allowance) the choice for every allowance, else the default for every widget, else the option's
  * own default.
  */
-export function optionOf(prefs: Prefs, id: string, key: string): OptionValue | undefined {
-  let values = resolved.get(prefs)
-  if (!values) resolved.set(prefs, (values = new Map()))
-  const at = `${id}\n${key}`
-  if (values.has(at)) return values.get(at)
-  const value = resolve(prefs, id, key)
-  values.set(at, value)
-  return value
-}
-
-/**
- * Resolved options by the preferences they were resolved from. Preferences are never changed in place (prefs.ts), so a
- * value holds for as long as its Prefs object is current; a change makes a new Prefs, which starts afresh.
- */
-const resolved = new WeakMap<Prefs, Map<string, OptionValue | undefined>>()
-
-function resolve(prefs: Prefs, id: string, key: string): OptionValue | undefined {
-  const def = definition(id, key)
-  if (!def) return undefined
-  const every = shared(prefs, id, def)
-  if (every !== undefined && isEnforced(prefs, key)) return every
-  const all = prefs.widgetOptions ?? {}
-  const own = all[id]?.[key]
-  if (own !== undefined && valid(def, own)) return own
-  if (id !== familyOf(id)) {
-    const family = all[familyOf(id)]?.[key]
-    if (family !== undefined && valid(def, family)) return family
-  }
-  return every ?? def.default(prefs)
-}
-
+export const optionOf = WIDGETS_SPACE.optionOf
+/** Where an option's value comes from: enforced, the widget's own choice, all allowances' choice, the defaults for every widget, or the option's own default. */
+export const sourceOf = WIDGETS_SPACE.sourceOf
 /** Whether an option applies to a widget as its other options stand (settings list only those). */
-export function applies(prefs: Prefs, id: string, def: OptionDef): boolean {
-  return !def.when || def.when(key => optionOf(prefs, id, key))
-}
+export const applies = WIDGETS_SPACE.applies
 
 /**
  * Whether a default for every widget is worth listing: some widget in the bar takes it and, as its options stand, uses
@@ -352,7 +248,7 @@ export function applies(prefs: Prefs, id: string, def: OptionDef): boolean {
 export function everyApplies(prefs: Prefs, def: OptionDef): boolean {
   if (prefs.widgetDefaults?.[def.key] !== undefined || isEnforced(prefs, def.key)) return true
   return shownIds(prefs).some(id => {
-    const own = definition(id, def.key)
+    const own = WIDGETS_SPACE.definition(id, def.key)
     return own !== undefined && applies(prefs, id, own)
   })
 }
@@ -364,76 +260,19 @@ export function optionsOf(prefs: Prefs, id: string): Record<string, OptionValue>
   return out
 }
 
-/**
- * Where an option's value comes from: enforced for every widget, the widget's own choice, all allowances' choice, the
- * defaults for every widget, or the option's own default.
- */
-export function sourceOf(prefs: Prefs, id: string, key: string): "enforced" | "own" | "family" | "every" | "default" {
-  const def = definition(id, key)
-  if (!def) return "default"
-  const every = shared(prefs, id, def)
-  if (every !== undefined && isEnforced(prefs, key)) return "enforced"
-  const all = prefs.widgetOptions ?? {}
-  if (valid(def, all[id]?.[key])) return "own"
-  if (id !== familyOf(id) && valid(def, all[familyOf(id)]?.[key])) return "family"
-  return every !== undefined ? "every" : "default"
-}
-
 /** The defaults for every widget, repaired: known shared options with a value their definition accepts. */
-export function normaliseDefaults(saved: unknown): WidgetOptions {
-  const out: Record<string, OptionValue> = {}
-  if (!isRecord(saved)) return out
-  for (const [key, value] of Object.entries(saved)) {
-    const def = globalDefinition(key)
-    if (def && valid(def, value)) out[key] = value
-  }
-  return out
-}
+export const normaliseDefaults = WIDGETS_SPACE.normaliseDefaults
 /** The enforced options, repaired: known shared options, each once. */
-export const normaliseEnforced = (saved: unknown): string[] => (Array.isArray(saved) ? [...new Set(saved.filter((k): k is string => typeof k === "string" && isGlobalKey(k)))] : [])
+export const normaliseEnforced = WIDGETS_SPACE.normaliseEnforced
 
 /** Whether a widget has any choice of its own. */
-export const hasOverrides = (prefs: Prefs, id: string) => Object.keys(prefs.widgetOptions?.[id] ?? {}).length > 0
+export const hasOverrides = WIDGETS_SPACE.hasChoices
 /** Whether any widget has a choice of its own. */
 export const anyOverrides = (prefs: Prefs) => Object.values(prefs.widgetOptions ?? {}).some(o => Object.keys(o).length > 0)
-
-/** Sets one option for one widget, or removes the choice (`undefined`), returning the new record. */
-export function setOption(all: Prefs["widgetOptions"], id: string, key: string, value: OptionValue | undefined): Record<string, WidgetOptions> {
-  const next: Record<string, WidgetOptions> = { ...(all ?? {}) }
-  const own = { ...(next[id] ?? {}) }
-  if (value === undefined) delete own[key]
-  else own[key] = value
-  if (Object.keys(own).length > 0) next[id] = own
-  else delete next[id]
-  return next
-}
-
-/** Removes every choice of one widget (`id`), or of every widget (no id). */
-export function resetOptions(all: Prefs["widgetOptions"], id?: string): Record<string, WidgetOptions> {
-  if (id === undefined) return {}
-  const next: Record<string, WidgetOptions> = { ...(all ?? {}) }
-  delete next[id]
-  return next
-}
-
-const OPTION_ID = /^[a-z0-9][a-z0-9._:-]{0,120}$/i
 
 /**
  * Stored choices, repaired: known ids only (a built-in widget, an allowance or one provider's, or a contribution's
  * id), known options for that widget with a valid value, bounded in size. Anything else is dropped, so a newer or
  * hand-edited store never breaks the bar.
  */
-export function normaliseOptions(saved: unknown): Record<string, WidgetOptions> {
-  const out: Record<string, WidgetOptions> = {}
-  if (!isRecord(saved)) return out
-  for (const [id, raw] of Object.entries(saved).slice(0, 128)) {
-    if (!OPTION_ID.test(id) || !isRecord(raw)) continue
-    const own: Record<string, OptionValue> = {}
-    for (const [key, value] of Object.entries(raw)) {
-      const def = definition(id, key)
-      if (def && valid(def, value)) own[key] = value
-    }
-    if (Object.keys(own).length > 0) out[id] = own
-  }
-  return out
-}
+export const normaliseOptions = WIDGETS_SPACE.normaliseOptions

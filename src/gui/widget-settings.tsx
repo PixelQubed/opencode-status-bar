@@ -14,32 +14,10 @@
  */
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import {
-  detailApplies,
-  detailDefinitionsFor,
-  detailGlobalOf,
-  detailGlobalValue,
-  detailOptionOf,
-  detailSourceOf,
-  isDetailEnforced,
-  sharedDetailDefinitions,
-} from "../core/detail-options"
+import { DETAILS_SPACE } from "../core/detail-options"
+import type { OptionSpace as CoreSpace } from "../core/option-space"
 import { GAP, GAP_RANGE, type Prefs } from "../core/prefs"
-import {
-  applies,
-  definitionsFor,
-  everyApplies,
-  familyOf,
-  globalDefinitions,
-  globalOf,
-  globalValue,
-  isEnforced,
-  optionOf,
-  setOption,
-  sourceOf,
-  type OptionDef,
-  type OptionValue,
-} from "../core/widget-options"
+import { WIDGETS_SPACE, everyApplies, type OptionDef, type OptionValue } from "../core/widget-options"
 import { i18n } from "../i18n"
 import { FontSelect } from "./font-select"
 import { Slider } from "./slider"
@@ -51,74 +29,18 @@ const GROUPS = ["show", "gauge", "judge", "layout"] as const
 /** Whether this package has copy for a key (English is the source of every key). */
 const has = (key: string) => key in (i18n.en as Record<string, string>)
 
-/** A set of options with the same rules: the widgets' or the detail views'. */
-export interface OptionSpace {
-  /** The copy's own prefix (`detail`), whose wording is preferred over the widgets'; empty for the widgets. */
+/**
+ * A set of options with the same rules (core/option-space.ts): the widgets' or the detail views', with the prefix of
+ * the copy that is the space's own (`detail`, whose wording is preferred over the widgets'; empty for the widgets) and
+ * whether a default for every item is worth listing.
+ */
+export interface OptionSpace extends CoreSpace {
   readonly copy: string
-  definitionsFor(id: string): readonly OptionDef[]
-  applies(prefs: Prefs, id: string, def: OptionDef): boolean
-  optionOf(prefs: Prefs, id: string, key: string): OptionValue | undefined
-  sourceOf(prefs: Prefs, id: string, key: string): "enforced" | "own" | "family" | "every" | "default"
-  own(prefs: Prefs, id: string, key: string): OptionValue | undefined
-  set(prefs: Prefs, id: string, key: string, value: OptionValue | undefined): Partial<Prefs>
-  familyOf(id: string): string
-  globals(): readonly OptionDef[]
   everyApplies(prefs: Prefs, def: OptionDef): boolean
-  globalOf(prefs: Prefs, key: string): OptionValue | undefined
-  globalValue(prefs: Prefs, key: string): OptionValue | undefined
-  isEnforced(prefs: Prefs, key: string): boolean
-  setDefault(prefs: Prefs, key: string, value: OptionValue | undefined): Partial<Prefs>
-  setLocked(prefs: Prefs, key: string, on: boolean): Partial<Prefs>
 }
 
-const putDefault = (defaults: Readonly<Record<string, OptionValue>>, key: string, value: OptionValue | undefined) => {
-  const next: Record<string, OptionValue> = { ...defaults }
-  if (value === undefined) delete next[key]
-  else next[key] = value
-  return next
-}
-
-export const WIDGET_SPACE: OptionSpace = {
-  copy: "",
-  definitionsFor,
-  applies,
-  optionOf,
-  sourceOf,
-  own: (prefs, id, key) => prefs.widgetOptions[id]?.[key],
-  set: (prefs, id, key, value) => ({ widgetOptions: setOption(prefs.widgetOptions, id, key, value) }),
-  familyOf,
-  globals: globalDefinitions,
-  everyApplies,
-  globalOf,
-  globalValue,
-  isEnforced,
-  setDefault: (prefs, key, value) => ({ widgetDefaults: putDefault(prefs.widgetDefaults, key, value) }),
-  setLocked: (prefs, key, on) => {
-    const was = prefs.widgetEnforced.filter(k => k !== key)
-    return { widgetEnforced: on ? [...was, key] : was }
-  },
-}
-
-export const DETAIL_SPACE: OptionSpace = {
-  copy: "detail",
-  definitionsFor: detailDefinitionsFor,
-  applies: detailApplies,
-  optionOf: detailOptionOf,
-  sourceOf: detailSourceOf,
-  own: (prefs, id, key) => prefs.detailOptions[id]?.[key],
-  set: (prefs, id, key, value) => ({ detailOptions: setOption(prefs.detailOptions, id, key, value) }),
-  familyOf: id => (id.startsWith("allowance:") ? "allowance" : id),
-  globals: sharedDetailDefinitions,
-  everyApplies: () => true,
-  globalOf: detailGlobalOf,
-  globalValue: detailGlobalValue,
-  isEnforced: isDetailEnforced,
-  setDefault: (prefs, key, value) => ({ detailDefaults: putDefault(prefs.detailDefaults, key, value) }),
-  setLocked: (prefs, key, on) => {
-    const was = prefs.detailEnforced.filter(k => k !== key)
-    return { detailEnforced: on ? [...was, key] : was }
-  },
-}
+export const WIDGET_SPACE: OptionSpace = { ...WIDGETS_SPACE, copy: "", everyApplies }
+export const DETAIL_SPACE: OptionSpace = { ...DETAILS_SPACE, copy: "detail", everyApplies: () => true }
 
 /**
  * The copy for an option: the most particular wording there is. `family` may be a path (`detail.allowance`): its own
