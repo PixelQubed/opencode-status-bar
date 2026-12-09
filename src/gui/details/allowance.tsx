@@ -248,7 +248,7 @@ export function createAllowanceViews(scope: DetailScope) {
           </Switch>
           <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>
           <div class="osb-meta osb-refreshed">
-            <span>{charted() && drawsHistory() ? `${refreshed()} · ${t(demo() ? "chart.demo" : "chart.local")}` : refreshed()}</span>
+            <span>{demo() ? t("allowance.demo") : charted() && drawsHistory() ? `${refreshed()} · ${t("chart.local")}` : refreshed()}</span>
             <Show when={keyShown()}>
               <GraphKey t={t} even={g().even} projection={g().projection} />
             </Show>

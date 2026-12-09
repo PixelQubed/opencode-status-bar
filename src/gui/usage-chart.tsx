@@ -99,6 +99,8 @@ export function PeriodGraph(props: {
   /** Each series' reading under the pointer, or undefined when the pointer leaves. */
   onRead?: (readings: readonly Reading[] | undefined) => void
   label: string
+  /** Demonstration figures (the settings preview): their readings are never called recorded. */
+  demo?: boolean
 }) {
   const { env } = props
   const t = env.t
@@ -321,14 +323,14 @@ export function PeriodGraph(props: {
         )}
       </Show>
       <Show when={props.look.tooltip && fraction() !== undefined && readings() && svg}>
-        <GraphTip env={env} anchor={svg!} fraction={fraction()!} series={props.series} readings={readings()!} look={props.look} axis={props.axis} />
+        <GraphTip env={env} anchor={svg!} fraction={fraction()!} series={props.series} readings={readings()!} look={props.look} axis={props.axis} demo={props.demo === true} />
       </Show>
     </div>
   )
 }
 
 /** The tooltip: above the plotting area at the pointer's moment (below it when there is no room), inside the window. */
-function GraphTip(props: { env: Env; anchor: SVGSVGElement; fraction: number; series: readonly Series[]; readings: readonly Reading[]; look: GraphLook; axis: "time" | "period" }) {
+function GraphTip(props: { env: Env; anchor: SVGSVGElement; fraction: number; series: readonly Series[]; readings: readonly Reading[]; look: GraphLook; axis: "time" | "period"; demo: boolean }) {
   const { env } = props
   const t = env.t
   let el: HTMLDivElement | undefined
@@ -360,7 +362,8 @@ function GraphTip(props: { env: Env; anchor: SVGSVGElement; fraction: number; se
   const value = (used: number) => pct(Math.round((props.look.left ? 100 - used : used) * 10) / 10, env.locale())
   const other = (used: number) => pct(Math.round((props.look.left ? used : 100 - used) * 10) / 10, env.locale())
   const kind = (r: Reading) =>
-    r.kind === "recorded" ? t("chart.read.recorded")
+    props.demo && (r.kind === "recorded" || r.kind === "held") ? t("chart.read.demo")
+    : r.kind === "recorded" ? t("chart.read.recorded")
     : r.kind === "held" ? t("chart.read.held", { time: when(r.observedAt!) })
     : r.kind === "projected" ? t("chart.read.projected")
     : t("chart.read.none")

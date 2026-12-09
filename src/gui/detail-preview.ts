@@ -107,6 +107,7 @@ export function withDemo(status: Status): DemoStatus {
     { file: "src/legacy.ts", status: "deleted", additions: 0, deletions: 5 },
   ] } as unknown as ReturnType<Status["tree"]>
   const live = <T>(read: () => T, demo: () => NonNullable<T>) => () => read() ?? demo()
+  // A view is drawn from demonstration figures when anything it reads falls back to them below.
   const isDemo = (id: string): boolean => {
     if (id.startsWith("allowance:")) return demoProvider(id.slice("allowance:".length))
     switch (id) {
@@ -116,11 +117,15 @@ export function withDemo(status: Status): DemoStatus {
       case "cost":
         return status.tokens() === undefined
       case "branch":
-        return status.vcs() === undefined
+      case "directory":
+        return status.vcs() === undefined || status.directory() === undefined
       case "model":
         return status.model() === undefined
       case "sessions":
-        return status.sessions() === undefined
+        return status.sessions() === undefined || status.activity() === undefined
+      case "title":
+      case "requests":
+        return status.activity() === undefined
       default:
         return false
     }
@@ -135,7 +140,8 @@ export function withDemo(status: Status): DemoStatus {
     model: live(status.model, () => model),
     vcs: live(status.vcs, () => ({ branch: { current: "feat/demonstration", default: "main" } }) as unknown as NonNullable<ReturnType<Status["vcs"]>>),
     tree: () => (status.vcs() ? status.tree() : tree),
-    treeAt: () => (status.vcs() ? status.treeAt() : status.now() - 20_000),
+    // A demonstration tree was never read: no read time.
+    treeAt: () => (status.vcs() ? status.treeAt() : undefined),
     sync: () => (status.vcs() ? status.sync() : { ahead: 2, behind: 0, upstream: "origin/feat/demonstration" }),
     directory: () => status.directory() ?? "~/projects/demonstration",
     sessions: live(status.sessions, () => ({ sessions: 1, subagents: 1, items: [{ id: "a", title: "Demonstration session" }, { id: "b", title: "Explore", parentID: "a" }], background: [] }) as unknown as NonNullable<ReturnType<Status["sessions"]>>),

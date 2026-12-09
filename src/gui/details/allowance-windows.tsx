@@ -96,7 +96,8 @@ export function createWindowViews(scope: DetailScope) {
   }
   const iso = (at: number | undefined) => (at === undefined ? t("na") : new Date(at).toISOString())
 
-  /** Technical detail for Developer mode: where the figure came from, how fresh it is, and the history behind the graph. */
+  /** Technical detail for Developer mode: where the figure came from, how fresh it is, and the history behind the graph.
+   *  Not for demonstration figures, which have no source, observation or history. */
   const WindowDiag = (d: { window: AllowanceWindow; period?: Period; tl?: Timeline }) => (
     <dl class="osb-dl osb-diag">
       <Row k={t("chart.diag.source")}>{`${d.window.source} · ${basisOf(d.window)}`}</Row>
@@ -128,7 +129,7 @@ export function createWindowViews(scope: DetailScope) {
       return w().usedPercent !== undefined ? t(g().left ? "allowance.left" : "allowance.used", { value: shown(w().usedPercent!) }) : ""
     }
     const provenance = () =>
-      [t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
+      demo() ? t("settings.detail.demo") : [t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
         .filter(Boolean)
         .join(" · ")
     const overTime = () => OVER_TIME_STYLES.includes(style()) && tl() !== undefined
@@ -149,7 +150,7 @@ export function createWindowViews(scope: DetailScope) {
         <Show when={w().usedPercent !== undefined}>
           <Switch>
             <Match when={overTime()}>
-              <PeriodGraph env={env} series={[series()!]} look={g()} axis="time" hover={d.hover} onRead={r => setReading(r?.[0])} label={summary() ?? env.windowName(w())} />
+              <PeriodGraph env={env} series={[series()!]} look={g()} axis="time" hover={d.hover} onRead={r => setReading(r?.[0])} label={summary() ?? env.windowName(w())} demo={demo()} />
             </Match>
             <Match when={waiting()}>
               <GraphRoom height={g().height} />
@@ -170,7 +171,7 @@ export function createWindowViews(scope: DetailScope) {
         <Show when={w().source === "acp-cooldown" && w().status}>
           <span class="osb-meta">{w().status}</span>
         </Show>
-        <Show when={prefs().developer}>
+        <Show when={prefs().developer && !demo()}>
           <WindowDiag window={w()} period={d.period} tl={tl()} />
         </Show>
       </div>
@@ -202,7 +203,7 @@ export function createWindowViews(scope: DetailScope) {
         <Show when={series().length > 0 || waitingIds().length > 0}>
           <div class="osb-win osb-combined">
             <Show when={series().length > 0} fallback={<GraphRoom height={combinedLook().height} />}>
-              <PeriodGraph env={env} series={series()} look={combinedLook()} axis="period" label={t("chart.combined")} />
+              <PeriodGraph env={env} series={series()} look={combinedLook()} axis="period" label={t("chart.combined")} demo={demo()} />
             </Show>
             <span class="osb-meta">{t("chart.combined")}</span>
             <Show when={look.on(d.id, "legend")}>
@@ -239,7 +240,7 @@ export function createWindowViews(scope: DetailScope) {
         </div>
         <Show when={summary()}>{s => <Projected text={s()} />}</Show>
         <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{text()}</span>}</Show>
-        <Show when={prefs().developer}>
+        <Show when={prefs().developer && !demo()}>
           <WindowDiag window={w()} period={d.period} tl={tl()} />
         </Show>
       </div>
@@ -276,7 +277,7 @@ export function createWindowViews(scope: DetailScope) {
         <Show when={look.dopt(d.id, "reset") !== "off"}>
           <EachWindow provider={d.provider}>{w => <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{`${env.windowName(w())} · ${text()}`}</span>}</Show>}</EachWindow>
         </Show>
-        <Show when={prefs().developer}>
+        <Show when={prefs().developer && !demo()}>
           <EachWindow provider={d.provider}>{w => <WindowDiag window={w()} period={d.periods[w().id]} tl={timelineOf(w(), d.id, d.periods[w().id])} />}</EachWindow>
         </Show>
       </div>
