@@ -58,6 +58,37 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## 1.1.0 accepted, 2026-12-09, commit `71b70b8`
+
+The owner accepted Status Bar 1.1.0 at `71b70b8` on 2026-12-09, on the qualification records below. The accepted
+implementation is frozen: the release changes no source, bundle, manifest or lockfile, only documents. It is also the
+configuration and UI reference for the PixelQubed ecosystem consolidation campaign.
+
+| Frozen | Git object at `71b70b8` |
+| --- | --- |
+| Commit | `71b70b8b3be52a0fb93dbb90753bc287e695e55c` |
+| `src/` | tree `2e4f519ec175dc01da065336b36eda6af981e881` |
+| `dist/` | tree `95e920b1dda56a41c0be996594e5da48d3c1b922`; `dist/gui-experimental.cjs` SHA-256 `54c65a0b8804cb0cffa72bcabf9573c1b8982487d163aa56e54d0b48972d4273` |
+| `package.json` | blob `f6e88a8a568d9676e9e797280c76f3c00b69ff02` (version 1.1.0) |
+| `package-lock.json`, `bun.lock` | blobs `10828f2c38fad9bef94124f02156a9b8d9957181`, `91a62019408b3bd88015a3ee037b591243f39551` |
+
+Any release commit must show no difference from the accepted implementation:
+
+```powershell
+git diff --exit-code 71b70b8 HEAD -- src dist package.json package-lock.json bun.lock
+```
+
+After acceptance, two commits prepare the release, neither touching the frozen paths:
+
+- `30f0c3a` merges `main` (`117ee5a`) into the branch. The branch already carried main's README design and images
+  with its 1.1.0 text, so it keeps its own `README.md`, `docs/guide.md` and `docs/development.md`, and its tree equals
+  `71b70b8`'s. The branch now merges into `main` without conflicts.
+- The release commits date the changelog's 1.1.0 heading and add this record, then the release notes
+  (`docs/releases/1.1.0.md`) with the release package's verified hash.
+
+`CHANGELOG.md` is in the package, so the dated heading gives a new tarball. It differs from the accepted one
+(`8ba2c9f7…`) in `CHANGELOG.md` alone; the release package is recorded in docs/releases/1.1.0.md.
+
 ## 1.1.0 final candidate, 2026-12-09, commit `bd022c8`
 
 Branch `feat/widget-configuration`, Windows 11, Node 26.14.0, npm 11.21.3, Bun 1.3.14, OpenCode Desktop 2.4.5. Source
