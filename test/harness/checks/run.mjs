@@ -4,7 +4,7 @@
 //   node test/harness/checks/run.mjs [check ...] [--reps 3] [--baseline <git ref>] [--scales 1.25,1.5,1.75]
 //                                    [--url http://127.0.0.1:28968/] [--cdp <port>]
 //
-// Checks: hover, flicker, fit, layout, cleanup, perf ("all" runs every one; with none named, every one but perf).
+// Checks: hover, flicker, fit, layout, cleanup, perf, markup ("all" runs every one; with none named, every one but perf and markup).
 // Starts what it needs and is not already running: the harness's Vite server (extracting the Desktop's stylesheet first
 // if it never was) and a headless Chromium with its own profile; stops what it started. Results and captures go to
 // .qualification/checks/<time>/ (git-ignored). Exit code 1 when a check fails.
@@ -17,7 +17,7 @@ import { connect } from "./cdp.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..", "..", "..")
-const ALL = ["hover", "flicker", "fit", "layout", "cleanup", "perf"]
+const ALL = ["hover", "flicker", "fit", "layout", "cleanup", "perf", "markup"]
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {
@@ -30,7 +30,7 @@ const reps = Number(flag("reps", "3"))
 const baseline = flag("baseline")
 const scales = (flag("scales", "") ?? "").split(",").filter(Boolean).map(Number)
 const named = argv.filter(a => !a.startsWith("--"))
-const checks = named.includes("all") ? ALL : named.length ? named : ALL.filter(c => c !== "perf")
+const checks = named.includes("all") ? ALL : named.length ? named : ALL.filter(c => c !== "perf" && c !== "markup")
 for (const c of checks) if (!ALL.includes(c)) throw new Error(`Unknown check "${c}"; checks are ${ALL.join(", ")}`)
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
@@ -86,7 +86,7 @@ const summary = { stamp, url, reps, baseline: baseline ?? null, checks: {} }
 let failed = false
 try {
   await serve(root, url)
-  const baselineUrl = baseline && checks.includes("perf") ? await baselineHarness(baseline) : undefined
+  const baselineUrl = baseline && checks.some(c => c === "perf" || c === "markup") ? await baselineHarness(baseline) : undefined
   const browsers = [{ scale: 0, port: cdpPort ? Number(cdpPort) : undefined }, ...scales.map((scale, i) => ({ scale, port: undefined, index: i }))]
   for (const b of browsers) {
     const port = b.port ?? 9400 + (b.index ?? -1) + 1

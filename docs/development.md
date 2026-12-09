@@ -23,7 +23,8 @@ It never reads or writes the live OpenCode configuration.
 The layout harness (`bun run harness`) mounts the real bar, detail views and settings page with the Desktop's own
 stylesheet and a scripted scene, in a browser. The scripted qualification checks drive it in a headless Chromium:
 hover accuracy, flicker and frame recording, the bar's fit, the Detail View layout and Wide Mode opt-in, resource
-cleanup and performance benchmarks, optionally against a baseline commit:
+cleanup, performance benchmarks against a baseline commit, and, for a refactor, the detail views' markup against
+the commit before it:
 
 ```powershell
 node test/harness/checks/run.mjs
@@ -31,6 +32,10 @@ node test/harness/checks/run.mjs
 
 ```powershell
 node test/harness/checks/run.mjs perf --baseline 851723f
+```
+
+```powershell
+node test/harness/checks/run.mjs markup --baseline HEAD
 ```
 
 See [test/harness/checks/README.md](../test/harness/checks/README.md). The provider logos are regenerated from OpenCode's provider
