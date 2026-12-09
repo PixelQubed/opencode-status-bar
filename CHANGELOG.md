@@ -103,7 +103,9 @@
 - Nine gauge styles: ring, semicircular arc, bar, segmented bar, vertical meter, stacked bars, concentric rings, dot
   matrix, and figures only. Every style is a choice for every allowance, for one provider and for the context window,
   so providers can draw in different styles at once. In a segmented bar or a dot matrix a partly lit segment or dot
-  fades in rather than being cut off. Stores keep their gauge:
+  fades in rather than being cut off. Segments, dots and the gaps between them are measured in whole device pixels
+  for the display's scale and the app's zoom, so every segment is drawn the same width; a bar's length is the nearest
+  to the chosen one that divides evenly. Stores keep their gauge:
   "bar", "ring" and "none" mean what they did; the bar-wide style earlier versions read is written as the nearest of
   bar or ring (the field's earlier schema accepts only those), so they never fail to read the store.
 - Stacked bars give each window a row in one gauge and concentric rings a ring each, for any number of windows of any

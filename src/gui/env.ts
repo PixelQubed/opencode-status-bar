@@ -25,6 +25,7 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   /** How an allowance is judged: its warning level is the allowance's option (one provider's, else every provider's). */
   const opts = (id = "allowance") => ({ now: status.now(), staleAfterMs: prefs().staleMinutes * 60_000, warnAt: Number(opt(id, "warnAt")) })
   const flag = (id: string, key: string) => opt(id, key) === true
+  const dpr = devicePixels()
   /** Whether a widget says more (labels, secondary figures): its presentation. */
   const detailedFor = (id: string) => opt(id, "presentation") === "detailed"
   /** Whether a widget is compact (one gauge, no countdowns): its own presentation. */
@@ -107,9 +108,32 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   /** The bar's ring size and line, which a widget's gauge is measured against; a ring holding something is larger. */
   const gaugeBase = (id: string): GaugeBase => {
     const m = scaleOf(Number(opt(id, "scale")) || 100, centredRing(prefs(), id))
-    return { ring: Number(m["--osb-ring-n"]), line: 1.5 }
+    return { ring: Number(m["--osb-ring-n"]), line: 1.5, dpr: dpr() }
   }
-  return { ctx, status, prefs, t, tn, locale, opts, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf }
+  return { ctx, status, prefs, t, tn, locale, opts, detailedFor, compactFor, opt, flag, sheddable, parts, shedKeys, setShedKeys, outCells, setOutCells, isOut, shown, shownText, stateOf, windowTone, look, gaugeBase, windowName, basisOf, dpr }
+}
+
+/**
+ * Device pixels per CSS pixel, kept current: the display's scale times the app's zoom. One media query listener, moved
+ * to the new ratio each time it changes, released with the owner (the bar or the settings page).
+ */
+export function devicePixels(): () => number {
+  const read = () => (typeof window !== "undefined" && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1)
+  const [dpr, setDpr] = createSignal(read())
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return dpr
+  let query: MediaQueryList | undefined
+  const changed = () => {
+    setDpr(read())
+    watch()
+  }
+  const watch = () => {
+    query?.removeEventListener("change", changed)
+    query = window.matchMedia(`(resolution: ${read()}dppx)`)
+    query.addEventListener("change", changed)
+  }
+  watch()
+  onCleanup(() => query?.removeEventListener("change", changed))
+  return dpr
 }
 
 export interface Sheddable {

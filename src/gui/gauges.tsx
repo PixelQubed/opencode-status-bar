@@ -7,7 +7,7 @@
  * to warning). A stale share is faded, an estimated one has a dotted track or a hatched fill, and an unknown share is
  * not drawn at all. Values change with a short transition unless the widget or the system asks for no motion.
  */
-import { For, Match, Show, Switch, type JSX } from "solid-js"
+import { For, Match, Show, Switch, createUniqueId, type JSX } from "solid-js"
 import {
   arcGeometry,
   barGeometry,
@@ -149,51 +149,61 @@ const Vertical = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
   )
 }
 
-const Segments = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
-  const g = () => segmentGeometry(p.look, p.base)
+/**
+ * Cells of a segmented bar or dot matrix, in one SVG: the browser places an SVG on whole device pixels and draws its
+ * shapes at the exact coordinates given, which core/gauge.ts measures in whole device pixels, so every cell and gap is
+ * drawn the same. Each cell is its track and, over it, its fill at the strength of how much of it is lit; the cells
+ * themselves never change with the figure. An estimated share is hatched.
+ */
+const Cells = (p: { look: GaugeLook; style: GaugeStyle; w: number; h: number; share: Share; cells: readonly { x: number; y: number; w: number; h: number; f: number }[]; radius: number }) => {
+  const hatch = `osb-hatch-${createUniqueId()}`
   return (
-    <Frame look={p.look} style="segments" w={g().w} h={g().h} tone={p.share.tone} estimated={p.share.estimated}>
-      <span class="osb-g-row" style={{ gap: px(g().gap) }}>
-        <For each={lit(p.share.value, g().n)}>
-          {f => (
-            <span class="osb-g-box" style={{ width: px(g().seg), height: px(g().h), "border-radius": px(g().radius) }}>
-              <span class="osb-g-part" style={{ opacity: partOpacity(f) }}>
-                <Level value={100} />
-              </span>
-            </span>
+    <Frame look={p.look} style={p.style} w={p.w} h={p.h} tone={p.share.tone} estimated={p.share.estimated}>
+      <svg width={p.w} height={p.h} viewBox={`0 0 ${p.w} ${p.h}`}>
+        <Show when={p.share.estimated}>
+          <defs>
+            <pattern id={hatch} patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)">
+              <rect class="osb-g-hatch" width="1.5" height="3" />
+            </pattern>
+          </defs>
+        </Show>
+        <For each={p.cells}>
+          {c => (
+            <>
+              <rect class="osb-g-seg" x={c.x} y={c.y} width={c.w} height={c.h} rx={p.radius} />
+              <rect class="osb-g-lit" x={c.x} y={c.y} width={c.w} height={c.h} rx={p.radius} fill={p.share.estimated ? `url(#${hatch})` : undefined} style={{ "fill-opacity": partOpacity(c.f) }} />
+            </>
           )}
         </For>
-      </span>
+      </svg>
     </Frame>
   )
+}
+
+const Segments = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
+  const g = () => segmentGeometry(p.look, p.base)
+  const cells = () => {
+    const { xs, seg, h } = g()
+    const f = lit(p.share.value, xs.length)
+    return xs.map((x, i) => ({ x, y: 0, w: seg, h, f: f[i]! }))
+  }
+  return <Cells look={p.look} style="segments" w={g().w} h={g().h} share={p.share} cells={cells()} radius={g().radius} />
 }
 
 /** A dot matrix, lit a column at a time from the left, each column from the bottom; a part-lit dot is fainter. */
 const Dots = (p: { look: GaugeLook; base: GaugeBase; share: Share }) => {
   const g = () => dotGeometry(p.look, p.base)
   const cells = () => {
-    const { rows, cols } = g()
+    const { rows, cols, xs, ys, dot } = g()
     const f = lit(p.share.value, rows * cols)
-    // Drawn row by row from the top; dot k (in fill order) is column k / rows, row from the bottom k % rows.
-    return Array.from({ length: rows * cols }, (_, i) => {
-      const row = Math.floor(i / cols)
-      const col = i % cols
-      return f[col * rows + (rows - 1 - row)]!
+    // Dot k in fill order is column k / rows, row from the bottom k % rows.
+    return Array.from({ length: rows * cols }, (_, k) => {
+      const col = Math.floor(k / rows)
+      const row = rows - 1 - (k % rows)
+      return { x: xs[col]!, y: ys[row]!, w: dot, h: dot, f: f[k]! }
     })
   }
-  return (
-    <Frame look={p.look} style="dots" w={g().w} h={g().h} tone={p.share.tone} estimated={p.share.estimated}>
-      <span class="osb-g-grid" style={{ "grid-template-columns": `repeat(${g().cols}, ${px(g().dot)})`, "column-gap": px(p.look.segmentGap), "row-gap": px(p.look.rowGap) }}>
-        <For each={cells()}>
-          {f => (
-            <span class="osb-g-box" style={{ width: px(g().dot), height: px(g().dot), "border-radius": px(g().radius) }}>
-              <span class="osb-g-level" style={{ width: "100%", height: "100%", opacity: f > 0 ? Math.max(0.3, f) : 0 }} />
-            </span>
-          )}
-        </For>
-      </span>
-    </Frame>
-  )
+  return <Cells look={p.look} style="dots" w={g().w} h={g().h} share={p.share} cells={cells()} radius={g().radius} />
 }
 
 /** One share, in any style; a group style drawing one share is its single counterpart. */

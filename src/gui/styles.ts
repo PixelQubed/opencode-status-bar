@@ -235,8 +235,13 @@ export const styles = `
 .osb-g-grid { display: grid; }
 .osb-g-box { position: relative; display: block; overflow: hidden; flex: none; background: var(--osb-g-track); }
 .osb-g-stacked { position: absolute; left: 0; }
-/* A segment of a segmented bar, faded in by how much of it is lit; the level inside keeps its own tone and hatching. */
-.osb-g-part { position: absolute; inset: 0; display: block; border-radius: inherit; }
+/* Segments and dots (one SVG each, gui/gauges.tsx Cells): the track, and over it the fill at the strength of how much
+   of the cell is lit. */
+.osb-g-seg { fill: var(--osb-g-track); }
+.osb-g-lit { fill: var(--osb-g-fill); opacity: 0.9; }
+.osb-g-hatch { fill: var(--osb-g-fill); }
+.osb-g[data-tone="muted"] .osb-g-lit { opacity: 0.35; }
+.osb-g[data-estimated] .osb-g-lit { opacity: 1; }
 .osb-g-level { position: absolute; left: 0; bottom: 0; display: block; background: var(--osb-g-fill); opacity: 0.9; border-radius: inherit; }
 /* A stale share is faded; an estimated one has a dotted track (round styles) or a hatched fill (straight ones). */
 .osb-g[data-tone="muted"] .osb-g-arc, .osb-g [data-tone="muted"] .osb-g-arc, .osb-g[data-tone="muted"] .osb-g-level, .osb-g-level[data-tone="muted"] { opacity: 0.35; }
@@ -517,7 +522,7 @@ ${wash('.osb-source-error', dangerText)}
   .osb-g-arc { transition: stroke-dasharray 240ms ease-out, opacity 200ms ease-out, stroke 200ms ease-out; }
   .osb-g-needle { transition: transform 240ms ease-out, stroke 200ms ease-out, fill 200ms ease-out; }
   .osb-g-level { transition: width 240ms ease-out, height 240ms ease-out, opacity 200ms ease-out, background-color 200ms ease-out; }
-  .osb-g-part { transition: opacity 240ms ease-out; }
+  .osb-g-lit { transition: fill-opacity 240ms ease-out, fill 200ms ease-out; }
   .osb-cell { transition: color 160ms ease-out, background-color 160ms ease-out; }
   .osb-badge, .osb-tag, .osb-source-state { transition: color 160ms ease, background-color 200ms ease; }
   .osb-dot { transition: background-color 200ms ease-out; }

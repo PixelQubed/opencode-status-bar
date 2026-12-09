@@ -55,7 +55,15 @@ export interface GaugeBase {
   readonly ring: number
   /** The ring's line, px. */
   readonly line: number
+  /**
+   * Device pixels per CSS pixel (the display's scale and the app's zoom). Segmented bars and dot matrices are measured
+   * in whole device pixels so every segment, dot and gap is drawn the same; 1 when not given.
+   */
+  readonly dpr?: number
 }
+
+/** Device pixels per CSS pixel, from a base: a positive finite number, else 1. */
+const dprOf = (base: GaugeBase) => (typeof base.dpr === "number" && Number.isFinite(base.dpr) && base.dpr > 0 ? base.dpr : 1)
 
 export const DEFAULT_LOOK: GaugeLook = {
   style: "ring",
@@ -109,26 +117,63 @@ export function verticalGeometry(look: GaugeLook, base: GaugeBase) {
   return { w, h, radius: r2(((w / 2) * look.rounding) / 100) }
 }
 
-/** A segmented bar: its segments (fewer when they would be under a pixel wide), each one's width, and the gaps. */
+/**
+ * A segmented bar, measured in whole device pixels: its segments (fewer when they would be under a device pixel wide),
+ * each one's width and left edge, the gap and the height. Every segment has the same width and every gap the same
+ * width, so none is drawn wider than another however the display is scaled or zoomed; the bar's length is the nearest
+ * to the chosen length that divides evenly. Nothing here depends on the share: a changing figure only changes how
+ * much of each segment is lit.
+ *
+ * Sizes in CSS pixels that are not whole device pixels (a 1.3 px segment, or 1 px at 125 %) are what made segments
+ * uneven before: the browser snaps each edge to the nearest device pixel, so equal segments came out one or two
+ * pixels wide.
+ */
 export function segmentGeometry(look: GaugeLook, base: GaugeBase) {
-  const { w, h, radius } = barGeometry(look, base)
-  const gap = look.segmentGap
-  const n = clamp(Math.min(look.segments, Math.floor((w + gap) / (1 + gap))), 1, look.segments)
-  return { w, h, n, gap, seg: r2((w - (n - 1) * gap) / n), radius: Math.min(radius, r2((w - (n - 1) * gap) / n / 2)) }
+  const d = dprOf(base)
+  const bar = barGeometry(look, base)
+  const hD = Math.max(1, Math.min(Math.round(bar.h * d), Math.floor(base.ring * d)))
+  const gapD = look.segmentGap > 0 ? Math.max(1, Math.round(look.segmentGap * d)) : 0
+  const lengthD = Math.max(1, Math.round(bar.w * d))
+  const n = clamp(Math.min(look.segments, Math.floor((lengthD + gapD) / (1 + gapD))), 1, look.segments)
+  const segD = Math.max(1, Math.round((lengthD - (n - 1) * gapD) / n))
+  const seg = segD / d
+  const gap = gapD / d
+  const h = hD / d
+  return {
+    w: (n * segD + (n - 1) * gapD) / d,
+    h,
+    n,
+    gap,
+    seg,
+    xs: Array.from({ length: n }, (_, i) => (i * (segD + gapD)) / d),
+    radius: Math.min(((h / 2) * look.rounding) / 100, seg / 2),
+  }
 }
 
-/** A dot matrix: columns and rows (fewer rows when they would not fit the bar's height), the dot and the gaps. */
+/**
+ * A dot matrix, measured in whole device pixels like a segmented bar: columns and rows (fewer rows when they would not
+ * fit the bar's height), the dot, the gaps and each dot's offset.
+ */
 export function dotGeometry(look: GaugeLook, base: GaugeBase) {
-  const dot = r2(clamp((DOT * look.thickness) / 100, 1, base.ring))
-  const rows = clamp(Math.min(look.rows, Math.floor((base.ring + look.rowGap) / (dot + look.rowGap))), 1, look.rows)
+  const d = dprOf(base)
+  const dotD = Math.max(1, Math.round(clamp((DOT * look.thickness) / 100, 1, base.ring) * d))
+  const colGapD = look.segmentGap > 0 ? Math.max(1, Math.round(look.segmentGap * d)) : 0
+  const rowGapD = look.rowGap > 0 ? Math.max(1, Math.round(look.rowGap * d)) : 0
+  const ringD = Math.floor(base.ring * d)
+  const rows = clamp(Math.min(look.rows, Math.floor((ringD + rowGapD) / (dotD + rowGapD))), 1, look.rows)
   const cols = look.segments
+  const dot = dotD / d
   return {
     dot,
     rows,
     cols,
-    w: r2(cols * dot + (cols - 1) * look.segmentGap),
-    h: r2(rows * dot + (rows - 1) * look.rowGap),
-    radius: r2(((dot / 2) * look.rounding) / 100),
+    gap: colGapD / d,
+    rowGap: rowGapD / d,
+    xs: Array.from({ length: cols }, (_, i) => (i * (dotD + colGapD)) / d),
+    ys: Array.from({ length: rows }, (_, i) => (i * (dotD + rowGapD)) / d),
+    w: (cols * dotD + (cols - 1) * colGapD) / d,
+    h: (rows * dotD + (rows - 1) * rowGapD) / d,
+    radius: ((dot / 2) * look.rounding) / 100,
   }
 }
 

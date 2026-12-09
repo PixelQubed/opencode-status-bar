@@ -77,6 +77,41 @@ test("a share lights whole cells, then part of the next", () => {
   expect(lit(140, 2)).toEqual([1, 1])
 })
 
+describe("segments and dots are drawn on whole device pixels", () => {
+  const whole = (v: number) => Math.abs(v - Math.round(v)) < 1e-6
+  for (const dpr of [1, 1.1, 1.25, 1.5, 1.75, 2, 2.5]) {
+    test(`at ${dpr}× every segment, dot and gap is the same whole number of device pixels`, () => {
+      for (const length of [8, 22, 40, 64])
+        for (const segments of [3, 10, 24])
+          for (const segmentGap of [0, 1, 2, 4]) {
+            const l = look({ length, segments, segmentGap })
+            const s = segmentGeometry(l, { ...base, dpr })
+            expect(s.n).toBeGreaterThanOrEqual(1)
+            expect(whole(s.seg * dpr) && s.seg * dpr >= 1).toBe(true)
+            expect(whole(s.gap * dpr)).toBe(true)
+            expect(whole(s.h * dpr)).toBe(true)
+            // One step between every two segments, and the bar ends at the last one.
+            const steps = new Set(s.xs.slice(1).map((x, i) => Math.round((x - s.xs[i]!) * dpr * 1000)))
+            expect(steps.size).toBeLessThanOrEqual(1)
+            expect(Math.abs(s.xs.at(-1)! + s.seg - s.w)).toBeLessThan(1e-9)
+            expect(s.radius).toBeLessThanOrEqual(s.seg / 2)
+            const d = dotGeometry(l, { ...base, dpr })
+            expect(whole(d.dot * dpr) && whole(d.gap * dpr) && whole(d.rowGap * dpr)).toBe(true)
+            expect(d.h).toBeLessThanOrEqual(base.ring + 1 / dpr)
+          }
+    })
+  }
+  test("a 1.3 px segment is no longer asked for: the bar keeps whole segments and the nearest length", () => {
+    // 10 segments with 1 px gaps in 22 px were 1.3 px each, drawn 1 or 2 px wide; now 1 px each, 19 px in all.
+    const s = segmentGeometry(look({ length: 22, segments: 10, segmentGap: 1 }), { ...base, dpr: 1 })
+    expect(s.seg).toBe(1)
+    expect(s.w).toBe(19)
+    const at125 = segmentGeometry(look({ length: 22, segments: 10, segmentGap: 1 }), { ...base, dpr: 1.25 })
+    expect(at125.seg * 1.25).toBe(2)
+    expect(at125.gap * 1.25).toBe(1)
+  })
+})
+
 test("a part-lit segment fades in rather than being cut off", () => {
   expect(partOpacity(0)).toBe(0)
   expect(partOpacity(1)).toBe(1)
