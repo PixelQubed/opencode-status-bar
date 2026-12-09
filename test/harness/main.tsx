@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * Layout harness: mounts the real bar and settings page outside OpenCode, with the installed Desktop's own stylesheet,
  * fonts and icon artwork (copied locally by extract-host.mjs) and small stand-ins for the host components the bar
@@ -14,7 +15,6 @@ import { DEFAULT_PREFS, normalise, stored as toStored, type Prefs } from "../../
 import { i18n } from "../../src/i18n"
 import { Bar } from "../../src/gui/bar"
 import { createContributions } from "../../src/gui/contrib"
-import { createPrefsStore } from "../../src/gui/prefs-store"
 import { SettingsView } from "../../src/gui/settings"
 import { styles } from "../../src/gui/styles"
 import type { Status } from "../../src/gui/status"
@@ -146,7 +146,25 @@ const host = {
     setHostValue(reconcile(next))
   },
 }
-const { prefs, store: prefsStore, flush } = createRoot(() => createPrefsStore(host))
+// A baseline run (checks/run.mjs --baseline) serves an earlier version's source with this harness: one from before
+// gui/prefs-store.ts reads and writes the store directly, as that version's plugin did, through a store replaced on
+// each write (an earlier version's plugin read the host's in-place store through a cache that kept its first reading).
+type PrefsStoreModule = typeof import("../../src/gui/prefs-store")
+const prefsStoreModule = Object.values(import.meta.glob<PrefsStoreModule>("../../src/gui/prefs-store.ts", { eager: true }))[0]
+const { prefs, store: prefsStore, flush, saved } = createRoot(() => {
+  if (prefsStoreModule) return { ...prefsStoreModule.createPrefsStore(host), saved: () => unwrap(hostValue) }
+  const [saved, setSaved] = createSignal(toStored(DEFAULT_PREFS) as Record<string, unknown>)
+  const read = () => normalise(saved() as never)
+  const write = (next: Prefs) => {
+    hostWrites++
+    setSaved(toStored(next) as never)
+  }
+  host.set = next => {
+    hostWrites++
+    setSaved(next)
+  }
+  return { prefs: read, store: { get value() { return read() }, set: write }, flush: () => {}, saved }
+})
 // The harness API sets up scenes: its changes are written at once, as a page that closed would write them.
 const save = (next: Prefs) => {
   prefsStore.set(next)
@@ -215,7 +233,7 @@ window.osb = {
     flush()
     host.set(raw as Record<string, unknown>)
   },
-  stored: () => structuredClone(unwrap(hostValue)),
+  stored: () => structuredClone(saved()),
   /** Writes made to the store so far: a settled change is one write, however many steps it took. */
   writes: () => hostWrites,
   /** Writes a change that is still settling now. */
