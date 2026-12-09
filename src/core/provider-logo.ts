@@ -95,6 +95,10 @@ const EXTRA_NAMES: Readonly<Record<string, string>> = {
   "google-vertex": "Google Vertex AI",
   "vercel-ai-gateway": "Vercel AI Gateway",
   "antigravity-acp": "Antigravity",
+  // Figures from coding-agent CLIs whose account is not one OpenCode is shown to use (core/cli.ts).
+  "cli-codex": "Codex CLI",
+  "cli-antigravity": "Antigravity CLI",
+  "cli-claude-code": "Claude Code",
   llama: "Llama",
 }
 
@@ -133,9 +137,9 @@ export function shortProviderName(name: string, max = 12): string {
 
 /** Providers OpenCode names differently from the company whose mark they carry. */
 const ALIASES: readonly (readonly [RegExp, string])[] = [
-  [/^(antigravity|gemini|google)/, "google"],
-  [/^(openai|chatgpt|codex)/, "openai"],
-  [/^claude/, "claude-agent"],
+  [/^(antigravity|gemini|google|cli-antigravity)/, "google"],
+  [/^(openai|chatgpt|codex|cli-codex)/, "openai"],
+  [/^(claude|cli-claude-code)/, "claude-agent"],
   [/^anthropic/, "anthropic"],
   [/^(zhipu|bigmodel)/, "zai"],
   [/^(kimi|moonshot)/, "moonshotai"],

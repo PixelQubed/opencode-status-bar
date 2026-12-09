@@ -3,39 +3,17 @@
  * headers and socket frames of model responses OpenCode already receives, the steps and retries OpenCode records, and
  * OpenCode's account switches; it never sends a model request, never reads a body, never changes a response, frame or
  * retry decision, and never throws into OpenCode: every observer is wrapped. The only requests it makes are the
- * documented usage reads in core/endpoints.ts (with the key OpenCode already holds), and two local, read-only Git
- * commands for a branch's commits ahead and behind when the branch widget asks for them (core/git-sync.ts).
+ * documented usage reads in core/endpoints.ts (with the key OpenCode already holds) and the coding-agent CLIs'
+ * documented read-only usage interfaces in core/cli.ts (with the CLI's own sign-in).
  */
 import { Plugin } from "@opencode/plugin"
-import { spawn } from "node:child_process"
-import { tmpdir } from "node:os"
+import { createHash } from "node:crypto"
+import { binary, bridge, run, stamp } from "./cli-host"
 import { json } from "./core/json"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 import { GitSyncCache, acceptableDirectory, readGitSync } from "./core/git-sync"
-import { TelemetryService, type Connection } from "./telemetry/service"
-
-/** Runs Git for the branch's ahead and behind: no shell, a temporary working directory, a hard timeout, bounded output. */
-const run = (file: string, args: readonly string[], env: Record<string, string | undefined>) =>
-  new Promise<string>((resolve, reject) => {
-    const child = spawn(file, [...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "ignore"] })
-    let out = ""
-    let settled = false
-    const finish = (error?: unknown) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      child.kill()
-      if (error) reject(error)
-      else resolve(out)
-    }
-    const timer = setTimeout(() => finish(Object.assign(new Error("Timed out"), { killed: true })), 10_000)
-    child.on("error", finish)
-    child.stdout.on("data", (chunk: Buffer) => {
-      out += chunk.toString("utf8")
-      if (out.length > 1024 * 1024) finish(new Error("Output too large"))
-    })
-    child.on("close", code => (code === 0 ? finish() : finish(Object.assign(new Error(`Exit ${code}`), { code }))))
-  })
+import { TelemetryService, type Connection, type ServiceDeps } from "./telemetry/service"
+import pkg from "../package.json" with { type: "json" }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
@@ -68,6 +46,12 @@ export default Plugin.define({
           return value.type === "key" ? { type: "key", secret: value.key } : { type: value.type }
         },
         fetch: (url, init) => fetch(url, init),
+        binary,
+        stamp,
+        run,
+        hash: text => createHash("sha256").update(text).digest("hex").slice(0, 16),
+        bridge,
+        version: pkg.version,
         now: () => Date.now(),
         setTimeout: (fn, ms) => setTimeout(fn, ms),
         clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -90,6 +74,7 @@ export default Plugin.define({
         await service.refresh()
         return state()
       },
+      prepareBridge: async () => ({ command: (await service.prepareBridge()) ?? null, state: state() }),
       gitSync: async input => {
         const directory = isObj(input) ? input.directory : undefined
         if (!acceptableDirectory(directory)) return { ok: false, reason: "unavailable" }
@@ -105,8 +90,11 @@ export default Plugin.define({
       withdraw: async input => service.withdraw(input),
       // 0.1.x windows.
       snapshot: async () => json(service.legacySnapshot()),
-      // Local tools are gone (1.1.0): the switch of 0.1.x windows stays off and changes nothing.
-      setActive: async () => json(service.legacySnapshot().active),
+      setActive: async input => {
+        const given = isObj(input) ? input : {}
+        await service.setSources({ cli: given.enabled })
+        return json(service.legacySnapshot().active)
+      },
       refreshActive: async () => {
         await service.refresh()
         return json(service.legacySnapshot().active)

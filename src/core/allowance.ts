@@ -17,6 +17,7 @@ export type SourceKind =
   | "opencode-usage" // OpenCode's own usage endpoint (Go allowance and Console budgets)
   | "acp-cooldown" // the Antigravity ACP plugin's quota cooldown
   | "provider-endpoint" // a provider's documented usage or balance endpoint, read with the key OpenCode holds
+  | "local-tool" // a coding-agent CLI's documented usage read, with its own sign-in (core/cli.ts)
   | "contributed" // another plugin published it through the telemetry contract
   | "provider-usage" // 0.1.x: a direct usage read; kept so stored figures still load
 
@@ -84,6 +85,11 @@ export interface Throttle {
   readonly retryAfterMs?: number
   readonly message?: string
   readonly model?: string
+  /**
+   * The provider refused because the plan's usage limit is reached (OpenAI's documented Sign in with ChatGPT code
+   * `subscription_sharing_usage_limit_exceeded`). It names no window and no reset time, and none is assumed.
+   */
+  readonly planLimit?: boolean
 }
 
 export interface ProviderAllowance {

@@ -16,9 +16,10 @@ shown as 0 % or 100 % when it is not known.
 - **Basis.** *Observed* (seen in traffic or an event), *reported* (a provider or OpenCode said so), *calculated*
   (derived, such as a reset time worked out from a provider's documented schedule), *configured* (a limit someone
   set, such as a Console budget) and *estimated*. A figure older than the stale limit, or whose window has reset since,
-  is shown as *stale*.
+  is shown as *stale*; one whose window has reset since it was seen is *expired* (1.1.1): its share is unknown, not full.
 - **Accounts.** The account is the OpenCode connection a figure was read with (`ctx.integration.connection.active`),
-  or the Console workspace for OpenCode's own route. Only the current account's figures
+  or the Console workspace for OpenCode's own route, or (1.1.1) a coding-agent CLI's own account (`cli:<id>`, with a
+  digest of the account the CLI names, never the identifier itself). Only the current account's figures
   are shown; the others are kept, so switching back shows them at once. A change of credential (`credential.switched`,
   `credential.updated`, `integration.updated`, `provider.updated`) re-reads the sources it affects immediately.
 - **Scheduling.** One scheduler for every source that has to ask: one request at a time, each source no more often
@@ -82,14 +83,40 @@ Rules:
   that source had recorded.
 - Switching the source off in Settings removes its figures.
 
-## Removed in 1.1.0
+## Coding-agent CLIs (server side, on by default, 1.1.1)
 
-The local tools (off by default in 1.0): the Codex CLI's `codex app-server` (`account/rateLimits/read`) and the
-Antigravity CLI's `agy usage --json`, each run with its own sign-in, which could be another account than OpenCode's.
-ChatGPT plan windows still come from response headers and frames, for OpenCode's own account, without starting a
-process. Antigravity's per-bucket shares are not read any more; its cooldown still comes from its plugin. Figures they
-stored (accounts `tool:*`) are dropped when the
-server part loads, and their settings are ignored.
+The plan usage a CLI installed on the machine reports through its own documented, read-only interface and its own
+sign-in. Status Bar installs nothing, starts no sign-in, reads no CLI token or credential file, sends no model request
+and never edits a CLI's settings. One switch, **Automatically Retrieve CLI Usage** in Settings, Providers, with a switch
+per CLI found; a CLI that is not installed, too old or signed out is not listed (Developer mode lists it, with why).
+
+| CLI | Operation (nothing else is sent) | Version gate | Interval and cost | Where its figures go |
+| --- | --- | --- | --- | --- |
+| Codex | `codex app-server` over standard input: `initialize`, then, once its answer names the version, `initialized`, `account/read` (`refreshToken: false`) and `account/rateLimits/read`; the process is stopped as soon as both have answered | 0.48.0, from the `userAgent` the `initialize` answer carries, so no extra process; a method an older build lacks is reported as an old version | Every 5 minutes at most; one process per read, about 1 s (median 954 ms of 5, 2026-12-09) | Its own provider, *Codex CLI*, account `cli:codex:<digest>`, plan type as the account's label. Never shown as OpenCode's OpenAI connection: OpenCode gives a plugin no way to compare the two accounts without reading the credential, and Codex's allowance is not the Sign in with ChatGPT allowance |
+| Antigravity | `agy --version` once per executable build (size and modification time), then `agy usage --json`, with `AGY_CLI_DISABLE_AUTO_UPDATE=true` | 1.5.22, the first release with the subcommand; an answer that is not `command.name: "usage"` with `num_turns: 0` switches the source off until the server restarts | Every 5 minutes at most; about 3 s per read (median 2.8 s of 3) | The `antigravity-acp` provider when it is installed: the same executable (`AGY_BIN`, then `PATH`, then the same install folders as the ACP plugin) and so the same sign-in, which makes these account-wide figures and the plugin's cooldown one allowance. Otherwise its own provider, *Antigravity CLI* |
+| Claude Code | Never run. An optional bridge the user adds to Claude Code's `statusLine` keeps `rate_limits` and the version from the status line input and writes them to `claude-code-usage.json` in the plugin's state folder (`$XDG_STATE_HOME` or `~/.local/state`, `opencode-status-bar`); Settings, Providers shows the command and writes the bridge script there. `--then <command>` keeps the user's own status line | None needed: no Claude Code operation is performed; the input is the documented status line schema | The file is checked every minute (one file read); the figures are as old as Claude Code's last status line, and recorded at that time | Its own provider, *Claude Code*: the status line input names no account |
+| Gemini CLI | None: account quota is shown only by the interactive `/stats model` | n/a | n/a | Not offered |
+
+Rules shared by all three:
+
+- **One scheduler.** CLI reads are scheduler tasks like the provider endpoints: one at a time, each at most every 5
+  minutes, backoff after a failure, paused when no window has asked for 15 minutes, a manual refresh at most once a
+  minute. The service is one per server, so any number of windows causes one read per CLI.
+- **Processes.** No shell; an absolute executable resolved from the CLI's environment override or `PATH` (script shims
+  such as `.cmd` are never run); a temporary working directory; standard error ignored; a 10 s timeout and a 1 MiB
+  output cap; the process is stopped once it has answered. No process is kept between reads.
+- **Quiet when it does not apply.** Not installed, too old, signed out or signed in with an API key is a quiet state,
+  rechecked every 30 minutes (every minute for the Claude Code bridge's file).
+- **One account per CLI.** A CLI's earlier account's figures are dropped when it reports another.
+- **Switches.** On for new installations. Saved switches are kept: a 1.0 `tools: false` or a 0.1.x `enabled: false`
+  stays off, because it cannot be told apart from a choice. Switching a CLI off drops its figures.
+
+## Removed in 1.1.0, returned in 1.1.1
+
+The local tools of 1.0 (off by default): the Codex CLI's `codex app-server` and the Antigravity CLI's
+`agy usage --json`, shown as OpenCode's own providers' figures although the CLI's account could be another. 1.1.1
+brings both back as the CLI sources above, with version gates and their own accounts. Figures 1.0 stored (accounts
+`tool:*`) are dropped when the server part loads.
 
 ## Retired in 1.0.0
 
@@ -103,3 +130,8 @@ server part loads, and their settings are ignored.
 - The live field names of the Vercel credits answer and of an OpenCode Go key-only answer.
 - How often Claude Code includes `utilization` in its rate-limit event while the status is `allowed`.
 - Whether `http.response` fires for every provider path.
+- What `agy usage --json` answers when the Antigravity CLI is signed out (its sign-in is kept in the system keyring, so
+  it was not signed out for a test). Its changelog's 1.5.27 fix for "no account client is configured" suggests an
+  error rather than a sign-in; any answer other than a usage read is a failed or latched read.
+- OpenAI's `subscription_sharing_usage_limit_exceeded` reaching the plugin: recognised in OpenCode's retry hook, not
+  seen live (it needs a reached limit).

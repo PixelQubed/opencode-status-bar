@@ -12,11 +12,14 @@ maintainer will reply there.
 | `http.response` and `experimental.ws.receive` hooks | Reading rate-limit headers and frames | Headers only; frames up to 64 KiB that mention rate limits; bodies are never read or kept |
 | `ctx.integration.connection` | The API key OpenCode holds for OpenCode Go, OpenRouter, DeepSeek, Moonshot or Vercel AI Gateway | Only for a key connection of an enabled provider that uses its default address; sent only to that provider's fixed HTTPS usage address, redirects refused; never stored, logged, sent over RPC or shown; error text is scrubbed of it and of bearer-like strings |
 | `retry` hook and `session.step.ended`, `credential.*`, `integration.updated`, `provider.updated` events | Throttles, Claude agent rate-limit events, account switches | Read-only; the retry decision is never changed; error text is not kept |
-| Child processes (the branch's commits ahead and behind, opt-in) | `git rev-parse` and `git rev-list --count`, read-only, in the routed session's folder | No shell; fixed arguments; no network, no fetch, no repository locks; 10 s timeout; output capped. The local tools of 1.0 (`codex app-server`, `agy usage --json`) were removed in 1.1.0 |
+| Child processes (the branch's commits ahead and behind, opt-in) | `git rev-parse` and `git rev-list --count`, read-only, in the routed session's folder | No shell; fixed arguments; no network, no fetch, no repository locks; 10 s timeout; output capped. |
+| Child processes (coding-agent CLIs, on by default, 1.1.1) | `codex app-server` (`initialize`, `account/read`, `account/rateLimits/read`), `agy --version`, `agy usage --json` | No shell; an absolute executable from the CLI's own override or `PATH`, never a script shim; fixed arguments; a temporary folder; 10 s timeout; output capped; stopped once answered; never kept running. Each CLI uses its own sign-in: no token or credential file is read. Version-gated, and an answer that is not the read asked for switches the CLI off. Claude Code is never run |
+| Files outside the host's store (Claude Code bridge, 1.1.1) | Writes the bridge script when the user asks for its command; reads the figures the bridge writes | Only `opencode-status-bar` in the user's state folder. Claude Code's settings are never read or changed; the bridge keeps only `rate_limits` and the version from the status line input |
 | `ctx.storage` | Preferences, source settings and the figures seen | Local, the host's own store; figures only, never a credential or a provider's raw answer |
 
 The plugin makes no model request in any configuration. By default its only outbound requests are the provider usage
-reads in [telemetry.md](telemetry.md), and only for providers OpenCode already holds an API key for.
+reads in [telemetry.md](telemetry.md), and only for providers OpenCode already holds an API key for; the CLIs it reads
+make their own usage requests with their own sign-in.
 
 ## Security review, 1.1.0 (2026-12-08)
 

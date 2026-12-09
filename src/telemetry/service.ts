@@ -3,6 +3,7 @@
  * - passive sources: response headers, socket frames, Claude Agent's recorded rate limit, retries (no requests);
  * - OpenCode's usage route and the Antigravity plugin's cooldown, which only a window can read and reports here;
  * - documented provider endpoints with the key OpenCode already holds (default on, one switch);
+ * - coding-agent CLIs' documented read-only usage interfaces, with their own sign-in (default on; core/cli.ts);
  * - figures other plugins publish through the telemetry contract (core/public.ts), kept apart and never persisted.
  * Figures are kept per provider and account (OpenCode's connection, never a secret); only the account OpenCode uses now
  * is current. One scheduler paces every request, one store keeps every figure, and windows are told of a change at most
@@ -10,6 +11,7 @@
  * environment provides is injected, so the service is tested without OpenCode.
  */
 import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
+import { AGY_ENV, AGY_MIN_VERSION, AGY_USAGE_ARGS, AGY_VERSION_ARGS, BRIDGE_INTERVAL_MS, BRIDGE_MAX_BYTES, CLI_IDS, CLI_INTERVAL_MS, CLI_MAX_BYTES, CLI_PROVIDER, CODEX_ARGS, CodexExchange, atLeast, parseAgyUsage, parseBridge, parseVersion, type CliID, type CliReading } from "../core/cli"
 import { ENDPOINTS, ENDPOINT_MAX_BYTES, ENDPOINT_TIMEOUT_MS, sameHost, scrub, type EndpointSource } from "../core/endpoints"
 import { readFrame } from "../core/frames"
 import { headerMap, readHeaders, type HeaderSource } from "../core/headers"
@@ -57,6 +59,21 @@ export interface ServiceDeps {
   /** The active connection's credential, resolved only for a documented endpoint of that integration. */
   secret(integrationID: string): Promise<Secret | undefined>
   fetch(url: string, init: RequestInit): Promise<Response>
+  /** A CLI's executable, resolved to an absolute path that can be run, or undefined when it is not installed. */
+  binary(id: CliID): string | undefined
+  /** What identifies one build of an executable (size and modification time), so its version is asked once. */
+  stamp(file: string): string | undefined
+  /**
+   * Runs an executable with fixed arguments, no shell and a hard timeout; rejects on failure or timeout. With `io`,
+   * `first` is written to standard input and each output line goes to `reply`, which may answer and ends the process.
+   */
+  run(file: string, args: readonly string[], env: Record<string, string | undefined>, io?: { first: readonly string[]; reply(line: string): { send: readonly string[]; done: boolean } }): Promise<string>
+  /** A one-way digest of an account identifier, so the identifier itself is never kept. */
+  hash(text: string): string
+  /** The Claude Code status line bridge: the file it writes (undefined when absent), and preparing its script. */
+  bridge: { read(): Promise<string | undefined>; prepare(): Promise<string> }
+  /** This plugin's version, sent as the client version to the Codex app-server. */
+  readonly version: string
   now(): number
   setTimeout(run: () => void, ms: number): unknown
   clearTimeout(handle: unknown): void
@@ -105,7 +122,7 @@ export class TelemetryService {
   private store = new TelemetryStore()
   private readonly seen = new SeenCounter()
   private readonly scheduler: Scheduler
-  private settings = { endpoints: true }
+  private settings: { endpoints: boolean; cli: boolean; cliOff: string[]; bridge?: string } = { endpoints: true, cli: true, cliOff: [] }
   private revision = 0
   private announceTimer: unknown
   private saveTimer: unknown
@@ -115,6 +132,12 @@ export class TelemetryService {
   private accountsAt = 0
   private readonly marks = new Map<string, Mark>()
   private currentWorkspace: string | undefined
+  /** CLIs switched off for the rest of this run because an answer was not the read asked for. */
+  private readonly latched = new Set<string>()
+  /** Each CLI's version per executable build, asked once. */
+  private readonly versions = new Map<string, string | undefined>()
+  /** The last Claude Code bridge time recorded, so an unchanged file is not recorded again. */
+  private bridgeAt: number | undefined
   /** The account each endpoint last read, so a switch of account is read at once. */
   private readonly lastAccount = new Map<string, string>()
   private readonly contributors = new Map<string, Contributor>()
@@ -140,14 +163,11 @@ export class TelemetryService {
     const saved = await this.load(STORE_KEY)
     const legacy = saved === undefined ? await this.load(LEGACY_STORE_KEY) : undefined
     this.store = new TelemetryStore(saved ?? legacy)
-    // Figures read by the local tools of 1.0 (accounts `tool:*`) are not shown any more; they leave with their history.
-    const dropped = this.store.remove(e => e.account.key.startsWith("tool:"))
     this.stopStore = this.store.onChange(() => this.changed(true))
-    if ((saved === undefined && legacy !== undefined) || dropped) this.scheduleSave()
-    const settings = await this.load(SETTINGS_KEY)
-    // A 1.0 store also has `tools` and `codexPath` (the local tools, gone in 1.1.0), and 0.1.x kept `{ enabled, codexPath }`
-    // in LEGACY_SETTINGS_KEY for the same: neither is read any more.
-    this.settings = { endpoints: !isObj(settings) || settings.endpoints !== false }
+    if (saved === undefined && legacy !== undefined) this.scheduleSave()
+    // Figures read by the local tools of 1.0 (accounts `tool:*`) belong to no source now; they leave with their history.
+    if (this.store.remove(e => e.account.key.startsWith("tool:"))) this.scheduleSave()
+    this.settings = migrateSettings(await this.load(SETTINGS_KEY), await this.load(LEGACY_SETTINGS_KEY))
     let newest = 0
     for (const e of this.store.list(this.deps.now())) if (e.account.key.startsWith("workspace:") && e.updatedAt > newest) [newest, this.currentWorkspace] = [e.updatedAt, e.account.key]
     // Which account each integration uses, before the first window asks; a slow answer does not hold up loading.
@@ -155,6 +175,16 @@ export class TelemetryService {
     await Promise.race([this.refreshAccounts().catch(() => undefined), new Promise(resolve => (limit = this.deps.setTimeout(() => resolve(undefined), START_ACCOUNTS_MS)))])
     this.deps.clearTimeout(limit)
     for (const source of ENDPOINTS) this.scheduler.add({ id: `endpoint:${source.id}`, minIntervalMs: source.intervalMs, enabled: () => this.settings.endpoints, run: () => this.readEndpoint(source) })
+    for (const id of CLI_IDS) {
+      this.scheduler.add({
+        id: `cli:${id}`,
+        minIntervalMs: id === "claude-code" ? BRIDGE_INTERVAL_MS : CLI_INTERVAL_MS,
+        // Looking for the bridge's file costs one file check, so a bridge the user has just added shows within minutes.
+        noneRecheckMs: id === "claude-code" ? BRIDGE_INTERVAL_MS : undefined,
+        enabled: () => this.cliOn(id),
+        run: () => this.readCli(id),
+      })
+    }
   }
 
   // ---- Passive sources ----------------------------------------------------------------------------------------------
@@ -427,7 +457,8 @@ export class TelemetryService {
   /** Whether figures of this account are the ones OpenCode uses now. */
   private isCurrent(e: StoreEntry): boolean {
     const key = e.account.key
-    if (key === DEFAULT_ACCOUNT || key.startsWith("contrib:")) return true
+    // A CLI keeps one account (recordCli() retires the others).
+    if (key === DEFAULT_ACCOUNT || key.startsWith("cli:") || key.startsWith("contrib:")) return true
     if (key.startsWith("workspace:")) return this.currentWorkspace === undefined || key === this.currentWorkspace
     if (key === UNATTRIBUTED) {
       // Stored before accounts were recorded: shown only where it cannot belong to another account.
@@ -505,21 +536,113 @@ export class TelemetryService {
     }
   }
 
+  // ---- Coding-agent CLIs ------------------------------------------------------------------------------------------
+
+  private cliOn(id: CliID): boolean {
+    return this.settings.cli && !this.settings.cliOff.includes(id)
+  }
+
+  /** One CLI's read. A CLI that is missing, too old or signed out is "none": quiet, rechecked now and then. */
+  private async readCli(id: CliID): Promise<TaskResult> {
+    if (this.latched.has(id)) return { state: "error", reason: "latched" }
+    try {
+      if (id === "claude-code") return await this.readBridge()
+      const file = this.deps.binary(id)
+      if (!file) return { state: "none", reason: "not-installed" }
+      const reading = id === "codex" ? await this.readCodex(file) : await this.readAgy(file)
+      return this.recordCli(id, reading)
+    } catch (error) {
+      const e = error as { killed?: boolean; code?: unknown; message?: string }
+      if (e?.killed) return { state: "error", reason: "timeout" }
+      if (e?.code === "ENOENT") return { state: "none", reason: "not-installed" }
+      return { state: "error", reason: "failed", detail: scrub(typeof e?.code === "number" ? `Exit ${e.code}` : (e?.message ?? "Failed"), []) }
+    }
+  }
+
+  private async readCodex(file: string): Promise<CliReading> {
+    const exchange = new CodexExchange({ version: this.deps.version }, this.deps.now())
+    const stdout = await this.deps.run(file, CODEX_ARGS, {}, { first: exchange.first(), reply: line => exchange.reply(line) })
+    if (stdout.length > CLI_MAX_BYTES) return { reason: "unreadable", windows: [] }
+    return exchange.result()
+  }
+
+  private async readAgy(file: string): Promise<CliReading> {
+    const stamp = this.deps.stamp(file)
+    const key = `${file}\u0001${stamp ?? ""}`
+    if (!this.versions.has(key)) this.versions.set(key, parseVersion(await this.deps.run(file, AGY_VERSION_ARGS, AGY_ENV)))
+    const version = this.versions.get(key)
+    if (!atLeast(version, AGY_MIN_VERSION)) return { reason: "version", windows: [], version }
+    const stdout = await this.deps.run(file, AGY_USAGE_ARGS, AGY_ENV)
+    if (stdout.length > CLI_MAX_BYTES) return { reason: "unreadable", windows: [], version }
+    return { ...parseAgyUsage(stdout, this.deps.now()), version }
+  }
+
+  private async readBridge(): Promise<TaskResult> {
+    const text = await this.deps.bridge.read()
+    if (text === undefined) return { state: "none", reason: this.deps.binary("claude-code") ? "bridge-off" : "not-installed" }
+    if (text.length > BRIDGE_MAX_BYTES) return { state: "error", reason: "unreadable" }
+    const reading = parseBridge(text)
+    if (reading.at !== undefined && reading.at === this.bridgeAt) return { state: "ok", reason: "ok" }
+    this.bridgeAt = reading.at
+    return this.recordCli("claude-code", reading)
+  }
+
+  /**
+   * Keeps a CLI's figures under its own account (`cli:<id>`, with a digest of the CLI's account when it names one).
+   * A CLI's account is shown as an OpenCode provider's only when they are the same sign-in by construction: the
+   * Antigravity CLI is the executable the Antigravity ACP provider runs. Otherwise it is its own provider entry.
+   */
+  private async recordCli(id: CliID, reading: CliReading): Promise<TaskResult> {
+    const detail = reading.version ? `v${reading.version}` : undefined
+    if (reading.reason === "latched") {
+      this.latched.add(id)
+      return { state: "error", reason: "latched", detail }
+    }
+    if (reading.reason === "version" || reading.reason === "not-signed-in" || reading.reason === "api-key" || reading.reason === "no-limit") return { state: "none", reason: reading.reason, detail }
+    if (reading.reason !== "ok") return { state: "error", reason: reading.reason === "unreadable" ? "unreadable" : "failed", detail }
+    if (this.disposed) return { state: "ok", reason: "ok" }
+    const providerID = id === "antigravity" && (await this.providerList()).some(p => p.id === ANTIGRAVITY_PROVIDER) ? ANTIGRAVITY_PROVIDER : CLI_PROVIDER[id]
+    const key = reading.identity ? `cli:${id}:${this.deps.hash(reading.identity)}` : `cli:${id}`
+    // One CLI shows one account: a switch of account in the CLI retires the earlier account's figures.
+    this.store.remove(e => e.account.key.startsWith(`cli:${id}`) && (e.account.key !== key || e.providerID !== providerID))
+    const at = reading.windows[0]?.observedAt ?? this.deps.now()
+    this.store.observe(providerID, { key, label: reading.plan }, { windows: reading.windows }, at, { replace: "local-tool" })
+    return { state: "ok", reason: "ok", detail }
+  }
+
+  /** Writes the Claude Code status line bridge and returns the command the user adds to Claude Code themselves. */
+  async prepareBridge(): Promise<string | undefined> {
+    try {
+      this.settings.bridge = await this.deps.bridge.prepare()
+      await this.deps.save(SETTINGS_KEY, { ...this.settings }).catch(() => undefined)
+      this.changed(false)
+      return this.settings.bridge
+    } catch {
+      return undefined
+    }
+  }
+
   // ---- Settings and refresh -----------------------------------------------------------------------------------------
 
   sourceSettings(): SourceSettings {
-    return { endpoints: this.settings.endpoints }
+    return { endpoints: this.settings.endpoints, cli: this.settings.cli, cliOff: [...this.settings.cliOff], bridge: this.settings.bridge }
   }
 
   async setSources(input: unknown) {
     const given = isObj(input) ? input : {}
     const before = { ...this.settings }
     if (typeof given.endpoints === "boolean") this.settings.endpoints = given.endpoints
+    if (typeof given.cli === "boolean") this.settings.cli = given.cli
+    if (Array.isArray(given.cliOff)) this.settings.cliOff = CLI_IDS.filter(id => (given.cliOff as unknown[]).includes(id))
     // A source switched off takes its figures with it.
     if (before.endpoints && !this.settings.endpoints) for (const e of this.store.list(this.deps.now())) this.store.observe(e.providerID, e.account, {}, this.deps.now(), { replace: "provider-endpoint" })
+    for (const id of CLI_IDS) if (!this.cliOn(id) && (before.cli && !before.cliOff.includes(id))) this.store.remove(e => e.account.key.startsWith(`cli:${id}`))
     await this.deps.save(SETTINGS_KEY, { ...this.settings }).catch(() => undefined)
     this.scheduler.update()
     this.changed(false)
+    // A CLI switched on is read at once, so the settings page can say whether it answered.
+    const on = CLI_IDS.filter(id => this.cliOn(id) && !(before.cli && !before.cliOff.includes(id))).map(id => `cli:${id}`)
+    if (on.length) await this.scheduler.poke(on, true)
   }
 
   /**
@@ -563,6 +686,10 @@ export class TelemetryService {
     for (const source of ENDPOINTS) {
       const h = this.scheduler.health(`endpoint:${source.id}`)
       if (h) list.push({ id: `endpoint:${source.id}`, tier: "endpoint", providerID: source.providerID, ...h })
+    }
+    for (const id of CLI_IDS) {
+      const h = this.scheduler.health(`cli:${id}`)
+      if (h) list.push({ id: `cli:${id}`, tier: "tool", providerID: id === "antigravity" && this.providerCache?.list.some(p => p.id === ANTIGRAVITY_PROVIDER) ? ANTIGRAVITY_PROVIDER : CLI_PROVIDER[id], ...h })
     }
     for (const [id, c] of this.contributors) {
       const providers = [...new Set([...c.expires.keys()].map(k => k.split("\u0001")[0]!))]
@@ -627,8 +754,7 @@ export class TelemetryService {
       capture: state.capture,
       providers: [...merged].map(([providerID, e]) => ({ providerID, windows: [...e.windows.values()], throttle: e.throttle, updatedAt: e.updatedAt })),
       seen: state.seen,
-      // 0.1.x windows had an opt-in switch for local reads; there are none any more.
-      active: { enabled: false, results: [], codexPath: "", codexFound: false },
+      active: { enabled: state.settings.cli, results: [], codexPath: "", codexFound: false },
     }
   }
 
@@ -664,4 +790,18 @@ export class TelemetryService {
     this.announceTimer = this.saveTimer = undefined
     await this.deps.save(STORE_KEY, this.store.serialize(this.deps.now())).catch(() => undefined)
   }
+}
+
+/**
+ * The saved source settings. CLI reads are on unless the user turned them off: `cli: false` (1.1.1+), or the earlier
+ * opt-in left off where it was saved (1.0 `tools: false`; 0.1.x `active.v1` `enabled: false`), kept as an opt-out
+ * because it cannot be told apart from one. 1.1.0 saved neither, so its installations start with CLI reads on.
+ */
+export function migrateSettings(saved: unknown, legacy: unknown): { endpoints: boolean; cli: boolean; cliOff: string[]; bridge?: string } {
+  if (isObj(saved)) {
+    const cli = typeof saved.cli === "boolean" ? saved.cli : saved.tools !== false
+    const cliOff = Array.isArray(saved.cliOff) ? CLI_IDS.filter(id => (saved.cliOff as unknown[]).includes(id)) : []
+    return { endpoints: saved.endpoints !== false, cli, cliOff, bridge: typeof saved.bridge === "string" ? saved.bridge : undefined }
+  }
+  return { endpoints: true, cli: !(isObj(legacy) && legacy.enabled === false), cliOff: [] }
 }

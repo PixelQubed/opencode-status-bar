@@ -2,7 +2,8 @@
  * The contract between the server part (which owns all telemetry) and the window (which draws the bar).
  * - `state`: the telemetry service's normalised figures per provider and account, the health of every source and the
  *   source settings (version 2; validated by the window in core/telemetry.ts);
- * - `setSources`, `refresh`: the source switches and a manual refresh;
+ * - `setSources`, `refresh`: the source switches and a manual refresh; `prepareBridge`, the Claude Code status line
+ *   bridge's command (1.1.1);
  * - `gitSync`: commits ahead of and behind the branch's upstream, read locally where the repository is (1.1.0);
  * - `history`: one provider's windows over their current period, from figures already recorded (1.1.0);
  * - `report`: the two readings only a window can make (OpenCode's usage route, the Antigravity plugin's cooldown);
@@ -69,12 +70,21 @@ export const StatusRpc = Rpc.define({
     setSources: {
       input: {
         type: "object",
-        properties: { endpoints: { type: "boolean" } },
+        // `tools` and `codexPath` are what a 1.0 window sends; they are accepted and have no effect.
+        properties: {
+          endpoints: { type: "boolean" },
+          cli: { type: "boolean" },
+          cliOff: { type: "array", maxItems: 8, items: { type: "string", maxLength: 40 } },
+          tools: { type: "boolean" },
+          codexPath: { type: "string", maxLength: 400 },
+        },
         additionalProperties: false,
       },
       output: { type: "object" },
     },
     refresh: { input: empty, output: { type: "object" } },
+    // 1.1.1: writes the Claude Code status line bridge and returns the command the user adds to Claude Code (core/cli.ts).
+    prepareBridge: { input: empty, output: { type: "object" } },
     // 1.1.0: commits ahead of and behind the upstream, for the branch widget's opt-in option (core/git-sync.ts).
     gitSync: {
       input: { type: "object", properties: { directory: { type: "string", maxLength: 1000 } }, required: ["directory"], additionalProperties: false },
@@ -100,7 +110,7 @@ export const StatusRpc = Rpc.define({
       },
       output: { type: "object", properties: { accepted: { type: "boolean" } } },
     },
-    // 0.1.x windows. Local tools are gone (1.1.0): `setActive` is accepted and changes nothing.
+    // 0.1.x
     snapshot: { input: empty, output: { type: "object" } },
     setActive: {
       input: { type: "object", properties: { enabled: { type: "boolean" }, codexPath: { type: "string", maxLength: 400 } }, additionalProperties: false },

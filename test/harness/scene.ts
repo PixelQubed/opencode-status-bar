@@ -6,6 +6,7 @@
 import { createSignal } from "solid-js"
 import type { AllowanceWindow, Balance } from "../../src/core/allowance"
 import type { TreeSummary } from "../../src/core/workspace"
+import type { SourceHealth, SourceSettings } from "../../src/core/telemetry"
 import type { ProviderView } from "../../src/gui/status"
 import { lengthOf, type Period } from "../../src/core/history"
 
@@ -59,7 +60,20 @@ export interface Scene {
   title: string | undefined
   directory: string | undefined
   providers: ProviderView[]
+  /** The server part's sources and switches, as the Providers tab reads them. */
+  sources: SourceHealth[]
+  sourceSettings: SourceSettings | undefined
 }
+
+/** The coding-agent CLIs as found on a machine with Codex and Antigravity signed in and Claude Code installed. */
+export const cliSources = (now: number): SourceHealth[] => [
+  { id: "cli:codex", tier: "tool", providerID: "cli-codex", state: "ok", reason: "ok", detail: "v0.174.0", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
+  { id: "cli:antigravity", tier: "tool", providerID: "antigravity-acp", state: "ok", reason: "ok", detail: "v1.5.27", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
+  { id: "cli:claude-code", tier: "tool", providerID: "cli-claude-code", state: "none", reason: "bridge-off", at: now - MIN, nextAt: now + MIN },
+]
+/** The command the server part prepares for the Claude Code bridge: a long, real-looking path. */
+export const BRIDGE_COMMAND = 'node "C:/Users/someone-with-a-long-name/.local/state/opencode-status-bar/claude-statusline-bridge.mjs"'
+export const sourceCalls: { setSources: unknown[]; prepareBridge: number } = { setSources: [], prepareBridge: 0 }
 
 export const window5h = (id: string, kind: AllowanceWindow["kind"], usedPercent: number | undefined, resetsIn: number, extra: Partial<AllowanceWindow> = {}) =>
   ({ id, kind, usedPercent, resetsAt: START + resetsIn, basis: "reported", source: "header", observedAt: START - MIN, fields: [], ...extra }) as unknown as AllowanceWindow
@@ -102,6 +116,8 @@ const initial = (): Scene => ({
   title: "Fix the login form",
   directory: "C:/projects/app",
   providers: SAMPLE_PROVIDERS(),
+  sources: cliSources(START),
+  sourceSettings: { endpoints: true, cli: true, cliOff: [] },
 })
 
 export function scene() {
@@ -159,9 +175,24 @@ export function scene() {
     providers: () => s().providers,
     seenOf: () => undefined,
     serverCurrent: () => true,
-    sources: () => [],
-    sourceSettings: () => ({ endpoints: false }),
-    setSources: async () => undefined,
+    sources: () => s().sources,
+    sourceSettings: () => s().sourceSettings,
+    // As the server part does: the switches change, and a CLI switched off shows as off.
+    setSources: async (patch: { endpoints?: boolean; cli?: boolean; cliOff?: string[] }) => {
+      sourceCalls.setSources.push(patch)
+      setS(prev => {
+        const settings = { ...prev.sourceSettings!, ...patch }
+        const on = (id: string) => settings.cli && !settings.cliOff.includes(id.slice(4))
+        const sources = prev.sources.map(x => (!x.id.startsWith("cli:") ? x : on(x.id) ? (x.state === "off" ? { ...x, state: "ok" as const, reason: "ok" as const } : x) : { ...x, state: "off" as const, reason: "switched-off" as const }))
+        return { ...prev, sourceSettings: settings, sources }
+      })
+    },
+    prepareBridge: async () => {
+      sourceCalls.prepareBridge += 1
+      await new Promise(done => setTimeout(done, 50))
+      setS(prev => ({ ...prev, sourceSettings: { ...prev.sourceSettings!, bridge: BRIDGE_COMMAND } }))
+      return BRIDGE_COMMAND
+    },
     refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
     pollable: (id: string) => id === "openrouter",
     history: async (id: string) => {

@@ -589,6 +589,8 @@ ${wash('.osb-source-ok', successText)}
 ${wash('.osb-source-error', dangerText)}
 .osb-source-off, .osb-source-none { color: var(--v2-text-text-faint); background: transparent; box-shadow: inset 0 0 0 0.5px var(--v2-border-border-muted); }
 .osb-diag { font-family: var(--v2-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--v2-text-text-muted); }
+.osb-bridge { display: flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; }
+.osb-bridge-command { flex: 1 1 auto; min-width: 0; max-width: 360px; overflow-wrap: anywhere; user-select: text; }
 
 @media (prefers-reduced-motion: no-preference) {
   .osb-meter > span { transition: width 200ms ease-out, opacity 200ms ease-out; }

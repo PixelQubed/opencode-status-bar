@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.1.1 (2026-12-09)
+
+A reliability update, with usage from the coding-agent CLIs installed on the machine.
+
+### Allowance graphs
+- The chosen graph style is drawn whatever the figures. A window with no recorded history drew its share as a bar,
+  as if Bar were chosen; it now draws its period empty in the chosen style (area, line, columns or sparkline), with
+  the even pace and the reason beneath. A stale window with recorded history also fell back to a bar; it now draws
+  that history, ending at its last observation, without a projection or a pace summary. The one-graph and compared
+  layouts take the same history.
+
+### Expired figures
+- A window that has reset since its figure was seen is now **Expired**, kept apart from **Stale** (an old figure of a
+  window still running) and **Unknown** (never reported). Its share is unknown until a new figure arrives: the card
+  shows "—" instead of the old share, with no bar, gauge, graph line or projection, and says the window has reset. A
+  reset is never read as the whole allowance left. Seen in a live store: Claude's five-hour window, reset since it was
+  last seen two days earlier, still showed "47% left" beside "Window reset since this was seen".
+- A fresh figure moves a window's observation time on even when the share is unchanged (it already did; now covered
+  by a test).
+
+### Usage from coding-agent CLIs
+- **Automatically Retrieve CLI Usage** (Settings, Providers; on for new installations): plan usage from the CLIs
+  installed here, through their own documented, read-only interfaces and their own sign-in. Nothing is installed or
+  signed in, no token is read and no model request is made. Each CLI found has its own switch; one that is missing,
+  too old or signed out is not listed (Developer mode lists it, with why).
+  - **Codex CLI** 0.48.0+: `codex app-server` `account/read` and `account/rateLimits/read`, about 1 s a read. Shown as
+    its own provider, *Codex CLI*, with its plan, never as OpenCode's OpenAI connection, whose account and allowance
+    cannot be shown to be the same.
+  - **Antigravity CLI** 1.5.22+: `agy usage --json`, which starts no conversation; about 3 s a read. Its weekly and
+    five-hour shares join the Antigravity provider when the Antigravity ACP plugin is installed (the same executable and
+    sign-in), else show as *Antigravity CLI*.
+  - **Claude Code** has no command that reports usage without a session, so it is never run. Its status line input
+    carries the plan's five-hour and weekly use: Settings, Providers shows a bridge command to add to Claude Code's
+    `statusLine` yourself (`--then` keeps your own status line); its figures then show as *Claude Code*.
+  - Gemini CLI shows quota only interactively and is not offered.
+- Every read goes through the one scheduler (each CLI at most every 5 minutes, one read at a time, paused while no
+  window asks), so any number of windows causes one read per CLI; no process is kept between reads. Every operation is
+  version-gated, and an answer that is not the read asked for switches that CLI off until the server restarts.
+- Saved switches are kept: a 1.0 local-tools switch left off, or a 0.1.x one, keeps CLI usage off.
+
+### ChatGPT plan usage
+- With Sign in with ChatGPT, OpenCode's default OpenAI sign-in, OpenAI sends no plan usage to apps and offers no read
+  for it ("not supported at the moment", openai/sign-in-with-chatgpt-devkit#3). The provider's detail now says so and
+  where to see it, instead of waiting for figures that cannot come. When OpenAI reports the plan's limit reached
+  (`subscription_sharing_usage_limit_exceeded`), the provider shows it, without a reset time, as OpenAI gives none.
+
+### OpenCode 2.5.0
+- Cause of ChatGPT figures stopping: not a plugin or SDK defect. OpenCode 2.5.0 signs in to OpenAI with Sign in with
+  ChatGPT token sharing, whose requests go to `api.openai.com/v1/responses`; only the legacy Codex browser and
+  device-code sign-ins still use the route that carried `x-codex-*` plan headers. One request traced in an isolated
+  profile reached the plugin's response hook with its headers intact and carried none. The live figures last updated on
+  2026-12-07 came from 0.1.0-rc.2's direct read, retired in 1.0.0. Evidence: docs/qualification.md.
+
 ## 1.1.0 (2026-12-09)
 
 Accepted by the owner on 2026-12-09. Release notes: docs/releases/1.1.0.md.

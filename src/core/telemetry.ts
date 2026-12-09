@@ -8,7 +8,7 @@ import { epochMs, percent, type AllowanceWindow, type Balance, type Basis, type 
 
 /**
  * Whose figures these are. `key` is never a secret: a connection id (`credential:<id>`), an environment variable's
- * name (`env:<NAME>`), a Console workspace (`workspace:<id>`), a contributor
+ * name (`env:<NAME>`), a Console workspace (`workspace:<id>`), a local tool (`tool:<id>`), a contributor
  * (`contrib:<id>`), `default` for a provider with no integration, or `unattributed` for figures stored by 0.1.x.
  */
 export interface AccountRef {
@@ -21,7 +21,7 @@ export interface AccountRef {
 export const DEFAULT_ACCOUNT = "default"
 export const UNATTRIBUTED = "unattributed"
 
-export type SourceTier = "passive" | "opencode" | "endpoint" | "contributed"
+export type SourceTier = "passive" | "opencode" | "endpoint" | "tool" | "contributed"
 /** `idle`: nothing seen or tried yet; `none`: not applicable here (not connected, not in use); `off`: switched off. */
 export type SourceState = "ok" | "idle" | "none" | "error" | "off"
 /** Why a source is in its state; the window translates it. */
@@ -43,6 +43,11 @@ export type SourceReason =
   | "http"
   | "unreadable"
   | "timeout"
+  | "not-installed"
+  | "version"
+  | "latched"
+  | "api-key"
+  | "bridge-off"
   | "failed"
   | "rejected"
 
@@ -81,6 +86,12 @@ export interface ProviderTelemetry {
 export interface SourceSettings {
   /** Documented provider endpoints with the key OpenCode holds. On by default. */
   readonly endpoints: boolean
+  /** Coding-agent CLIs asked through their documented read-only usage interface, with their own sign-in. On by default. */
+  readonly cli: boolean
+  /** The CLIs the user switched off one by one (core/cli.ts ids). */
+  readonly cliOff: readonly string[]
+  /** Where the Claude Code status line bridge is, once it has been prepared; the command the user adds. */
+  readonly bridge?: string
 }
 
 /** What the service serves the window (`state`); version 2. */
@@ -168,11 +179,16 @@ export function fromClaudeNative(native: unknown, now: number): { providerID: st
 export function throttleFromRetry(error: unknown, delayMs: number | undefined, now: number, model?: string): Throttle | undefined {
   if (!isObj(error)) return undefined
   const status = finite(error.status) ?? (isObj(error.data) ? finite(error.data.statusCode ?? error.data.status) : undefined)
-  const words = [error.type, error.name, error.message, isObj(error.data) ? error.data.message : undefined].filter((v): v is string => typeof v === "string").join(" ")
-  const limited = status === 429 || /rate.?limit|quota|too many requests|resource.?exhausted|usage limit|overloaded/i.test(words)
+  const data = isObj(error.data) ? error.data : undefined
+  const nested = isObj(data?.error) ? data.error : isObj(error.error) ? error.error : undefined
+  const words = [error.type, error.name, error.message, error.code, data?.message, data?.code, data?.responseBody, nested?.code, nested?.message].filter((v): v is string => typeof v === "string").join(" ")
+  // OpenAI's Sign in with ChatGPT says the plan's limit is reached with this code, over HTTP 429 or in a stream's
+  // `response.failed`; it gives no reset time and asks clients not to infer one.
+  const planLimit = /subscription_sharing_usage_limit_exceeded/.test(words)
+  const limited = planLimit || status === 429 || /rate.?limit|quota|too many requests|resource.?exhausted|usage.?limit|overloaded/i.test(words)
   if (!limited) return undefined
-  const retry = finite(error.retryAfterMs) ?? delayMs
-  return { at: now, status: status === 429 ? 429 : undefined, retryAfterMs: retry !== undefined && retry >= 0 ? Math.round(retry) : undefined, model }
+  const retry = planLimit ? undefined : (finite(error.retryAfterMs) ?? delayMs)
+  return { at: now, status: status === 429 ? 429 : undefined, retryAfterMs: retry !== undefined && retry >= 0 ? Math.round(retry) : undefined, model, ...(planLimit ? { planLimit: true } : {}) }
 }
 
 // ---- The window's validation of the service's state ----------------------------------------------------------------
@@ -227,6 +243,7 @@ export function parseThrottle(value: unknown): Throttle | undefined {
     retryAfterMs: typeof value.retryAfterMs === "number" && Number.isFinite(value.retryAfterMs) ? value.retryAfterMs : undefined,
     message: text(value.message, 180),
     model: text(value.model, 120),
+    planLimit: value.planLimit === true ? true : undefined,
   }
 }
 
@@ -240,7 +257,7 @@ export function parseSeen(value: unknown): Seen[] {
   return out
 }
 
-const TIERS = new Set<SourceTier>(["passive", "opencode", "endpoint", "contributed"])
+const TIERS = new Set<SourceTier>(["passive", "opencode", "endpoint", "tool", "contributed"])
 const STATES = new Set<SourceState>(["ok", "idle", "none", "error", "off"])
 
 function parseAccount(value: unknown): AccountRef {
@@ -292,6 +309,9 @@ export function parseState(value: unknown): TelemetryState | undefined {
     seen: parseSeen(value.seen),
     settings: {
       endpoints: settings.endpoints !== false,
+      cli: settings.cli !== false,
+      cliOff: Array.isArray(settings.cliOff) ? settings.cliOff.filter((v): v is string => typeof v === "string").slice(0, 8) : [],
+      bridge: typeof settings.bridge === "string" ? settings.bridge.slice(0, 600) : undefined,
     },
   }
 }

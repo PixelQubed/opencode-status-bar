@@ -67,14 +67,15 @@ describe("state validation", () => {
         { providerID: 7 },
       ],
       sources: [{ id: "endpoint:deepseek", tier: "endpoint", state: "ok", reason: "ok", at: now }, { id: "x", tier: "bogus", state: "ok" }],
-      // A 1.0 server's settings also had the local tools: they are not kept.
+      // A 1.0 server's settings had the local tools; CLI reads are on unless the server says otherwise.
       settings: { endpoints: false, tools: true, codexPath: "C:/codex.exe", codexFound: true },
     })!
     expect(state.providers).toHaveLength(1)
     expect(state.providers[0]!.balances).toHaveLength(1)
     expect(state.providers[0]!.account.label).toBe("Work")
     expect(state.sources.map(s => s.id)).toEqual(["endpoint:deepseek"])
-    expect(state.settings).toEqual({ endpoints: false })
+    expect(state.settings).toEqual({ endpoints: false, cli: true, cliOff: [] })
+    expect(parseState({ version: 2, revision: 1, providers: [], sources: [], seen: [], settings: { cli: false, cliOff: ["codex", 3], bridge: "node x" } })!.settings).toEqual({ endpoints: true, cli: false, cliOff: ["codex"], bridge: "node x" })
     expect(parseState({ version: 1, providers: [] })).toBeUndefined()
   })
   test("a window's basis is its own when stated, else implied by its source", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { LEGACY_SETTINGS_KEY, LEGACY_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ProviderRecord, type ServiceDeps } from "../src/telemetry/service"
+import { migrateSettings, LEGACY_SETTINGS_KEY, LEGACY_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ProviderRecord, type ServiceDeps } from "../src/telemetry/service"
 import { fakeClock, settle } from "./clock"
 
 const start = Date.UTC(2026, 11, 6, 12)
@@ -12,6 +12,10 @@ interface Options {
   storage?: Record<string, unknown>
   respond?: (url: string) => Response
   capture?: boolean
+  /** Installed CLIs (none by default) and how they answer. */
+  cli?: Partial<Record<"codex" | "antigravity" | "claude-code", string>>
+  answer?: (file: string, args: readonly string[], sent: string[]) => string[]
+  bridgeFile?: () => string | undefined
 }
 
 function setup(options: Options = {}) {
@@ -20,6 +24,8 @@ function setup(options: Options = {}) {
   const calls: { url: string; init: RequestInit }[] = []
   const emitted: number[] = []
   const runs: string[][] = []
+  /** Every line written to a CLI's standard input. */
+  const sent: string[] = []
   const connections: Record<string, Connection | undefined> = {
     openrouter: { type: "credential", id: "or-1", label: "Personal", method: "key" },
     deepseek: { type: "credential", id: "ds-1", label: "Work", method: "key" },
@@ -46,6 +52,29 @@ function setup(options: Options = {}) {
       if (url.includes("deepseek")) return new Response(JSON.stringify({ is_available: true, balance_infos: [{ currency: "USD", total_balance: "7.50" }] }))
       return new Response("{}", { status: 404 })
     },
+    binary: id => options.cli?.[id],
+    stamp: file => `${file}:1`,
+    run: async (file, args, _env, io) => {
+      runs.push([file, ...args])
+      if (!io) return (options.answer?.(file, args, sent) ?? [""]).join("\n")
+      // A stdio exchange: each line sent may be answered; the answers go back through `reply`.
+      let out = ""
+      const queue = [...io.first]
+      while (queue.length) {
+        const line = queue.shift()!
+        sent.push(line)
+        for (const answer of options.answer?.(file, args, [line]) ?? []) {
+          out += answer + "\n"
+          const r = io.reply(answer)
+          if (r.done) return out
+          queue.push(...r.send)
+        }
+      }
+      return out
+    },
+    hash: text => `h(${text.length})`,
+    bridge: { read: async () => options.bridgeFile?.(), prepare: async () => 'node "/state/claude-statusline-bridge.mjs"' },
+    version: "1.1.1",
     now: clock.now,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
@@ -53,7 +82,7 @@ function setup(options: Options = {}) {
     emit: revision => void emitted.push(revision),
   }
   const service = new TelemetryService(deps, options.capture !== false)
-  return { clock, service, storage, calls, emitted, runs, connections }
+  return { clock, service, storage, calls, emitted, runs, sent, connections }
 }
 
 const provider = (service: TelemetryService, id: string) => service.state().providers.filter(p => p.providerID === id)
@@ -71,7 +100,9 @@ describe("telemetry service", () => {
     expect(or.windows[0]).toMatchObject({ id: "openrouter:key-limit", usedPercent: 60, basis: "reported" })
     expect(provider(service, "deepseek")[0]!.balances[0]).toMatchObject({ amount: 7.5, currency: "USD" })
     const state = service.state()
-    expect(state.settings).toEqual({ endpoints: true })
+    expect(state.settings).toEqual({ endpoints: true, cli: true, cliOff: [] })
+    // No CLI is installed here: nothing is run, and each says so quietly.
+    expect(state.sources.filter(s => s.id.startsWith("cli:")).map(s => [s.id, s.state, s.reason])).toEqual([["cli:codex", "none", "not-installed"], ["cli:antigravity", "none", "not-installed"], ["cli:claude-code", "none", "not-installed"]])
     expect(state.sources.find(s => s.id === "endpoint:openrouter")).toMatchObject({ state: "ok", tier: "endpoint" })
     expect(state.sources.find(s => s.id === "endpoint:moonshot")).toMatchObject({ state: "none", reason: "not-connected" })
     expect(state.sources.some(s => s.id.startsWith("tool:"))).toBe(false)
@@ -135,8 +166,8 @@ describe("telemetry service", () => {
     const single = setup({ storage: { [LEGACY_STORE_KEY]: legacy, [LEGACY_SETTINGS_KEY]: { enabled: true, codexPath: "C:\\tools\\codex.exe" } } })
     await single.service.start()
     expect(provider(single.service, "anthropic").map(p => [p.account.key, p.current])).toEqual([["unattributed", true]])
-    // 0.1.x opted in to local reads here; there are none any more, and the setting is not carried over.
-    expect(single.service.state().settings).toEqual({ endpoints: true })
+    // 0.1.x opted in to local reads here: CLI reads are on.
+    expect(single.service.state().settings).toEqual({ endpoints: true, cli: true, cliOff: [] })
     await single.clock.advance(5_000)
     expect((single.storage[STORE_KEY] as { version: number }).version).toBe(2)
     const two = setup({ storage: { [LEGACY_STORE_KEY]: legacy }, counts: { anthropic: 2 } })
@@ -196,22 +227,150 @@ describe("telemetry service", () => {
     expect(provider(service, "deepseek")).toHaveLength(1)
     await service.setSources({ endpoints: false })
     expect(provider(service, "deepseek")).toEqual([])
-    expect(storage[SETTINGS_KEY]).toEqual({ endpoints: false })
+    expect(storage[SETTINGS_KEY]).toEqual({ endpoints: false, cli: true, cliOff: [] })
     const before = calls.length
     await clock.advance(60 * 60_000)
     expect(calls.length).toBe(before)
   })
 
-  test("local tools are gone: a 1.0 switch is ignored, and figures they stored are dropped and saved without them", async () => {
+  test("1.0's local tool figures are dropped; its saved switch becomes the CLI switch, an 'off' kept as an opt-out", async () => {
     const tool = { version: 2, entries: [{ providerID: "openai", account: { key: "tool:codex" }, windows: [{ id: "openai-codex:primary", kind: "five-hour", observedAt: start, source: "local-tool", usedPercent: 27, fields: [] }], balances: [], updatedAt: start }] }
-    const { clock, service, storage } = setup({ storage: { [STORE_KEY]: tool, [SETTINGS_KEY]: { endpoints: true, tools: true, codexPath: "C:\\codex.exe" } } })
+    const on = setup({ storage: { [STORE_KEY]: tool, [SETTINGS_KEY]: { endpoints: true, tools: true, codexPath: "C:\codex.exe" } } })
+    await on.service.start()
+    expect(provider(on.service, "openai")).toEqual([])
+    expect(on.service.state().settings).toEqual({ endpoints: true, cli: true, cliOff: [] })
+    await on.clock.advance(5_000)
+    expect((on.storage[STORE_KEY] as { entries: unknown[] }).entries).toEqual([])
+    expect(migrateSettings({ endpoints: true, tools: false }, undefined)).toMatchObject({ cli: false })
+    expect(migrateSettings({ endpoints: false }, undefined)).toMatchObject({ endpoints: false, cli: true })
+    expect(migrateSettings(undefined, { enabled: false })).toMatchObject({ cli: false })
+    expect(migrateSettings(undefined, undefined)).toEqual({ endpoints: true, cli: true, cliOff: [] })
+    expect(migrateSettings({ cli: true, cliOff: ["codex", "nope"] }, undefined)).toMatchObject({ cli: true, cliOff: ["codex"] })
+  })
+  // ---- Coding-agent CLIs --------------------------------------------------------------------------------------------
+
+  /** A Codex app-server: answers by request id, with a notification first as the real one sends. */
+  const codexServer = (userAgent = "codex_cli_rs/0.174.0 (Windows 10.0.26200; x86_64)", account: unknown = { type: "chatgpt", email: "me@example.com", planType: "prolite" }) => (_file: string, _args: readonly string[], lines: string[]) => {
+    const m = JSON.parse(lines[0]!) as { id?: number; method: string }
+    if (m.method === "initialize") return ['{"method":"remoteControl/status/changed","params":{"status":"disabled"}}', JSON.stringify({ id: 1, result: { userAgent, codexHome: "/h", platformFamily: "windows", platformOs: "windows" } })]
+    if (m.method === "account/read") return [JSON.stringify({ id: 2, result: { account, requiresOpenaiAuth: false, workspaceRouting: { chatgptAccountId: "acct-1" } } })]
+    if (m.method === "account/rateLimits/read") return [JSON.stringify({ id: 3, result: { rateLimits: { limitId: "codex", planType: "prolite", primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1796590000 }, secondary: { usedPercent: 88, windowDurationMins: 10080, resetsAt: 1796860800 } } } })]
+    return []
+  }
+
+  test("Codex CLI: one app-server exchange of read methods only, under its own provider and a digest of its account", async () => {
+    const { clock, service, runs, sent } = setup({ cli: { codex: "/bin/codex" }, answer: codexServer() })
     await service.start()
+    await clock.advance(30_000)
+    expect(runs).toEqual([["/bin/codex", "app-server"]])
+    expect(sent.map(l => (JSON.parse(l) as { method: string }).method)).toEqual(["initialize", "initialized", "account/read", "account/rateLimits/read"])
+    const codex = provider(service, "cli-codex")
+    expect(codex).toHaveLength(1)
+    expect(codex[0]!.account).toEqual({ key: "cli:codex:h(6)", label: "Pro Lite" })
+    expect(codex[0]!.windows.map(w => [w.id, w.kind, w.usedPercent, w.source])).toEqual([["codex:primary", "five-hour", 12, "local-tool"], ["codex:secondary", "weekly", 88, "local-tool"]])
+    // Never shown as the OpenCode OpenAI connection's allowance, and the account identifier is never kept.
     expect(provider(service, "openai")).toEqual([])
-    expect(service.state().settings).toEqual({ endpoints: true })
-    await service.setSources({ tools: true, codexPath: "C:\\codex.exe" } as never)
-    expect(service.state().sources.some(s => s.id.startsWith("tool:"))).toBe(false)
-    await clock.advance(5_000)
-    expect((storage[STORE_KEY] as { entries: unknown[] }).entries).toEqual([])
+    expect(JSON.stringify(service.state())).not.toContain("acct-1")
+    expect(service.state().sources.find(s => s.id === "cli:codex")).toMatchObject({ state: "ok", detail: "v0.174.0" })
+  })
+
+  test("Codex CLI: a version before the documented read, a signed-out CLI and an API key stop after initialize or account/read", async () => {
+    const old = setup({ cli: { codex: "/bin/codex" }, answer: codexServer("codex_cli_rs/0.47.0") })
+    await old.service.start()
+    await old.clock.advance(30_000)
+    expect(old.sent.map(l => (JSON.parse(l) as { method: string }).method)).toEqual(["initialize"])
+    expect(old.service.state().sources.find(s => s.id === "cli:codex")).toMatchObject({ state: "none", reason: "version", detail: "v0.47.0" })
+    for (const [account, reason] of [[null, "not-signed-in"], [{ type: "apiKey" }, "api-key"]] as const) {
+      const t = setup({ cli: { codex: "/bin/codex" }, answer: codexServer(undefined, account) })
+      await t.service.start()
+      await t.clock.advance(30_000)
+      expect(t.service.state().sources.find(s => s.id === "cli:codex")).toMatchObject({ state: "none", reason })
+      expect(provider(t.service, "cli-codex")).toEqual([])
+    }
+  })
+
+  const AGY_USAGE = JSON.stringify({ status: "SUCCESS", num_turns: 0, command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75, reset_time: "2026-12-13T16:11:44Z" }, { id: "gemini-5h", window: "5h", remaining_fraction: 1 }] }] } } })
+  const agy = (usage = AGY_USAGE, version = "1.5.27") => (_file: string, args: readonly string[]) => (args[0] === "--version" ? [version] : [usage])
+
+  test("Antigravity CLI: version asked once per build; figures join the ACP provider, whose executable it is", async () => {
+    const providers: ProviderRecord[] = [{ id: "antigravity-acp", activation: "auto" }]
+    const { clock, service, runs } = setup({ providers, cli: { antigravity: "/bin/agy" }, answer: agy() })
+    await service.start()
+    await clock.advance(30_000)
+    await clock.advance(6 * 60_000)
+    expect(runs.filter(r => r[1] === "--version")).toHaveLength(1)
+    expect(runs.filter(r => r[1] === "usage").every(r => r.join(" ") === "/bin/agy usage --json")).toBe(true)
+    const acp = provider(service, "antigravity-acp")
+    expect(acp[0]!.account.key).toBe("cli:antigravity")
+    expect(acp[0]!.windows.map(w => [w.id, w.usedPercent, w.resetsAt === undefined])).toEqual([["antigravity:gemini-weekly", 25, false], ["antigravity:gemini-5h", 0, true]])
+    // Without the ACP provider the same figures are the CLI's own entry.
+    const alone = setup({ providers: [], cli: { antigravity: "/bin/agy" }, answer: agy() })
+    await alone.service.start()
+    await alone.clock.advance(30_000)
+    expect(provider(alone.service, "cli-antigravity")).toHaveLength(1)
+  })
+
+  test("Antigravity CLI: too old is quiet; an answer that took a turn latches the source off for the run", async () => {
+    const old = setup({ cli: { antigravity: "/bin/agy" }, answer: agy(undefined, "1.5.21") })
+    await old.service.start()
+    await old.clock.advance(30_000)
+    expect(old.runs.map(r => r[1])).toEqual(["--version"])
+    expect(old.service.state().sources.find(s => s.id === "cli:antigravity")).toMatchObject({ state: "none", reason: "version" })
+    const turn = setup({ cli: { antigravity: "/bin/agy" }, answer: agy(JSON.stringify({ status: "SUCCESS", num_turns: 1, command: { name: "usage" } })) })
+    await turn.service.start()
+    await turn.clock.advance(30_000)
+    expect(turn.service.state().sources.find(s => s.id === "cli:antigravity")).toMatchObject({ state: "error", reason: "latched" })
+    const before = turn.runs.length
+    await turn.service.refresh()
+    await turn.clock.advance(2 * 60 * 60_000)
+    expect(turn.runs.length).toBe(before)
+  })
+
+  test("Claude Code: figures only through the bridge the user added, as fresh as Claude Code's last status line", async () => {
+    let file: string | undefined
+    const { clock, service, runs } = setup({ cli: { "claude-code": "/bin/claude" }, bridgeFile: () => file })
+    await service.start()
+    await clock.advance(30_000)
+    expect(service.state().sources.find(s => s.id === "cli:claude-code")).toMatchObject({ state: "none", reason: "bridge-off" })
+    const at = start + 10_000
+    file = JSON.stringify({ v: 1, at, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000 }, seven_day: { used_percentage: 42, resets_at: 1796860800 } } })
+    await service.refresh()
+    await clock.advance(2 * 60_000)
+    const cc = provider(service, "cli-claude-code")[0]!
+    expect(cc.windows.map(w => [w.id, w.kind, w.usedPercent, w.observedAt])).toEqual([["claude-code:five_hour", "five-hour", 8, at], ["claude-code:seven_day", "weekly", 42, at]])
+    // Claude Code itself is never run.
+    expect(runs).toEqual([])
+    expect(await service.prepareBridge()).toBe('node "/state/claude-statusline-bridge.mjs"')
+    expect(service.state().settings.bridge).toBe('node "/state/claude-statusline-bridge.mjs"')
+  })
+
+  test("the CLI switch and per-CLI switches stop their runs and take their figures; switching on reads at once", async () => {
+    const both = { cli: { codex: "/bin/codex", antigravity: "/bin/agy" }, answer: (f: string, a: readonly string[], l: string[]) => (f.endsWith("codex") ? codexServer()(f, a, l) : agy()(f, a)) }
+    const { clock, service, runs, storage } = setup(both)
+    await service.start()
+    await clock.advance(30_000)
+    expect(provider(service, "cli-codex")).toHaveLength(1)
+    await service.setSources({ cliOff: ["codex"] })
+    expect(provider(service, "cli-codex")).toEqual([])
+    expect(provider(service, "cli-antigravity")).toHaveLength(1)
+    expect(storage[SETTINGS_KEY]).toEqual({ endpoints: true, cli: true, cliOff: ["codex"] })
+    await service.setSources({ cli: false })
+    expect(provider(service, "cli-antigravity")).toEqual([])
+    const before = runs.length
+    await clock.advance(2 * 60 * 60_000)
+    expect(runs.length).toBe(before)
+    await service.setSources({ cli: true, cliOff: [] })
+    expect(runs.length).toBeGreaterThan(before)
+    expect(provider(service, "cli-codex")).toHaveLength(1)
+  })
+
+  test("several windows asking at once cause one run per CLI", async () => {
+    const { clock, service, runs } = setup({ cli: { codex: "/bin/codex" }, answer: codexServer() })
+    await service.start()
+    await clock.advance(30_000)
+    const first = runs.length
+    await Promise.all([service.refresh(), service.refresh(), service.refresh()])
+    expect(runs.length).toBe(first)
   })
 
   test("a 0.1.x window still gets its snapshot; windows are told of changes at most once a second", async () => {

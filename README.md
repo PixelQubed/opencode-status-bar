@@ -36,12 +36,17 @@ Restart OpenCode Desktop, then open **Settings → Status bar**. Other routes an
 ## Compatibility and limits
 
 - **Usage requests use the keys OpenCode already holds**, each sent only to that provider's own usage address, and
-  can be turned off. The plugin reads response headers, never bodies or prompts, has no analytics, and runs no program
-  except two read-only local Git commands when the branch shows commits ahead and behind.
+  can be turned off. The plugin reads response headers, never bodies or prompts, and has no analytics.
+- **CLI usage (1.1.1):** the Codex and Antigravity CLIs, when installed and signed in, are asked for plan usage through
+  their own read-only usage commands, and Claude Code's through an optional status line bridge you add yourself. On by
+  default; Settings, Providers turns them off. Nothing is installed or signed in, and no model request is made.
+- **ChatGPT plan usage is not available with Sign in with ChatGPT**, OpenCode's default OpenAI sign-in: OpenAI does not
+  offer it to apps. A reached limit is still shown.
 - **Bottom of the window only:** OpenCode gives plugins no slot at the top.
 - **Tested on Windows Desktop.** On Linux only the unit tests and the package build run.
 - **The Desktop plugin API is experimental**, so a later OpenCode can break the bar.
-- **ChatGPT and Claude plan reads rely on interfaces their vendors do not publish for plugins**; they may change.
+- **ChatGPT (Codex sign-in) and Claude Agent plan reads rely on interfaces their vendors do not publish for plugins**;
+  they may change.
 - **Not verified on screen:** a live session's model, token and context figures.
 
 Details: [privacy and security](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/security.md) and

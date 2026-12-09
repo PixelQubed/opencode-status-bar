@@ -18,6 +18,8 @@ export interface TaskResult {
 export interface Task {
   readonly id: string
   readonly minIntervalMs: number
+  /** How soon a source that does not apply is looked at again (default NONE_RECHECK_MS). */
+  readonly noneRecheckMs?: number
   enabled(): boolean
   run(): Promise<TaskResult>
 }
@@ -191,7 +193,7 @@ export class Scheduler {
       slot.health = { state: "ok", reason: "ok", detail: result.detail, at, okAt: at, nextAt: slot.nextAt }
     } else if (result.state === "none") {
       slot.failures = 0
-      slot.nextAt = now + Math.max(interval, NONE_RECHECK_MS)
+      slot.nextAt = now + Math.max(interval, slot.task.noneRecheckMs ?? NONE_RECHECK_MS)
       slot.health = { state: "none", reason: result.reason, detail: result.detail, at, okAt: slot.health.okAt, nextAt: slot.nextAt }
     } else {
       slot.failures++

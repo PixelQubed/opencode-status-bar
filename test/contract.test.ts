@@ -66,13 +66,13 @@ describe("public snapshot", () => {
     ],
     sources: [{ id: "endpoint:openrouter", tier: "endpoint", providerID: "openrouter", state: "error", reason: "http", detail: "HTTP 500 [redacted]", at: now }],
     seen: [{ providerID: "openrouter", responses: 3, frames: 0, matched: 0, lastAt: now, hints: ["x-secret-header"] }],
-    settings: { endpoints: true },
+    settings: { endpoints: true, cli: true, cliOff: ["codex"], bridge: 'node "C:/Users/someone/.local/state/opencode-status-bar/claude-statusline-bridge.mjs"' },
   }
 
   test("carries figures only: no connection id, free text, error detail, field names, settings or seen headers", () => {
     const pub = toPublic(state)
     const text = JSON.stringify(pub)
-    for (const leak of ["cred_abc123", "sk-or-secret", "private", "redacted", "data.limit", "x-secret-header", "integrationID"]) expect(text).not.toContain(leak)
+    for (const leak of ["someone", "statusline", "cred_abc123", "sk-or-secret", "private", "redacted", "data.limit", "x-secret-header", "integrationID"]) expect(text).not.toContain(leak)
     expect(pub).toMatchObject({ contract: 1, revision: 7 })
     expect(pub.providers[0]!.account).toEqual({ id: opaque("openrouter\u0001credential:cred_abc123"), label: "Personal", current: true })
     expect(pub.providers[0]!.windows[0]).toMatchObject({ usedPercent: 60, basis: "reported", resetBasis: "calculated", status: undefined })

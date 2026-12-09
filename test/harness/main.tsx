@@ -18,7 +18,7 @@ import { createContributions } from "../../src/gui/contrib"
 import { SettingsView } from "../../src/gui/settings"
 import { styles } from "../../src/gui/styles"
 import type { Status } from "../../src/gui/status"
-import { historyCalls, scene, type Scene } from "./scene"
+import { historyCalls, scene, sourceCalls, type Scene } from "./scene"
 import { measure } from "./measure"
 
 declare global {
@@ -252,6 +252,8 @@ window.osb = {
   historyDelay: (ms: number) => void (historyCalls.delay = ms),
   /** Window ids whose history the server part returns nothing for (an empty list: every window has history). */
   withoutHistory: (ids: string[]) => void (historyCalls.without = new Set(ids)),
+  /** What the Providers tab asked the server part for: source switch changes and bridge commands. */
+  sourceCalls: () => structuredClone(sourceCalls),
   /** What each part of the plugin holds now (timers, listeners, observers, channels, subscriptions), by ledger. */
   diagnostics: () => diagnostics.snapshot(),
   /** Emulates Wide Mode widening a page that opted in: the settings column's width, or undefined for the app's own. */

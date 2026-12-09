@@ -4,7 +4,7 @@ import { classifyBalance, type AllowanceWindow, type Balance } from "../../core/
 import { age, countdown, money } from "../../core/format"
 import { TIME_STYLES } from "../../core/detail-options"
 import { carryPeriods, periodFits, type Period } from "../../core/history"
-import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../../core/sources"
+import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family } from "../../core/sources"
 import { ManagerRestart } from "../manager"
 import { ProviderMark } from "../parts"
 import type { ProviderView } from "../status"
@@ -111,6 +111,11 @@ export function createAllowanceViews(scope: DetailScope) {
         <Match when={!status.serverCurrent()}>
           <p class="osb-note">{t("allowance.server.old")}</p>
           <ServerRestart />
+        </Match>
+        <Match when={family(d.provider.providerID) === "openai" && seen() && seen()!.responses + seen()!.frames > 0 && seen()!.matched === 0}>
+          {/* Sign in with ChatGPT (OpenCode's default OpenAI sign-in) carries no plan usage: OpenAI does not offer it to apps. */}
+          <p class="osb-note">{t("allowance.openai.notReported")}</p>
+          <p class="osb-meta">{t("allowance.openai.notReported.where")}</p>
         </Match>
         <Match when={seen() && seen()!.responses + seen()!.frames > 0 && seen()!.matched === 0}>
           <p class="osb-note">{t("allowance.seen.none", { count: seen()!.responses + seen()!.frames, provider: d.provider.name })}</p>
@@ -260,7 +265,9 @@ export function createAllowanceViews(scope: DetailScope) {
         <Show when={d.provider.throttle}>
           {th => (
             <p class="osb-note">
-              {th().retryAfterMs !== undefined && th().at + th().retryAfterMs! > status.now()
+              {th().planLimit
+                ? t("allowance.throttle.plan", { age: age(status.now() - th().at), provider: d.provider.name })
+                : th().retryAfterMs !== undefined && th().at + th().retryAfterMs! > status.now()
                 ? t("allowance.throttle.retry", { age: age(status.now() - th().at), time: countdown(th().at + th().retryAfterMs! - status.now()) })
                 : t("allowance.throttle", { age: age(status.now() - th().at) })}
               {th().message ? ` · ${th().message}` : ""}

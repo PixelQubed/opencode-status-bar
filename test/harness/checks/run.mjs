@@ -17,7 +17,7 @@ import { connect } from "./cdp.mjs"
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, "..", "..", "..")
-const ALL = ["hover", "flicker", "fit", "layout", "settings", "sizes", "graphs", "cleanup", "perf", "markup"]
+const ALL = ["hover", "flicker", "fit", "layout", "settings", "sizes", "graphs", "cli", "cleanup", "perf", "markup"]
 
 const argv = process.argv.slice(2)
 const flag = (name, fallback) => {

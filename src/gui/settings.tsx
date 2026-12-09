@@ -245,6 +245,29 @@ export function SettingsView(props: {
     if (source.okAt !== undefined) parts.push(t("settings.provider.updated", { age: age(props.status.now() - source.okAt) }))
     return parts.join(" · ")
   }
+  /**
+   * The coding-agent CLIs found here, each with its own switch. A CLI that is not installed is not listed (Developer
+   * mode lists it); one switched off stays listed so it can be switched on again.
+   */
+  const cliSources = () => props.status.sources().filter(s => s.id.startsWith("cli:") && !(s.state === "none" && s.reason === "not-installed"))
+  const cliID = (source: SourceHealth) => source.id.slice("cli:".length)
+  const [bridgeCommand, setBridgeCommand] = createSignal<string | undefined>()
+  const [bridgeNote, setBridgeNote] = createSignal<string | undefined>()
+  const showBridge = async () => {
+    const command = props.status.sourceSettings()?.bridge ?? (await props.status.prepareBridge())
+    setBridgeCommand(command)
+    setBridgeNote(command ? undefined : t("settings.bridge.failed"))
+  }
+  const copyBridge = async () => {
+    const command = bridgeCommand()
+    if (!command) return
+    try {
+      await navigator.clipboard.writeText(command)
+      setBridgeNote(t("settings.bridge.copied"))
+    } catch {
+      setBridgeNote(undefined)
+    }
+  }
   // The local integrations shown to everyone, once they apply.
   const localSources = () => props.status.sources().filter(s => s.id === "acp-cooldown" && s.state !== "none" && (s.state !== "idle" || providerRows().some(r => r.id === s.providerID)))
 
@@ -468,6 +491,46 @@ export function SettingsView(props: {
                       {t("settings.sources.nowAction")}
                     </ctx.ui.Button>
                   </ctx.ui.SettingsRow>
+                  <ctx.ui.SettingsRow id="cli" title={t("settings.cli")} description={t("settings.cli.description")}>
+                    <ctx.ui.Switch checked={settings().cli} label={t("settings.cli")} hideLabel onChange={cli => void props.status.setSources({ cli })} />
+                  </ctx.ui.SettingsRow>
+                  <Show when={settings().cli}>
+                    <For each={cliSources()}>
+                      {source => (
+                        <ctx.ui.SettingsRow id={`source-${source.id}`} title={t(`source.name.${source.id}`)} description={plainSource(source)}>
+                          <ctx.ui.Switch
+                            checked={!settings().cliOff.includes(cliID(source))}
+                            label={t(`source.name.${source.id}`)}
+                            hideLabel
+                            onChange={on => void props.status.setSources({ cliOff: on ? settings().cliOff.filter(id => id !== cliID(source)) : [...settings().cliOff, cliID(source)] })}
+                          />
+                        </ctx.ui.SettingsRow>
+                      )}
+                    </For>
+                    {/* Claude Code reports usage only to its status line: the bridge is the user's to add, never written into Claude Code's settings. */}
+                    <Show when={cliSources().some(s => s.id === "cli:claude-code" && s.reason === "bridge-off")}>
+                      <ctx.ui.SettingsRow id="bridge" title={t("settings.bridge")} description={t("settings.bridge.description")}>
+                        <Show
+                          when={bridgeCommand()}
+                          fallback={
+                            <ctx.ui.Button size="small" variant="neutral" onClick={() => void showBridge()}>
+                              {t("settings.bridge.show")}
+                            </ctx.ui.Button>
+                          }
+                        >
+                          {command => (
+                            <span class="osb-bridge">
+                              <code class="osb-diag osb-bridge-command">{command()}</code>
+                              <ctx.ui.Button size="small" variant="neutral" onClick={() => void copyBridge()}>
+                                {t("settings.bridge.copy")}
+                              </ctx.ui.Button>
+                            </span>
+                          )}
+                        </Show>
+                      </ctx.ui.SettingsRow>
+                      <Show when={bridgeNote()}>{note => <p class="osb-meta">{note()}</p>}</Show>
+                    </Show>
+                  </Show>
                   {/* A local integration, only once it applies: the Antigravity plugin's cooldown. */}
                   <For each={localSources()}>
                     {source => (
