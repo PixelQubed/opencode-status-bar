@@ -87,7 +87,24 @@ Automated:
 | `npm audit --omit=dev`, `npm audit`, `bun audit` | PASS: 0 vulnerabilities each. `bun audit` reported 30 (1 critical, 23 high, 6 moderate) on the stale `bun.lock`, all in the development-only `@opencode/util` tree that `package.json`'s overrides already cover; `bun.lock` regenerated with `bun install --lockfile-only` (`554c59b`) |
 | Reproducible bundle | PASS: `git archive` of `bd022c8` into an empty folder, `bun run build`: SHA-256 `54c65a0b8804cb0cffa72bcabf9573c1b8982487d163aa56e54d0b48972d4273`, the committed blob's. Two builds in the worktree give the same file. (`git archive` with `core.autocrlf=true` writes the committed bundle with CRLF line endings; its content is otherwise identical) |
 | Pack and verify | PASS: `scripts/pack.mjs` at `f74c31c` (this record's commit before the line was added; `docs/` is not packed, so the commit that adds it packs the same tarball), `scripts/verify-pack.mjs` with the expected hash: 75 files, version 1.1.0, dist-tag `latest`, SHA-256 `8ba2c9f773af2c6e064ca36f486b2a3ff02a11fcfe6f16d75891922392692367`; packing twice gives the same hash; the packed bundle is the reproduced one (`54c65a0b…`) and the packed sources have LF line endings |
-| Linux | BLOCKED: the existing mechanism is the `qualify` job of `publish.yml` on a pushed ref, and nothing was pushed. The local Podman machine (Fedora 44 under WSL) has no Node, Bun or container image; using it needs a download |
+| Linux | PASS, below |
+
+Linux, the steps of `publish.yml`'s `qualify` job in order, run locally because nothing was pushed: container
+`docker.io/library/node:24` (digest `sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc`, Debian,
+linux x64) under Podman in its WSL machine, Node 24.23.0, npm 11.21.3 and Bun 1.3.14 (the job's pinned versions),
+git 2.39.5. The branch was cloned from a Git bundle at `aca459e`, so nothing in the container touched the Windows
+checkout.
+
+| Step | Result |
+| --- | --- |
+| `npm ci --ignore-scripts --no-audit --no-fund` | PASS: 301 packages; esbuild 0.28.2 runs on linux x64 |
+| `bun run check` | PASS: TypeScript clean; 343 tests, 0 failures; `dist/gui-experimental.cjs` 441.89 kB (gzip 134.34 kB) |
+| Committed GUI bundle reproduced | PASS: `git diff --exit-code -- dist/` clean; SHA-256 `54c65a0b…`, as on Windows |
+| `npm audit --omit=dev --audit-level=low`, `npm audit --audit-level=high`, `bun audit` | PASS: 0 vulnerabilities each |
+| `scripts/pack.mjs HEAD`, `scripts/verify-pack.mjs` with the expected hash | PASS: 75 files, version 1.1.0, dist-tag `latest`, SHA-256 `8ba2c9f773af2c6e064ca36f486b2a3ff02a11fcfe6f16d75891922392692367`, the same tarball as packed on Windows |
+
+Not covered on Linux, as before: the Desktop GUI. The job's tag and npm checks (a tag naming the version on `main`, the
+version not yet on npm) were not run: there is no tag, and nothing was looked up on npm.
 
 Browser harness (`node test/harness/checks/run.mjs --scales 1.25,1.5,1.75`, run `2026-12-09T14-19-02`):
 
@@ -113,7 +130,7 @@ driven inside its own window through Wide Mode's QA harness plugin (loopback, to
 | Desktop zoom 80, 125 and 150 % | PASS: side by side at 80 and 125 %, stacked at 150 % (863 CSS px); no overlap, nothing cut short, nothing scrolls sideways |
 | A widget's own size | PASS: Context set to 125 % on the Widgets tab: Context 13.5 px type and 28 px tall, the other widgets as they were (the profile's own Branch and Server sizes, ignored before, now shown), the bar 31 to 38 px; its revert button returned it |
 
-Not checked: Linux (above); macOS; Wide Mode installed during this pass (the `layout` check covers its columns in the
+Not checked: macOS; Wide Mode installed during this pass (the `layout` check covers its columns in the
 harness); a live session's figures.
 
 ## Detail View side by side, 2026-12-09, on `0299c71`
