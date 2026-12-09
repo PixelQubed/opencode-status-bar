@@ -123,16 +123,34 @@ export function detailFamilies(): Readonly<Record<string, readonly OptionDef[]>>
 /** The keys Overrides lists: the shared options. */
 export const detailGlobalKeys = () => sharedDetailDefinitions().map(d => d.key)
 const familyOf = (id: string) => (id.startsWith("allowance:") ? "allowance" : id)
-/** A detail view's options: the shared ones, then its own. */
-export function detailDefinitionsFor(id: string): readonly OptionDef[] {
-  const own = detailFamilies()[familyOf(id)] ?? []
-  // The shared ones first (type and size, room, width), then what the view shows, its colour and motion last.
-  const first = sharedDetailDefinitions().filter(d => d.group !== "gauge")
-  const last = sharedDetailDefinitions().filter(d => d.group === "gauge")
-  return [...first, ...own, ...last]
+
+/** Each family's definitions, in order and by key, built once: definitions never change while the plugin runs. */
+type Family = { readonly list: readonly OptionDef[]; readonly byKey: ReadonlyMap<string, OptionDef> }
+const built = new Map<string, Family>()
+let sharedByKey: ReadonlyMap<string, OptionDef> | undefined
+function familyFor(id: string): Family {
+  // A view without options of its own (a contribution's) shares one entry, so ids never grow the cache.
+  const name = detailFamilies()[familyOf(id)] ? familyOf(id) : ""
+  let family = built.get(name)
+  if (!family) {
+    const own = detailFamilies()[name] ?? []
+    // The shared ones first (type and size, room, width), then what the view shows, its colour and motion last.
+    const list = [...sharedDetailDefinitions().filter(d => d.group !== "gauge"), ...own, ...sharedDetailDefinitions().filter(d => d.group === "gauge")]
+    family = { list, byKey: new Map(list.map(d => [d.key, d])) }
+    built.set(name, family)
+  }
+  return family
 }
-const definition = (id: string, key: string) => detailDefinitionsFor(id).find(d => d.key === key)
-const sharedDefinition = (key: string) => sharedDetailDefinitions().find(d => d.key === key)
+/** A detail view's options: the shared ones, then its own. */
+export const detailDefinitionsFor = (id: string): readonly OptionDef[] => familyFor(id).list
+const definition = (id: string, key: string) => familyFor(id).byKey.get(key)
+const sharedDefinition = (key: string) => (sharedByKey ??= new Map(sharedDetailDefinitions().map(d => [d.key, d]))).get(key)
+
+/**
+ * Resolved options by the preferences they were resolved from. Preferences are never changed in place (prefs.ts), so a
+ * value holds for as long as its Prefs object is current; a change makes a new Prefs, which starts afresh.
+ */
+const resolved = new WeakMap<Prefs, Map<string, OptionValue | undefined>>()
 
 function valid(d: OptionDef, value: unknown): value is OptionValue {
   if (d.kind === "bool") return typeof value === "boolean"
@@ -160,6 +178,16 @@ export const detailGlobalValue = (prefs: Prefs, key: string) => detailGlobalOf(p
  * allowance) every allowance's, else the default for every view, else the option's own default.
  */
 export function detailOptionOf(prefs: Prefs, id: string, key: string): OptionValue | undefined {
+  let values = resolved.get(prefs)
+  if (!values) resolved.set(prefs, (values = new Map()))
+  const at = `${id}\n${key}`
+  if (values.has(at)) return values.get(at)
+  const value = resolveDetail(prefs, id, key)
+  values.set(at, value)
+  return value
+}
+
+function resolveDetail(prefs: Prefs, id: string, key: string): OptionValue | undefined {
   const d = definition(id, key)
   if (!d) return undefined
   const every = sharedDefinition(key) ? detailGlobalValue(prefs, key) : undefined

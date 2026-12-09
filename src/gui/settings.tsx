@@ -406,7 +406,7 @@ export function SettingsView(props: {
           <Overrides ctx={ctx} t={t} prefs={p} save={save} />
         </Panel>
         <Panel id="detail">
-          <DetailSettings ctx={ctx} t={t} prefs={p} save={save} status={props.status} contrib={props.contrib} nameOf={nameOf} />
+          <DetailSettings ctx={ctx} t={t} prefs={p} save={save} status={props.status} contrib={props.contrib} nameOf={nameOf} active={() => tab() === "detail"} />
         </Panel>
         <Panel id="providers">
           <ctx.ui.SettingsSection>

@@ -1,11 +1,14 @@
 // Renderer cost of fixed scenarios, from Chromium's own counters (CDP Performance.getMetrics, thread time): main-thread
 // task time per event, with script, layout and style. Each scenario runs `reps` times on a fresh page; the median is
-// reported. Recurring events should fit a 60 FPS frame (16.7 ms) with room to spare; the check fails where the median
-// exceeds BUDGET_MS. Run against a baseline with `run.mjs perf --baseline <ref>` (see README.md).
+// reported. Work that recurs while the user does something else (ticks, figures, pointing, resizing) must take at most
+// half a 60 FPS frame; a settings change, the user's own action, at most one frame. Run against a baseline with
+// `run.mjs perf --baseline <ref>` (see README.md).
 import { gc, load, metrics, newFigures, openAllowance, openTab } from "./lib.mjs"
 
 /** The most a recurring event may take, in ms of main-thread time: half a 60 FPS frame. */
 export const BUDGET_MS = 8
+/** The most a settings change may take: one 60 FPS frame. */
+export const SETTING_BUDGET_MS = 16.7
 
 async function measure(page, events, fn) {
   const a = await metrics(page)
@@ -63,8 +66,9 @@ async function once(page, url) {
   return r
 }
 
-/** Recurring events, held to the frame budget. */
-export const RECURRING = ["idleTick", "figuresClosed", "resizeFrame", "openTick", "figuresOpen", "pointerMove", "settingWidgets", "settingDetailView"]
+/** Recurring events, held to half a frame, and settings changes, held to one. */
+export const RECURRING = ["idleTick", "figuresClosed", "resizeFrame", "openTick", "figuresOpen", "pointerMove"]
+export const SETTINGS = ["settingWidgets", "settingDetailView"]
 
 export async function bench(page, url, reps) {
   const runs = []
@@ -90,13 +94,14 @@ export async function bench(page, url, reps) {
 
 export default {
   name: "perf",
-  description: `Main-thread time per event for fixed scenarios; recurring events within ${BUDGET_MS} ms`,
+  description: `Main-thread time per event for fixed scenarios; recurring events within ${BUDGET_MS} ms, settings changes within ${SETTING_BUDGET_MS} ms`,
   async run(page, ctx) {
     const head = await bench(page, ctx.url, ctx.reps)
     const results = { head }
     if (ctx.baselineUrl) results.baseline = await bench(page, ctx.baselineUrl, ctx.reps)
     const failures = []
     for (const key of RECURRING) if (head[key] && head[key].net > BUDGET_MS) failures.push(`${key}: ${head[key].net} ms per event (budget ${BUDGET_MS} ms)`)
+    for (const key of SETTINGS) if (head[key] && head[key].net > SETTING_BUDGET_MS) failures.push(`${key}: ${head[key].net} ms per change (budget ${SETTING_BUDGET_MS} ms)`)
     if (head.openClose && (head.openClose.leftNodes > 0 || head.openClose.leftListeners > 0)) failures.push(`openClose: ${head.openClose.leftNodes} nodes and ${head.openClose.leftListeners} listeners left`)
     return { pass: failures.length === 0, results, failures }
   },

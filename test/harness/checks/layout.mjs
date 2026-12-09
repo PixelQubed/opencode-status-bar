@@ -58,6 +58,36 @@ export default {
       } else if (!(r.view.bottom <= r.preview.y && r.preview.bottom <= r.opts.y)) failures.push(`${c.name}: stacked, but not View, preview, options in that order`)
       results[c.name] = r
     }
+    // Inactive tabs: their rows stay in the page for the host's settings search, the Detail View preview draws only while
+    // its tab is shown, a row the search marks brings its tab forward, and the arrow keys move between tabs.
+    {
+      await load(page, ctx.url, { width: 1400, height: 900, page: "settings" })
+      const state = `({ tab: document.querySelector('[role=tab][aria-selected=true]')?.textContent.trim(), previewDrawn: !!document.querySelector('.osb-dv-preview .osb-pop .osb-win, .osb-dv-preview .osb-pop .osb-graph'), detailRow: !!document.querySelector('#osb-panel-detail [data-setting=detail-view]') })`
+      const r = { start: await page.eval(state) }
+      await openTab(page, "Detail View")
+      await page.sleep(400)
+      r.shown = await page.eval(state)
+      await openTab(page, "Providers")
+      await page.sleep(300)
+      r.hiddenAgain = await page.eval(state)
+      await page.eval(`(() => { document.querySelector('#osb-panel-detail [data-setting=detail-override-width]').setAttribute('data-search-target', '') })()`)
+      await page.sleep(400)
+      r.searched = await page.eval(state)
+      await page.eval(`document.querySelectorAll('[data-search-target]').forEach(e => e.removeAttribute('data-search-target'))`)
+      await page.eval(`document.querySelector('[role=tab][aria-selected=true]').focus()`)
+      await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
+      await page.sleep(300)
+      r.arrowRight = await page.eval(`({ ...${state}, focused: document.activeElement?.getAttribute('role') === 'tab' && document.activeElement.getAttribute('aria-selected') === 'true' })`)
+      results.inactiveTabs = r
+      if (r.start.previewDrawn) failures.push("inactive tabs: the Detail View preview draws while its tab is hidden")
+      if (!r.start.detailRow) failures.push("inactive tabs: the Detail View rows are not in the page while hidden (settings search)")
+      if (!r.shown.previewDrawn) failures.push("inactive tabs: the preview is not drawn when its tab is shown")
+      if (r.hiddenAgain.previewDrawn) failures.push("inactive tabs: the preview stays drawn after leaving its tab")
+      if (r.searched.tab !== "Detail View" || !r.searched.previewDrawn) failures.push(`inactive tabs: a search mark on a Detail View row left the page on ${r.searched.tab}`)
+      if (r.arrowRight.tab !== "Providers" || !r.arrowRight.focused) failures.push(`inactive tabs: ArrowRight from Detail View went to ${r.arrowRight.tab}`)
+    }
+
     // The other tabs in a widened column: native rows stretch, nothing leaves its panel.
     await load(page, ctx.url, { width: 1800, height: 1000, page: "settings", wide: 1400 })
     for (const tab of ["Widgets", "Providers", "Advanced"]) {

@@ -8,7 +8,7 @@ import { ErrorBoundary, For, Match, Show, Switch, createMemo, type JSX } from "s
 import type { IconName } from "@opencode/plugin/gui"
 import { classifyBalance, hasReset, headline, ordered, type AllowanceWindow } from "../core/allowance"
 import { cleanTone, clampText, LIMITS } from "../core/contrib"
-import { age, compact, countdown, middle, money, pct, usd, whole } from "../core/format"
+import { age, compact, countdown, dateFormat, middle, money, pct, usd, whole } from "../core/format"
 import { anyCentred, barScale, fontOf, paddingOf, providerShown, scaleOf, scopeOf, type ProviderStyle } from "../core/prefs"
 import { globalValue } from "../core/widget-options"
 import { total, type Tokens } from "../core/session-stats"
@@ -597,11 +597,11 @@ export function createWidgets(env: Env, hooks: CellHooks, contrib: Contributions
     value: () => {
       const hours = env.opt("clock", "hours")
       const cycle = hours === "24" ? { hourCycle: "h23" as const } : hours === "12" ? { hourCycle: "h12" as const } : {}
-      const time = new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", ...cycle }).format(status.now())
-      return env.flag("clock", "date") ? `${new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric" }).format(status.now())} ${time}` : time
+      const time = dateFormat(locale(), { hour: "2-digit", minute: "2-digit", ...cycle }).format(status.now())
+      return env.flag("clock", "date") ? `${dateFormat(locale(), { weekday: "short", day: "numeric" }).format(status.now())} ${time}` : time
     },
     reserve: true,
-    tip: () => new Intl.DateTimeFormat(locale(), { dateStyle: "full", timeStyle: "short" }).format(status.now()),
+    tip: () => dateFormat(locale(), { dateStyle: "full", timeStyle: "short" }).format(status.now()),
   })
   const mcp = fact("mcp", {
     icon: "mcp",

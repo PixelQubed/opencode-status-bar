@@ -469,7 +469,25 @@ export function inRange(value: unknown, range: Range, fallback: number): number 
 /** Revision 2 stores the percentages under their own keys; an earlier store has only the steps. */
 type StoredScales = { sizePct?: unknown; spacingPct?: unknown; ringWeightPct?: unknown }
 
+/**
+ * Normalised preferences by what they were made from, and each result by itself. Preferences are never changed in place
+ * (every change saves a new object), so the same stored value always normalises to the same Prefs: reading it again
+ * costs a lookup, and every reader shares one object, which the option caches key on (core/option-space.ts).
+ */
+const normalised = new WeakMap<object, Prefs>()
+
 export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Prefs {
+  if (saved && typeof saved === "object") {
+    const hit = normalised.get(saved)
+    if (hit) return hit
+  }
+  const out = repair(saved)
+  if (saved && typeof saved === "object") normalised.set(saved, out)
+  normalised.set(out, out)
+  return out
+}
+
+function repair(saved: (Saved & StoredScales) | Prefs | undefined): Prefs {
   const s = (saved ?? {}) as Saved & StoredScales
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback)
   // Preferences in memory (a Prefs) have the gap as a number; a store has it under `gapPx` (revision 5), or not at all.

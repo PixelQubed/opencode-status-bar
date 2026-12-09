@@ -11,7 +11,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js"
 import { Portal } from "solid-js/web"
 import { evenAt, fractionOf, pointerFraction, readAt, timeAt, type Reading, type Timeline } from "../core/chart"
-import { clock, pct } from "../core/format"
+import { clock, dateFormat, pct } from "../core/format"
 import type { Env } from "./env"
 
 export type GraphStyle = "area" | "line" | "columns" | "sparkline"
@@ -76,7 +76,7 @@ export function measuredWidth(el: () => HTMLElement | undefined): () => number {
 
 /** A period's start or reset under its graph: the time, with the date when the period spans more than a day. */
 const endLabel = (at: number, span: number, locale: string) =>
-  new Intl.DateTimeFormat(locale, span > 86_400_000 ? { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" }).format(at)
+  dateFormat(locale, span > 86_400_000 ? { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" }).format(at)
 const f1 = (n: number) => (Math.round(n * 100) / 100).toString()
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 /** How close, in px, a pointer must be to an observation to settle on it in snap mode. */

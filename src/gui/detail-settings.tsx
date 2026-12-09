@@ -29,7 +29,17 @@ const GAP = 24
 
 const VIEWS = ["context","tokens", "branch", "model", "sessions", "server", "cost", "mcp", "requests", "duration", "title", "directory", "clock"] as const
 
-export function DetailSettings(props: { ctx: Context; t: T; prefs: () => Prefs; save: (patch: Partial<Prefs>) => void; status: Status; contrib?: Contributions; nameOf: (id: string) => string }) {
+export function DetailSettings(props: {
+  ctx: Context
+  t: T
+  prefs: () => Prefs
+  save: (patch: Partial<Prefs>) => void
+  status: Status
+  contrib?: Contributions
+  nameOf: (id: string) => string
+  /** Whether the tab is shown. Its rows stay for the host's settings search; the preview draws only while shown. */
+  active?: () => boolean
+}) {
   const { ctx, t } = props
   const ui = ctx.ui
   const status = withDemo(props.status)
@@ -115,7 +125,7 @@ export function DetailSettings(props: { ctx: Context; t: T; prefs: () => Prefs; 
               {d => (
                 <div class="osb-pop" data-static="" data-motion={frame().motion} style={frame().style} ref={preview}>
                   <div class="osb-detail" data-colour={frame().colour} style={frame().inner as JSX.CSSProperties}>
-                    {d().body()}
+                    <Show when={props.active?.() !== false}>{d().body()}</Show>
                   </div>
                 </div>
               )}

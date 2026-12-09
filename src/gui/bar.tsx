@@ -134,7 +134,9 @@ function BarBody(props: BarProps) {
       .providers()
       .map(p => `${p.providerID}:${p.name}:${p.windows.map(w => `${w.kind}${String(Math.round(w.usedPercent ?? -1)).length}`).join(",")}`)
       .join(";")
-    return `${width()}|${JSON.stringify(props.prefs())}|${widths}`
+    // The detail views' options never change a cell in the bar.
+    const { detailOptions: _views, detailDefaults: _viewDefaults, detailEnforced: _viewLocks, ...barPrefs } = props.prefs()
+    return `${width()}|${JSON.stringify(barPrefs)}|${widths}`
   })
   createEffect(() => {
     fitKey()

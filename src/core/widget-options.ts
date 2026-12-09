@@ -233,12 +233,25 @@ export const WIDGET_OPTIONS: Readonly<Record<string, readonly OptionDef[]>> = {
  * unknown ids (contributions) only the options every widget has.
  */
 export const familyOf = (id: string) => (id.startsWith("allowance:") ? "allowance" : id.startsWith("divider:") ? "divider" : id.startsWith("spacer:") ? "spacer" : id)
-export function definitionsFor(id: string): readonly OptionDef[] {
+/** Each family's definitions, in order and by key, built once: definitions never change while the plugin runs. */
+type Family = { readonly list: readonly OptionDef[]; readonly byKey: ReadonlyMap<string, OptionDef> }
+const built = new Map<string, Family>()
+function familyFor(id: string): Family {
   const family = familyOf(id)
-  if (family === "divider") return DIVIDER_OPTIONS
-  if (family === "spacer") return SPACER_OPTIONS
-  return [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS[family] ?? []), ...LAYOUT_OPTIONS]
+  // A widget without options of its own (a contribution) shares one entry, so ids never grow the cache.
+  const name = family === "divider" || family === "spacer" || WIDGET_OPTIONS[family] ? family : ""
+  let out = built.get(name)
+  if (!out) {
+    const list =
+      name === "divider" ? DIVIDER_OPTIONS
+      : name === "spacer" ? SPACER_OPTIONS
+      : [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS[name] ?? []), ...LAYOUT_OPTIONS]
+    out = { list, byKey: new Map(list.map(d => [d.key, d])) }
+    built.set(name, out)
+  }
+  return out
 }
+export const definitionsFor = (id: string): readonly OptionDef[] => familyFor(id).list
 
 /**
  * The options every widget can take from the defaults for every widget, and that can be enforced: those widgets share,
@@ -249,11 +262,13 @@ export const GLOBAL_KEYS = ["font", "scale", "padding", "presentation", "labelCa
 export type GlobalKey = (typeof GLOBAL_KEYS)[number]
 export const isGlobalKey = (key: string): key is GlobalKey => (GLOBAL_KEYS as readonly string[]).includes(key)
 /** The definitions the defaults for every widget list, in order: the allowances' for the gauge (every style). */
+let globals: readonly OptionDef[] | undefined
+let globalByKey: ReadonlyMap<string, OptionDef> | undefined
 export function globalDefinitions(): readonly OptionDef[] {
   const pool = [PRESENTATION_OPTION, LABEL_CASE_OPTION, FONT_OPTION, SCALE_OPTION, ...(WIDGET_OPTIONS.allowance ?? []), ...LAYOUT_OPTIONS]
-  return GLOBAL_KEYS.map(key => pool.find(d => d.key === key)!).filter(Boolean)
+  return (globals ??= GLOBAL_KEYS.map(key => pool.find(d => d.key === key)!).filter(Boolean))
 }
-const globalDefinition = (key: string) => globalDefinitions().find(d => d.key === key)
+const globalDefinition = (key: string) => (globalByKey ??= new Map(globalDefinitions().map(d => [d.key, d]))).get(key)
 /** The value the defaults for every widget give an option, when they give one. */
 export function globalOf(prefs: Prefs, key: string): OptionValue | undefined {
   const def = globalDefinition(key)
@@ -269,7 +284,7 @@ export const isFontValue = (value: unknown): value is string =>
   value === "host" || value === "mono" || (typeof value === "string" && value.length > 0 && value.length <= MAX_FONT && cleanFont(value) === value)
 /** Whether an option is enforced for every widget (and has a default to enforce). */
 export const isEnforced = (prefs: Prefs, key: string) => isGlobalKey(key) && (prefs.widgetEnforced ?? []).includes(key)
-const definition = (id: string, key: string) => definitionsFor(id).find(d => d.key === key)
+const definition = (id: string, key: string) => familyFor(id).byKey.get(key)
 
 const valid = (def: OptionDef, value: unknown): value is OptionValue => {
   if (def.kind === "bool") return typeof value === "boolean"
@@ -294,6 +309,22 @@ function shared(prefs: Prefs, id: string, def: OptionDef): OptionValue | undefin
  * own default.
  */
 export function optionOf(prefs: Prefs, id: string, key: string): OptionValue | undefined {
+  let values = resolved.get(prefs)
+  if (!values) resolved.set(prefs, (values = new Map()))
+  const at = `${id}\n${key}`
+  if (values.has(at)) return values.get(at)
+  const value = resolve(prefs, id, key)
+  values.set(at, value)
+  return value
+}
+
+/**
+ * Resolved options by the preferences they were resolved from. Preferences are never changed in place (prefs.ts), so a
+ * value holds for as long as its Prefs object is current; a change makes a new Prefs, which starts afresh.
+ */
+const resolved = new WeakMap<Prefs, Map<string, OptionValue | undefined>>()
+
+function resolve(prefs: Prefs, id: string, key: string): OptionValue | undefined {
   const def = definition(id, key)
   if (!def) return undefined
   const every = shared(prefs, id, def)

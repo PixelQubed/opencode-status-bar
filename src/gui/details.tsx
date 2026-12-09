@@ -7,7 +7,7 @@ import { classifyBalance, ordered, type AllowanceWindow, type Balance } from "..
 import { noHistory, timeline, type Reading, type Timeline } from "../core/chart"
 import { cleanDetail } from "../core/contrib"
 import { TIME_STYLES } from "../core/detail-options"
-import { age, clock, countdown, middle, money, pct, usd, whole } from "../core/format"
+import { age, clock, countdown, dateFormat, middle, money, pct, usd, whole } from "../core/format"
 import { DEFAULT_LOOK, type GaugeLook } from "../core/gauge"
 import { basisOf } from "../core/provenance"
 import { total, type Tokens } from "../core/session-stats"
@@ -19,7 +19,7 @@ import type { Env } from "./env"
 import { Gauge } from "./gauges"
 import { carryPeriods, type Period } from "../core/history"
 import { Meter, ProviderMark, Row } from "./parts"
-import { CompareBars, GraphKey, PeriodGraph, Sparkline, createHover, measuredWidth, type Hover, type Series } from "./usage-chart"
+import { CompareBars, GraphKey, PeriodGraph, Sparkline, createHover, measuredWidth, type GraphLook, type Hover, type Series } from "./usage-chart"
 import type { ProviderView } from "./status"
 
 export interface DetailActions {
@@ -264,6 +264,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   /** Every graphed window in one graph, each across the width from its own start to its own reset. */
   const CombinedGraph = (d: { provider: ProviderView; id: string; periods: Record<string, Period> }) => {
     const g = () => look.graph(d.id)
+    // One graph of every window draws lines: the card styles that do not become a line here.
+    const combinedLook = createMemo((): GraphLook => (g().style === "sparkline" || g().style === "columns" ? { ...g(), style: "line" } : g()))
     const windows = () => ordered(d.provider.windows)
     const series = createMemo(() =>
       windows()
@@ -276,7 +278,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
       <>
         <Show when={series().length > 0}>
           <div class="osb-win osb-combined">
-            <PeriodGraph env={env} series={series()} look={{ ...g(), style: g().style === "sparkline" ? "line" : g().style === "columns" ? "line" : g().style }} axis="period" label={t("chart.combined")} />
+            <PeriodGraph env={env} series={series()} look={combinedLook()} axis="period" label={t("chart.combined")} />
             <span class="osb-meta">{t("chart.combined")}</span>
             <Show when={look.on(d.id, "legend")}>
               <GraphKey t={t} series={series()} even={g().even && series().some(s => s.timeline.startKnown)} projection={g().projection} />
@@ -906,7 +908,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   })
 
   // ---- Extra information: short lists of facts, all from data the window already holds.
-  const stamp = (at: number) => new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(at)
+  const stamp = (at: number) => dateFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(at)
   const factDetail = (id: string): Detail => ({
     label: t(`widget.${id}`),
     body: () => (
@@ -951,7 +953,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               </Show>
             </Match>
             <Match when={id === "clock"}>
-              <Row k={t("detail.now")}>{new Intl.DateTimeFormat(locale(), { dateStyle: "full", timeStyle: "medium" }).format(status.now())}</Row>
+              <Row k={t("detail.now")}>{dateFormat(locale(), { dateStyle: "full", timeStyle: "medium" }).format(status.now())}</Row>
               <Row k={t("detail.zone")}>{Intl.DateTimeFormat().resolvedOptions().timeZone}</Row>
             </Match>
             <Match when={id === "mcp"}>
