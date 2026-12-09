@@ -323,7 +323,7 @@ export function SettingsView(props: {
                   </span>
                   <span class="osb-opt-control">
                     <ctx.ui.Select<string> label={t("settings.provider.icon", { provider: name() })} value={p().providerIcons[b.id] ?? "auto"} options={iconOptions} onChange={value => setIcon(b.id, value)} />
-                    <span class="osb-opt-reset" data-hidden={own() ? undefined : ""}>
+                    <span class="osb-opt-reset">
                       <ctx.ui.IconButton
                         icon="reset"
                         size="small"

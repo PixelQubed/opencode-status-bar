@@ -25,6 +25,7 @@ import { Slider } from "./slider"
 type T = (key: string, params?: Record<string, string | number>) => string
 
 const GROUPS = ["show", "gauge", "judge", "layout"] as const
+export type OptionGroup = (typeof GROUPS)[number]
 
 /** Whether this package has copy for a key (English is the source of every key). */
 const has = (key: string) => key in (i18n.en as Record<string, string>)
@@ -140,6 +141,12 @@ export function WidgetOptions(props: {
   /** For allowances: the set edited, when the page chooses it (else this list has its own choice). */
   target?: () => string
   onTarget?: (id: string) => void
+  /**
+   * The groups as native settings sections, each under its title (the Detail View tab), instead of one list with the
+   * groups set apart by a little room. `sectionOf` may place an option in another group's section.
+   */
+  sections?: Readonly<Record<OptionGroup, string>>
+  sectionOf?: (def: OptionDef) => OptionGroup
 }) {
   const { ctx, t } = props
   const ui = ctx.ui
@@ -153,7 +160,12 @@ export function WidgetOptions(props: {
   // what the presentation shows.
   const listed = createMemo(() => {
     const defs = space().definitionsFor(target())
-    return GROUPS.flatMap(g => defs.filter(d => d.group === g && !props.exclude?.(d.key) && space().applies(props.prefs(), target(), d)))
+    const group = (d: OptionDef) => props.sectionOf?.(d) ?? d.group
+    return GROUPS.flatMap(g => defs.filter(d => group(d) === g && !props.exclude?.(d.key) && space().applies(props.prefs(), target(), d)))
+  })
+  const groupOf = (d: OptionDef) => props.sectionOf?.(d) ?? d.group
+  const sectioned = createMemo(() => GROUPS.map(g => ({ group: g, defs: listed().filter(d => groupOf(d) === g) })).filter(s => s.defs.length > 0), [], {
+    equals: (a, b) => a.length === b.length && a.every((s, i) => s.group === b[i]!.group && s.defs.length === b[i]!.defs.length && s.defs.every((d, j) => d === b[i]!.defs[j])),
   })
   const set = (key: string, value: OptionValue | undefined) => props.save(space().set(props.prefs(), target(), key, value))
   const source = (key: string) => space().sourceOf(props.prefs(), target(), key)
@@ -163,6 +175,62 @@ export function WidgetOptions(props: {
     // An own choice set aside while the option is locked is kept: say so.
     if (s === "enforced") return space().own(props.prefs(), target(), key) !== undefined ? metaCopy(t, space(), "opt.enforced.kept") : metaCopy(t, space(), "opt.enforced")
     return s === "own" ? metaCopy(t, space(), "opt.own") : s === "family" ? metaCopy(t, space(), "opt.family") : s === "every" ? metaCopy(t, space(), "opt.every") : t("opt.default")
+  }
+
+  // One option's row: its name (a dot when set here, a square when locked) and its control, with its reset or lock.
+  const OptionRow = (r: { def: OptionDef; starts: boolean }) => {
+    const def = r.def
+    const label = () => optionCopy(t, family(), def.key)
+    const enforced = () => source(def.key) === "enforced"
+    return (
+      <div
+        class="osb-opt"
+        data-option={def.key}
+        data-own={own(def.key) ? "" : undefined}
+        data-enforced={enforced() ? "" : undefined}
+        data-kind={def.kind}
+        data-starts={r.starts ? "" : undefined}
+      >
+        <span class="osb-opt-name" title={[helpOf(t, family(), def.key), sourceText(def.key)].filter(Boolean).join(" · ")}>
+          {label()}
+          <Show when={enforced()}>
+            <span class="osb-opt-locked">{t("opt.locked")}</span>
+          </Show>
+        </span>
+        <span class="osb-opt-control">
+          <Control ctx={ctx} t={t} family={family()} def={def} value={space().optionOf(props.prefs(), target(), def.key)!} disabled={enforced()} onChange={v => set(def.key, v)} />
+          <Show
+            when={!enforced()}
+            fallback={
+              <span class="osb-opt-reset" title={metaCopy(t, space(), "opt.enforced")}>
+                <ui.IconButton icon="lock" size="small" variant="ghost" label={metaCopy(t, space(), "opt.enforced.named", { option: label() })} disabled />
+              </span>
+            }
+          >
+            <span class="osb-opt-reset">
+              <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
+            </span>
+          </Show>
+        </span>
+      </div>
+    )
+  }
+
+  if (props.sections) {
+    const titles = props.sections
+    return (
+      <For each={sectioned()}>
+        {s => (
+          <ui.SettingsSection title={titles[s.group]}>
+            <div class="osb-opts" data-inline="" data-section={s.group}>
+              <div class="osb-opts-list">
+                <For each={s.defs}>{def => <OptionRow def={def} starts={false} />}</For>
+              </div>
+            </div>
+          </ui.SettingsSection>
+        )}
+      </For>
+    )
   }
 
   return (
@@ -183,46 +251,8 @@ export function WidgetOptions(props: {
       </Show>
       <div class="osb-opts-list">
         {props.before}
-        <For each={listed()}>
-          {(def, i) => {
-            const label = () => optionCopy(t, family(), def.key)
-            const enforced = () => source(def.key) === "enforced"
-            // The first option of each group after the first starts a little apart.
-            const starts = () => i() > 0 && listed()[i() - 1]?.group !== def.group
-            return (
-              <div
-                class="osb-opt"
-                data-option={def.key}
-                data-own={own(def.key) ? "" : undefined}
-                data-enforced={enforced() ? "" : undefined}
-                data-kind={def.kind}
-                data-starts={starts() ? "" : undefined}
-              >
-                <span class="osb-opt-name" title={[helpOf(t, family(), def.key), sourceText(def.key)].filter(Boolean).join(" · ")}>
-                  {label()}
-                  <Show when={enforced()}>
-                    <span class="osb-opt-locked">{t("opt.locked")}</span>
-                  </Show>
-                </span>
-                <span class="osb-opt-control">
-                  <Control ctx={ctx} t={t} family={family()} def={def} value={space().optionOf(props.prefs(), target(), def.key)!} disabled={enforced()} onChange={v => set(def.key, v)} />
-                  <Show
-                    when={!enforced()}
-                    fallback={
-                      <span class="osb-opt-reset" title={metaCopy(t, space(), "opt.enforced")}>
-                        <ui.IconButton icon="lock" size="small" variant="ghost" label={metaCopy(t, space(), "opt.enforced.named", { option: label() })} disabled />
-                      </span>
-                    }
-                  >
-                    <span class="osb-opt-reset" data-hidden={own(def.key) ? undefined : ""}>
-                      <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
-                    </span>
-                  </Show>
-                </span>
-              </div>
-            )
-          }}
-        </For>
+        {/* The first option of each group after the first starts a little apart. */}
+        <For each={listed()}>{(def, i) => <OptionRow def={def} starts={i() > 0 && listed()[i() - 1]?.group !== def.group} />}</For>
       </div>
     </div>
   )
@@ -263,7 +293,7 @@ export function Overrides(props: { ctx: Context; t: T; prefs: () => Prefs; save:
               onClick={() => setLocked(r.def.key, !locked())}
             />
           </span>
-          <span class="osb-opt-reset" data-hidden={set() ? undefined : ""}>
+          <span class="osb-opt-reset">
             <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!set()} onClick={() => setDefault(r.def.key, undefined)} />
           </span>
         </span>
@@ -278,7 +308,7 @@ export function Overrides(props: { ctx: Context; t: T; prefs: () => Prefs; save:
           <span class="osb-override">
             <Slider label={t("layout.gap")} value={props.prefs().gap} range={GAP_RANGE} format={v => t("layout.px", { count: v })} onChange={gap => props.save({ gap })} />
             <NoReset ctx={ctx} />
-            <span class="osb-opt-reset" data-hidden={props.prefs().gap !== GAP ? undefined : ""}>
+            <span class="osb-opt-reset">
               <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: t("layout.gap") })} disabled={props.prefs().gap === GAP} onClick={() => props.save({ gap: GAP })} />
             </span>
           </span>

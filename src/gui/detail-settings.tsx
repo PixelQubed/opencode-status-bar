@@ -26,11 +26,12 @@ type T = (key: string, params?: Record<string, string | number>) => string
  * Side by side: the options column at its narrowest (compact rows, a title beside its control), the gap to the preview,
  * in px, and the least the preview is scaled to fit beside them, so it stays readable and as the view is drawn.
  */
-const OPTIONS_MIN = 240
+const OPTIONS_MIN = 256
 const GAP = 16
 const LEAST_SCALE = 0.8
-/** Beside the preview (which has its own frame), the settings list keeps this much room at its end instead of its own. */
-const END_ROOM = 8
+
+/** The option groups as the Detail View tab's sections, in this order: Appearance, Graph, Interaction, Layout. */
+const SECTIONS = (t: T) => ({ show: t("settings.detail.section.show"), gauge: t("settings.detail.section.gauge"), judge: t("settings.detail.section.judge"), layout: t("settings.detail.section.layout") })
 
 /** Built-in widgets whose view has something to configure or preview, in the order the selector lists them. */
 const VIEWS = ["context","tokens", "branch", "model", "sessions", "server", "cost", "mcp", "requests", "duration", "title", "directory", "clock"] as const
@@ -131,11 +132,7 @@ export function DetailSettings(props: {
   }
   const measure = () => {
     setStuck(stuckAbove())
-    // The room side by side: the grid's width with the list's end padding as it is when side by side (styles.ts), so
-    // the choice does not depend on the layout it makes.
-    const list = grid?.parentElement
-    const end = list ? parseFloat(getComputedStyle(list).paddingInlineEnd) || 0 : 0
-    setRoom((grid?.clientWidth ?? 0) + Math.max(0, end - END_ROOM))
+    setRoom(grid?.clientWidth ?? 0)
     // The view's own width: what it takes on screen, divided by the scale it is drawn at.
     setNeed(pop?.isConnected ? pop.getBoundingClientRect().width / shown() : 0)
   }
@@ -154,53 +151,65 @@ export function DetailSettings(props: {
 
   return (
     <>
-      <ui.SettingsSection title={t("settings.section.detail")} footer={<span>{t("settings.detail.footer")}</span>}>
-        <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined} style={stuck() ? { "--osb-dv-stuck": `${stuck()}px` } : undefined}>
-          <div class="osb-dv-view">
-            <ui.SettingsRow id="detail-view" title={t("settings.detail.view")} description={t("settings.detail.view.description")}>
-              <ui.Select label={t("settings.detail.view")} value={current()} options={views()} onChange={v => setView(v)} />
+      {/* The header: which view, and for an allowance which set of its options. */}
+      <div class="osb-dv-view">
+        <ui.SettingsSection title={t("settings.section.detail")} footer={<span>{t("settings.detail.footer")}</span>}>
+          <ui.SettingsRow id="detail-view" title={t("settings.detail.view")} description={t("settings.detail.view.description")}>
+            <ui.Select label={t("settings.detail.view")} value={current()} options={views()} onChange={v => setView(v)} />
+          </ui.SettingsRow>
+          <Show when={allowance()}>
+            <ui.SettingsRow id="detail-scope" title={t("opt.scope")}>
+              <ui.Select
+                label={t("opt.scope")}
+                value={scope()}
+                options={[{ value: "every", label: t("opt.scope.all") }, { value: "own", label: status.providers().find(p => `allowance:${p.providerID}` === current())?.name ?? current() }]}
+                onChange={v => setScope(v === "own" ? "own" : "every")}
+              />
             </ui.SettingsRow>
-          </div>
-          <div class="osb-dv-preview" aria-label={t("settings.detail.preview")} role="group">
-            <span class="osb-dv-tag" data-demo={demo() ? "" : undefined} title={demo() ? t("settings.detail.demo.tip") : t("settings.detail.live.tip")}>
-              {demo() ? t("settings.detail.demo") : t("settings.detail.live")}
-            </span>
-            <Show when={detail()} fallback={<p class="osb-note">{t("settings.detail.nothing")}</p>}>
-              {d => (
-                <div class="osb-dv-fit" style={shown() < 1 ? { zoom: String(shown()) } : undefined} data-scale={shown() < 1 ? String(shown()) : undefined}>
-                  <div class="osb-pop" data-static="" data-motion={frame().motion} style={frame().style} ref={preview}>
-                    <div class="osb-detail" data-colour={frame().colour} style={frame().inner as JSX.CSSProperties}>
-                      <Show when={props.active?.() !== false}>{d().body()}</Show>
-                    </div>
+          </Show>
+        </ui.SettingsSection>
+      </div>
+      {/* The options in their sections on the left, the preview in its own frame on the right (stacked when narrow). */}
+      <div class="osb-dv" ref={grid} data-beside={beside() ? "" : undefined} style={stuck() ? { "--osb-dv-stuck": `${stuck()}px` } : undefined}>
+        <div class="osb-dv-preview" aria-label={t("settings.detail.preview")} role="group">
+          <span class="osb-dv-tag" data-demo={demo() ? "" : undefined} title={demo() ? t("settings.detail.demo.tip") : t("settings.detail.live.tip")}>
+            {demo() ? t("settings.detail.demo") : t("settings.detail.live")}
+          </span>
+          <Show when={detail()} fallback={<p class="osb-note">{t("settings.detail.nothing")}</p>}>
+            {d => (
+              <div class="osb-dv-fit" style={shown() < 1 ? { zoom: String(shown()) } : undefined} data-scale={shown() < 1 ? String(shown()) : undefined}>
+                <div class="osb-pop" data-static="" data-motion={frame().motion} style={frame().style} ref={preview}>
+                  <div class="osb-detail" data-colour={frame().colour} style={frame().inner as JSX.CSSProperties}>
+                    <Show when={props.active?.() !== false}>{d().body()}</Show>
                   </div>
                 </div>
-              )}
-            </Show>
-          </div>
-          <div class="osb-dv-opts">
-            <WidgetOptions
-              ctx={ctx}
-              t={t}
-              prefs={props.prefs}
-              save={props.save}
-              space={DETAIL_SPACE}
-              id={allowance() ? "allowance" : current()}
-              name={props.nameOf(current())}
-              providers={allowance() ? () => status.providers().filter(p => `allowance:${p.providerID}` === current()).map(p => ({ id: p.providerID, name: p.name })) : undefined}
-              target={target}
-              onTarget={id => setScope(id === "allowance" ? "every" : "own")}
-            />
-            <div class="osb-dv-actions">
-              <ui.Button size="small" variant="ghost" icon="reset" disabled={!hasDetailChoices(props.prefs(), target()) && !(allowance() && hasDetailChoices(props.prefs(), current()))} onClick={resetView}>
-                {t("settings.detail.resetView")}
-              </ui.Button>
-              <ui.Button size="small" variant="ghost" icon="reset" disabled={!anyDetailChoices(props.prefs())} onClick={resetAll}>
-                {t("settings.detail.resetAll")}
-              </ui.Button>
-            </div>
+              </div>
+            )}
+          </Show>
+        </div>
+        <div class="osb-dv-opts">
+          <WidgetOptions
+            ctx={ctx}
+            t={t}
+            prefs={props.prefs}
+            save={props.save}
+            space={DETAIL_SPACE}
+            id={allowance() ? "allowance" : current()}
+            name={props.nameOf(current())}
+            target={target}
+            sections={SECTIONS(t)}
+            sectionOf={d => (d.key === "colour" || d.key === "motion" ? "show" : d.group)}
+          />
+          <div class="osb-dv-actions">
+            <ui.Button size="small" variant="ghost" icon="reset" disabled={!hasDetailChoices(props.prefs(), target()) && !(allowance() && hasDetailChoices(props.prefs(), current()))} onClick={resetView}>
+              {t("settings.detail.resetView")}
+            </ui.Button>
+            <ui.Button size="small" variant="ghost" icon="reset" disabled={!anyDetailChoices(props.prefs())} onClick={resetAll}>
+              {t("settings.detail.resetAll")}
+            </ui.Button>
           </div>
         </div>
-      </ui.SettingsSection>
+      </div>
       <Overrides ctx={ctx} t={t} prefs={props.prefs} save={props.save} space={DETAIL_SPACE} title={t("settings.section.detailOverrides")} footer={t("settings.detailOverrides.footer")} idPrefix="detail-override" />
       <Show when={props.prefs().developer}>
         <ui.SettingsSection title={t("settings.section.detailDiag")} footer={<span>{t("settings.detailDiag.footer")}</span>}>
