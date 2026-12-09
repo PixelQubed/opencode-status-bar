@@ -172,8 +172,9 @@ ring, window names only in the detailed presentation, and so on. Every widget ha
 
 - **Presentation**: Standard (icons and values), Detailed (labels and secondary figures as well) or Compact (an
   allowance's extra gauges and countdowns go too).
-- **Label Style**, **Font** and **Size** (80 to 130 %; the bar is as tall as its largest widget) and **Padding** (the
-  room inside it, 0 to 200 %).
+- **Label Style**, **Font** and **Size** (80 to 130 %: this widget's type, gauges and height only; the bar is as tall
+  as its largest widget, and the others keep their own size within it) and **Padding** (the room inside it, 0 to
+  200 %).
 - **Details in a Narrow Window** (give way earlier, as usual, later or never) and **Widget in a Narrow Window** (its
   usual priority, one you choose, or last of all).
 
@@ -181,8 +182,12 @@ Allowances have a set of options for every provider and one per provider over it
 their line (strength, thickness, height, padding) and fixed spacers to their width and whether they give way first
 when room runs out.
 
-An option set for this widget is marked with a dot and has its own reset; the name's tooltip says where each value
-comes from (its own, every allowance's, Overrides, locked, or the default).
+An option set for this widget is marked with a dot, and its revert button (beside every option, greyed until the option
+is changed) returns it to what it would otherwise take; the name's tooltip says where each value comes from (its own,
+every allowance's, Overrides, locked, or the default).
+
+A change shows at once, in the bar and in the preview, and is saved once you pause (a slider being dragged is saved
+once, when it stops). Anything not yet saved is saved when you leave the settings page or close the window.
 
 ### Widgets: Overrides
 
@@ -209,11 +214,14 @@ built-in widgets' and contributed widgets' views). The preview is drawn by the s
 the view's own width, type and size, so it shows what the view will show, and every change applies at once to both.
 Point at its graphs as in the real view; its buttons do nothing.
 
-The options are on the left, under **View**, and the preview is on the right, kept in view below the settings header
-while the options scroll. Where the column is narrow, an option's control moves to a line of its own under its title
-rather than being cut short, and the preview is drawn a little smaller (never below 80 %) rather than squeezed; pointing
-at its graphs works as in the view. Only in a window too narrow for both does the preview sit between **View** and the
-options. The page follows [Wide Mode](https://github.com/PixelQubed/opencode-wide-mode)'s layout contract: with Wide
+**View** (and, for an allowance, **Applies To**) heads the tab. Below it the options are on the left, in sections
+(**Appearance**, **Graph**, **Interaction** and **Layout**), each a title beside its control with a revert button greyed
+until the option is changed; **Reset This View's Options** and **Reset Every View's Options** are beneath them. The
+preview is on the right in its own frame, kept in view below the settings header while the options scroll; in a window
+shorter than the preview it sticks as far up as shows its foot, so every part of it can be scrolled into view. Where the
+column is narrow, an option's title wraps beside its control rather than the control being cut short, and the preview is
+drawn a little smaller (never below 80 %) rather than squeezed; pointing at its graphs works as in the view. Only in a
+window too narrow for both does the preview sit between **View** and the options. The page follows [Wide Mode](https://github.com/PixelQubed/opencode-wide-mode)'s layout contract: with Wide
 Mode installed and on for plugin pages, the page takes the width Wide Mode gives it, and the options get the extra room.
 Wide Mode is not needed; without it the page is as wide as OpenCode makes it.
 

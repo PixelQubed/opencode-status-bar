@@ -152,8 +152,9 @@
 - Spacing has one name per job: **Size** scales text and gauges, **Padding** is the room inside each widget (below
   100 % the bar is also shorter, as compact mode's was), **Gap Between Items** the room between them (0 to 12 px),
   and spacers and dividers add their own. There is no Density setting; nothing adds a divider or a spacer for you.
-- Each widget has its own **Font** and **Size** as well as its own **Padding**. The bar is as tall as its largest
-  widget. Font is a list: OpenCode (the app's own type), OpenCode monospace, the common fonts installed on this
+- Each widget has its own **Font** and **Size** as well as its own **Padding**. A widget's size changes that widget
+  only: its type, gauges and height. The bar is as tall as its largest widget, and every other widget keeps its own
+  size within it. Font is a list: OpenCode (the app's own type), OpenCode monospace, the common fonts installed on this
   computer (found by measuring text on a canvas; nothing leaves the computer), and Other… for any font by name
   (several, comma-separated, are tried in order, with OpenCode's own type after them). Names are cleaned to letters,
   digits, spaces, dashes, dots and underscores before they are saved or reach CSS.
@@ -296,9 +297,14 @@
   provider and one per provider. **Reset This View's Options** and **Reset Every View's Options**.
 - The options are stored under three new optional keys, `detailOptions`, `detailDefaults` and `detailEnforced`, sparse
   like the widget options; every default draws the views as before, so existing stores need no migration.
-- The options and the preview are side by side in OpenCode's own settings column: the options on the left under View,
-  their rows compact (a title beside its control, the control on a line of its own only where both do not fit), and the
-  preview on the right, kept in view below the settings header while the options scroll. The preview is at the view's
+- **View** (and, for an allowance, **Applies To**: every provider or this one) heads the tab. Below it the options sit
+  in OpenCode's own sections, **Appearance**, **Graph**, **Interaction** and **Layout**, in compact rows: a title
+  beside its control, sliders and their values aligned, a long value kept on its row (the title wraps beside it). Each
+  option has a revert button, greyed until the option is changed. The reset actions are beneath the options.
+- The options and the preview are side by side in OpenCode's own settings column: the options on the left, and the
+  preview in its own frame on the right, kept in view below the settings header while the options scroll. A preview
+  taller than the room below the header sticks as far up as shows its foot, so every part of it can be scrolled into
+  view. The preview is at the view's
   own width, or drawn smaller to fit (never below 80 %), with its graphs, crosshair and tooltip as in the view; the
   list keeps less padding beside it than its own. Only a window too narrow for both (in Desktop, about 880 px with the
   settings sidebar shown, 600 px without) stacks View, the preview and the options. Measured from the column and the
@@ -320,24 +326,37 @@
 - With Developer mode on, each window's card adds its source and basis, when it was observed, its reset and period
   start, its history (samples and since when) and its pace; the tab adds a diagnostics section. Nothing else changes.
 
+- A settings change shows at once, in the preview and in the bar and its views, and is written to OpenCode's store
+  once changes pause for 300 ms: a dragged slider writes once, not at every step. A change still waiting is written
+  at once when the settings page closes, the window is hidden or the page goes, and the newest change is the one
+  written. Changing a setting keeps the tab, scroll position, focus, expanded widgets and the chosen view.
+- The settings page keeps drawing when the preview's figures change under it (a provider or window appearing or
+  going as live figures replace the demonstration); a stale read could fail the page, which then opened again on the
+  Widgets tab.
+
 ### Performance
 - Settings, option values, the views' look and number and date formats are worked out once per change of settings
   instead of on every figure drawn, and the Detail View preview draws nothing while its tab is hidden (its options stay
   reachable by OpenCode's settings search, links and keyboard). Every recurring update (the clock, new figures,
   resizing, pointing at a graph) takes under half a frame at 60 FPS in the harness; see docs/performance.md.
+- An option row is drawn again only when its own value, source or label changes. A settings change in Desktop takes
+  2.5 to 3.7 ms (median) and shows by the next frame; every row was re-evaluated on each change before.
 
 ### Fixes
 - A detail view opened again within a moment of closing no longer closes itself (and leaves nothing behind).
 
 ### Development
 - Scripted qualification checks (`node test/harness/checks/run.mjs`): hover accuracy, flicker and frame recording,
-  the bar's fit, the Detail View layout and Wide Mode opt-in, resource cleanup, performance against a baseline commit,
-  and the detail views' markup against a baseline for refactoring. The widgets' and the detail views' options share
+  the bar's fit, the Detail View layout (with a window shorter than the preview) and Wide Mode opt-in, settings
+  responsiveness and writes, each widget's own size, resource cleanup, performance against a baseline commit, and the
+  detail views' markup against a baseline for refactoring. The widgets' and the detail views' options share
   one rules module, and the detail views are split into a module per kind of view.
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.
   It also mounts the page as Desktop's settings window does, and its sample running sessions have the shape the
   service gives them (the Activity detail lists them).
+- `bun.lock` follows the development dependency overrides, as `package-lock.json` does; `bun audit` and `npm audit`
+  both find no vulnerabilities.
 
 ## 1.0.0 (2026-12-07)
 

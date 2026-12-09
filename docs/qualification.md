@@ -58,6 +58,63 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## 1.1.0 final candidate, 2026-12-09, commit `bd022c8`
+
+Branch `feat/widget-configuration`, Windows 11, Node 26.14.0, npm 11.21.3, Bun 1.3.14, OpenCode Desktop 2.4.5. Source
+and bundle are those of `bd022c8`; the documents were updated after it. Nothing was pushed or published. This record
+replaces the candidate below (`851723f`) for the release.
+
+What changed since `851723f`, each found and shown before it was fixed:
+
+| Defect | Cause, as shown | Fix and regression check |
+| --- | --- | --- |
+| A settings change took effect late or not at all in Desktop | The host's store applies each write in place (Solid's `reconcile` on the same object), and the preferences were normalised through a cache keyed by object, so every read after the first returned the first reading. Shown in the harness with a store that behaves as the host's (`settings`: the store held 48, the slider showed 36) and in `test/read-stored.test.ts` | `readStored` reads the store afresh in a memo; `gui/prefs-store.ts` shows a change at once and writes it once changes pause for 300 ms, at once on leaving the page, hiding the window or closing it (`6c7d57d`). `settings` check |
+| The settings page went blank on first opening in a newly started Desktop, and opened again on the Widgets tab | As live figures replaced the preview's demonstration, a graph read a provider or window that had gone through a `<Show>` accessor ("Stale read from <Show>"); the error failed the plugin's page, which the host draws again from scratch on the next navigation | The allowance view and its windows keep the last figures found for that moment (`cfd7fb5`). `settings` check (providers and a window going and returning) |
+| Removing every provider with the Detail View tab open broke Solid's ownership tree ("Cannot read properties of null") | A graph's cleanup read the pointer's position, which brought the graphs' figures up to date in the middle of their disposal | The cleanup clears only the hover it set, without a reactive read (`cfd7fb5`). `settings` check |
+| A settings change cost 10 to 13 ms (median) in Desktop | Every option row on every tab read the whole preferences and was evaluated again on each change | Rows read through their own memos (`4c30fb7`): 2.5 to 3.7 ms |
+| In a window shorter than the preview, its lower part was out of view until the options ended (220 of its 569 px at 620 px) | The preview stuck below the header whatever its height | It sticks as far up as shows its foot when taller than the room below the header (`b92ce95`). `layout` check, short window |
+| One widget's Size changed every widget in the bar; a widget made smaller than the rest did not change | A cell's type size was inherited from the bar, which is sized for its largest widget, and its height was resolved once on the bar | Each cell takes its type and height from its own size (`fc71010`). `sizes` check |
+
+Formatting (`d824845`): View and Applies To in a header, the options in Appearance, Graph, Interaction and Layout
+sections, aligned rows and slider values, a long value kept on its row, reset actions beneath, and a revert button
+beside every option, greyed until it is changed.
+
+Automated:
+
+| Check | Result |
+| --- | --- |
+| `bun run check` | PASS: TypeScript clean; 343 tests, 0 failures; `dist/gui-experimental.cjs` 441.89 kB (gzip 134.34 kB) |
+| `npm audit --omit=dev`, `npm audit`, `bun audit` | PASS: 0 vulnerabilities each. `bun audit` reported 30 (1 critical, 23 high, 6 moderate) on the stale `bun.lock`, all in the development-only `@opencode/util` tree that `package.json`'s overrides already cover; `bun.lock` regenerated with `bun install --lockfile-only` (`554c59b`) |
+| Reproducible bundle | PASS: `git archive` of `bd022c8` into an empty folder, `bun run build`: SHA-256 `54c65a0b8804cb0cffa72bcabf9573c1b8982487d163aa56e54d0b48972d4273`, the committed blob's. Two builds in the worktree give the same file. (`git archive` with `core.autocrlf=true` writes the committed bundle with CRLF line endings; its content is otherwise identical) |
+| Linux | BLOCKED: the existing mechanism is the `qualify` job of `publish.yml` on a pushed ref, and nothing was pushed. The local Podman machine (Fedora 44 under WSL) has no Node, Bun or container image; using it needs a download |
+
+Browser harness (`node test/harness/checks/run.mjs --scales 1.25,1.5,1.75`, run `2026-12-09T14-19-02`):
+
+| Check | Result |
+| --- | --- |
+| `hover`, `flicker`, `fit`, `layout`, `cleanup` | PASS; `layout` adds the short window: at 560 px, scrolled 30, 50 and 70 %, the preview's foot 12 px above the bottom |
+| `hover` at real device scales 1.25, 1.5 and 1.75 | PASS |
+| `settings` | PASS: a 30-step drag shown 30 of 30 by the next frame (median 2.6 ms, worst 5.2), 0 writes while dragging and 1 once settled, the stored value the shown one, focus kept; 10 switches and 12 edits while figures arrived shown by the next frame (median 2.6 and 2.5 ms); a change pending across a tab switch written once; no errors, no remount, tab changes only the two clicked, scroll kept |
+| `sizes` | PASS: Context at 130 %: 14 px type, 30 px tall, the bar 28 to 40 px, every other widget 11 px and 18 px; at 85 %: 9.5 px, 15 px, the bar 28 px |
+| `perf` against `851723f`, 5 runs | PASS; see docs/performance.md |
+| `markup` against `851723f` | Expected FAIL: every view's markup differs from 1.1.0's first candidate (the popovers' padding style and the Detail View preview were changed on purpose since) |
+
+Isolated Desktop (profile `.qualification`, port 28967, display scale 1.25, the owner's Desktop and service untouched),
+driven inside its own window through Wide Mode's QA harness plugin (loopback, token; no OS input):
+
+| Check | Result |
+| --- | --- |
+| First opening after start, twice | PASS: the page and the preview drawn, no errors |
+| Settings changes (12 each): Detail View sliders, switches and an override lock; Widgets slider and switch | PASS: shown by the next frame every time; handler median 2.4 to 3.3 ms, worst 6.2 ms to the frame; no long frames, no remount, no errors; the tab changed only on the two clicks |
+| Persistence | PASS: a value set just before leaving the page was there after a restart |
+| Revert buttons and long values (1294 px) | PASS: 25 rows, 25 revert buttons, 20 greyed (the 5 changed ones enabled); Reset Time ("Countdown and time") and Tooltip Values ("Usage, remaining and pace") on one line with their titles |
+| A preview taller than the window (620 px) | PASS: its foot in view from 25 % through the options; at 820 and 1100 px it sticks 12 px below the header as before |
+| Desktop zoom 80, 125 and 150 % | PASS: side by side at 80 and 125 %, stacked at 150 % (863 CSS px); no overlap, nothing cut short, nothing scrolls sideways |
+| A widget's own size | PASS: Context set to 125 % on the Widgets tab: Context 13.5 px type and 28 px tall, the other widgets as they were (the profile's own Branch and Server sizes, ignored before, now shown), the bar 31 to 38 px; its revert button returned it |
+
+Not checked: Linux (above); macOS; Wide Mode installed during this pass (the `layout` check covers its columns in the
+harness); a live session's figures.
+
 ## Detail View side by side, 2026-12-09, on `0299c71`
 
 The Detail View tab puts the options and the preview side by side in OpenCode's own settings column, with or without

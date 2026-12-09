@@ -33,8 +33,10 @@ A review of what 1.1.0 adds, on Windows, Node 26.14.0, npm 11.21.3. No finding n
 | Git child processes | `git -C <dir> rev-parse` and `rev-list --count` only, with fixed arguments, no shell, `core.fsmonitor=false`, no optional locks, no terminal prompt, a 10 s timeout and 1 MiB of output. The directory must be absolute (it cannot start with `-`), have no control characters and be at most 1000 characters | Pass. Git applies its own `safe.directory` ownership check to the repository |
 | Diagnostics and cleanup | Hiding the bar or disabling the plugin releases every timer, listener, observer, channel and subscription the Diagnostics section counts; the font list and settings add none | Pass in the browser harness: hiding the bar took its count from 2 observers to 0 timers, listeners, observers, channels and subscriptions. The harness has no live data layer, so its count was not exercised there |
 
-`npm audit --omit=dev` and `npm audit`, 2026-12-08, on the lockfile at this revision: 0 vulnerabilities each. No
-`audit fix` was run and no dependency changed.
+`npm audit --omit=dev`, `npm audit` and `bun audit`, 2026-12-09, on the lockfiles at `554c59b`: 0 vulnerabilities each.
+No `audit fix` was run. `bun.lock` had last been written before the overrides below and still held the vulnerable
+`tar`, `minimatch`, `glob` and `cross-spawn` (30 findings in `bun audit`); it was regenerated from `package.json` with
+`bun install --lockfile-only`, which changed only those packages and their own dependencies, to the overridden ranges.
 
 ## Dependency audit, 2026-12-06 (`0.1.0-rc.2`, lockfile `package-lock.json`)
 

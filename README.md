@@ -11,7 +11,8 @@ makes a model request.
 
 - **Plan allowances** per provider with reset countdowns, or money left where a provider reports a balance.
 - **Detail views with graphs:** each window's period from local history, where the pace leads by the reset, and a
-  tooltip for any moment. Laid out and styled in their own Detail View tab, with a live preview.
+  tooltip for any moment. The Detail View tab sets each view's layout, graph style, hover and tooltip, for every
+  provider or one, beside a live preview of the view.
 - **Context window** use of the session against the model's limit, and the branch with its changes.
 - **Arrange it your way:** fourteen widgets, dividers and spacers on the left, in the centre or on the right, by
   dragging or with the keyboard.

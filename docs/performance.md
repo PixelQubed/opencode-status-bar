@@ -1,5 +1,44 @@
 # Performance and resource audit
 
+## Settings responsiveness, 2026-12-09, commit `bd022c8`
+
+Isolated Desktop 2.4.5 at 1294 px, display scale 1.25: each interaction 12 times in the page itself, the time from the
+input event to the end of its handler and to the next frame, and whether the change was on screen by that frame.
+
+| Interaction | Handler median / worst (ms), `bd022c8` | To the next frame, worst (ms) | Shown by the next frame | Before the row memos |
+| --- | --- | --- | --- | --- |
+| Detail View slider, Graph Height | 3.3 / 4.9 | 5.1 | 12 / 12 | 10 to 13 ms median, 24.6 ms worst |
+| Detail View slider, Line Thickness | 3.0 / 3.8 | 3.9 | 12 / 12 | |
+| Detail View switches | 3.0 to 3.1 / 3.9 | 6.0 | 12 / 12 | |
+| Detail View override lock | 3.3 / 3.9 | 6.2 | 12 / 12 | |
+| Widgets slider, Size | 2.4 / 3.3 | 4.3 | 12 / 12 | |
+| Widgets switch | 2.6 / 3.5 | 5.8 | 12 / 12 | |
+
+Before either fix the handlers took about 0.1 ms because the change did not reach the page at all (see
+docs/qualification.md). A dragged slider writes the store once, when it settles, instead of once per step.
+
+Harness, `perf --baseline 851723f --reps 5` (ms per event, net, median of five; method as below):
+
+| Event | `bd022c8` | `851723f` | Budget |
+| --- | --- | --- | --- |
+| The bar's countdown tick, view closed | 0.88 | 4.92 | 8 |
+| New figures, view closed | 2.85 | 6.81 | 8 |
+| One resize frame | 2.20 | 1.47 | 8 |
+| The view's clock tick | 2.16 | 5.40 | 8 |
+| New figures, view open | 4.89 | 9.59 | 8 |
+| A pointer move over a graph | 1.10 | — | 8 |
+| A setting changed, Widgets tab | 8.18 | 14.97 | 16.7 |
+| A setting changed, Detail View tab | 12.32 | — | 16.7 |
+| Opening the allowance view | 32.39 | 26.11 | — |
+| Opening and closing it | 25.05 | 27.92 | — |
+
+- Opening the view is bimodal on this build: runs of 24.5 to 25.0 ms or 32.6 to 37.4 ms (`851723f`: 23.8 to 27.7 ms),
+  while opening and closing is 24.8 to 25.9 ms every time. Its cause was not isolated. It is the user's own action,
+  once, and has no budget.
+- The resize frame costs 0.7 ms more, as recorded below: the bar fits itself before it paints.
+- The harness's settings figures include the preview's layout and are the cost of a change through the harness's
+  scripted API; Desktop's own figures are in the table above.
+
 ## 1.1.0 renderer, 2026-12-09, commit `530119b`
 
 The bar and its detail views in the browser harness (`node test/harness/checks/run.mjs perf --baseline <ref> --reps 5`,
