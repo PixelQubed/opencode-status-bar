@@ -58,6 +58,34 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## Performance and refactoring pass, 2026-12-09, commit `530119b`
+
+Branch `feat/widget-configuration`, commits `8308d5b` to `530119b`: the scripted harness checks (`8308d5b`), caches
+(`53a1df7`), in-place layouts and history kept to its period and account (`55ac17a`), a view reopened while closing
+(`a1f7606`), the shared option core (`2170fc0`), the markup check (`1de771e`) and the detail views split by kind
+(`530119b`). Windows 11, Node 26.14.0, Bun 1.3.14. Every check below is reproducible with
+`node test/harness/checks/run.mjs` (see [test/harness/checks/README.md](../test/harness/checks/README.md)); the scenes are
+the harness's scripted figures, and no live OpenCode, provider or configuration is read.
+
+| Check | Result |
+| --- | --- |
+| `bun run check` | PASS: TypeScript clean; 332 tests, 0 failures (new: caches 7, history period rule 4, option space 7); `dist/gui-experimental.cjs` 435.64 kB (gzip 132.70 kB), not committed |
+| `hover` | PASS in all ten environments, and at real display scales 1.25, 1.5 and 1.75 (`--scales`) |
+| `flicker` | PASS: cards, one graph and compared bars, in the view and the preview, through opening, new figures, a clock tick, a setting and a reset: no bar in place of a graph, nothing rebuilt. Switching account, switching back and an allowance reset: no frame draws the other account's or the ended period's history |
+| `fit` | PASS at 760, 560 and 470 px: no frame paints the bar overflowing |
+| `layout` | PASS: Detail View beside or stacked by the column's room; with the tab hidden the preview draws nothing while its rows (`data-setting`) remain; a search target on a Detail View row switches to the tab; arrow keys move between tabs; Wide Mode's `data-wide-mode` opt-in; other tabs inside their panel |
+| `cleanup` | PASS: 30 openings, 10 settings passes and hiding the bar leave no nodes, listeners or held resources; a view opened again within the 120 ms closing animation stays open. With `bar.tsx` as it was before `a1f7606`, the check fails both ways (133 nodes, 11 listeners and 3 resources left; the reopened view closed) |
+| `perf` | PASS: every recurring event within 8 ms and every settings change within 16.7 ms; against `851723f` and `776314a` in [performance.md](performance.md) |
+| `markup` against `2170fc0` (the split) | PASS: 16 detail views and the Detail View preview in 7 scenes, 112 of 112 identical in HTML |
+| Option rules against `a1f7606` (the shared core) | PASS: the old and new rules on 400 random stores, valid and not: 822 028 comparisons of values, sources, applicability, repaired records and definitions, no difference (a one-off script, described in the commit) |
+| Built bundle | PASS: `dist/gui-experimental.cjs` evaluates in Node with the host's modules stubbed, so the new module order runs |
+
+Not checked:
+
+- Wide Mode in a Desktop window. The harness applies its contract's rule on `[data-wide-mode]`, not Wide Mode's own
+  stylesheet; the isolated Desktop run with Wide Mode installed waits for the owner's go-ahead.
+- The isolated Desktop, the pack and the reproducible bundle: not rerun for these commits.
+- The Desktop renderer's CPU and memory: the timings are Chromium's in the harness.
 ## Graph and fit flicker, Detail View layout, 2026-12-09
 
 Browser harness, as below. The history read was made to take 400 ms (`osb.historyDelay`), as an RPC to the server part

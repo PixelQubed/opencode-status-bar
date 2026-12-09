@@ -1,7 +1,7 @@
 /**
  * The bar shell: up to three groups of widget cells (start, centre and end; the centre group is centred in the bar), an overflow menu for what a narrow window cannot hold, and one detail
  * view at a time. Which widgets show, where, and how much they say is the user's preference; what a cell contains is
- * in `widgets.tsx`, what a detail view contains in `details.tsx`.
+ * in `widgets.tsx`, what a detail view contains in `details.tsx` and `details/`.
  *
  * Narrow windows: the bar measures its own width (one ResizeObserver, no polling) and, when the cells do not fit, hides
  * their optional parts stage by stage and then moves whole cells into the "…" menu, lowest priority first (the order is

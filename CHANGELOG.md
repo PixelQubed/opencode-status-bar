@@ -309,10 +309,28 @@
 - A view opened again starts from the history it last read, and while its first read is on its way a window keeps the
   graph's room, empty, instead of drawing a bar. A read that fails or leaves a window out keeps that window's graph
   while it is still the window's current period.
+- One graph of every window and the compared bars also keep their place and update in place, so new figures, the clock
+  and settings no longer rebuild them; hover and the graphs' widths are kept.
+- A view never draws another account's history or a period that has ended. After a switch of account a window keeps
+  its graph's room until that account's history is read, or at once shows what was read of it before; after a reset it
+  keeps the room until the new period is read.
 - With Developer mode on, each window's card adds its source and basis, when it was observed, its reset and period
   start, its history (samples and since when) and its pace; the tab adds a diagnostics section. Nothing else changes.
 
+### Performance
+- Settings, option values, the views' look and number and date formats are worked out once per change of settings
+  instead of on every figure drawn, and the Detail View preview draws nothing while its tab is hidden (its options stay
+  reachable by OpenCode's settings search, links and keyboard). Every recurring update (the clock, new figures,
+  resizing, pointing at a graph) takes under half a frame at 60 FPS in the harness; see docs/performance.md.
+
+### Fixes
+- A detail view opened again within a moment of closing no longer closes itself (and leaves nothing behind).
+
 ### Development
+- Scripted qualification checks (`node test/harness/checks/run.mjs`): hover accuracy, flicker and frame recording,
+  the bar's fit, the Detail View layout and Wide Mode opt-in, resource cleanup, performance against a baseline commit,
+  and the detail views' markup against a baseline for refactoring. The widgets' and the detail views' options share
+  one rules module, and the detail views are split into a module per kind of view.
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
   fonts and icons, and measures overflow, overlaps, clipping, gaps and vertical alignment in a headless browser.
   It also mounts the page as Desktop's settings window does, and its sample running sessions have the shape the
