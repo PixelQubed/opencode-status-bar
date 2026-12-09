@@ -33,6 +33,8 @@ export const GRAPH_STYLES = ["area", "line", "columns", "sparkline", "meter", "s
 export type GraphStyle = (typeof GRAPH_STYLES)[number]
 /** The styles that draw the period over time, from the local history. */
 export const TIME_STYLES: readonly string[] = ["area", "line", "columns", "sparkline"]
+/** The ones drawn as a graph across the window's period, with an axis of time (a sparkline is drawn in the card's head). */
+export const OVER_TIME_STYLES: readonly string[] = ["area", "line", "columns"]
 /** The width of a detail view: its content's (between 240 and 380 px), or fixed. */
 export const DETAIL_WIDTHS = ["auto", 280, 320, 360, 420, 480] as const
 /** The detail view's colour: the window's state (as it was), the text colour, or the accent. */

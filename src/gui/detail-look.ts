@@ -3,7 +3,7 @@
  * type, size, colour, motion) and how an allowance's windows are drawn.
  */
 import type { JSX } from "solid-js"
-import { detailOptionOf } from "../core/detail-options"
+import { TIME_STYLES, detailOptionOf } from "../core/detail-options"
 import { fontOf, type Prefs } from "../core/prefs"
 import type { Env } from "./env"
 import type { GraphLook, GraphStyle } from "./usage-chart"
@@ -71,7 +71,7 @@ export function createDetailLook(env: Env) {
     return kept(graphs, env.prefs(), `${id}\n${dpr}`, () => makeGraph(id, dpr))
   }
   const makeGraph = (id: string, dpr: number): GraphLook => ({
-    style: (["area", "line", "columns", "sparkline"].includes(String(dopt(id, "graph"))) ? dopt(id, "graph") : "area") as GraphStyle,
+    style: (TIME_STYLES.includes(String(dopt(id, "graph"))) ? dopt(id, "graph") : "area") as GraphStyle,
     height: num(id, "chartHeight", 36),
     line: Math.round(1.5 * num(id, "lineWidth", 100)) / 100,
     rounding: num(id, "rounding", 100),
