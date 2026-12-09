@@ -67,13 +67,27 @@ once, then secondary figures and second gauges; then low-priority widgets move i
 give way to their marks and a percentage to its gauge. A wide window shows everything again. Values are never cut with
 an ellipsis, and a figure that ticks keeps the room of its widest likely value, so the widgets beside it do not move.
 
-Click an allowance for its detail: that provider only, each window as a card with its share, when it resets, and a
-graph of its current period: the share left as recorded locally (a solid line), the even pace that would use it all
-exactly at the reset (dotted), and where the pace so far leads (faint dashes, "At this pace, 39 % left at the reset").
-Point at the graph to read the share at that moment. The history is kept by the plugin's server part from the figures
-it already records; nothing extra is fetched. Where a figure came from is in the window name's tooltip. The refresh
-button asks for fresh figures where the provider can be asked (at most once a minute) and otherwise reads the bar's
-figures again.
+Click an allowance for its detail: that provider only, each window as a card with its share, its state ("Near limit"),
+when it resets, and a graph of its current period: the share as recorded locally (a solid line, filled below by
+default), the even pace that would use it all exactly at the reset (dotted), and where the pace so far leads (faint
+dashes). Under the graph the pace is put in words and labelled **Projected**: "At this pace, 39 % left at the reset",
+or "At this pace, runs out in 17h 28m". The graph rises with the share used or falls with the share left, as the
+figure beside it reads. The history is kept by the plugin's server part from the figures it already records; nothing
+extra is fetched, and nothing is filled in: a window with no history yet shows its share now, its reset and, under it,
+why there is no graph (not recorded yet, no reset time reported, or a server part from before 1.1.0). Where a figure
+came from is in the window name's tooltip. The refresh button asks for fresh figures where the provider can be asked
+(at most once a minute) and otherwise reads the bar's figures again.
+
+Point at a graph (or focus it and use the arrow keys) to read it at any moment: a crosshair, a point on each line and
+a tooltip with the time, the share used and left, and what the reading is. A reading is **recorded** (an observation
+was made then), **last recorded** at an earlier time (between observations the last one stands; nothing is
+interpolated), **projected** from the pace so far (after now), or there is **no observation yet**. The tooltip sits
+above the graph, below it or beside the pointer, wherever the window has room; it never covers the pointer, and
+leaving the graph clears it. Pointing reads only what the view already holds.
+
+The view can also show one graph of every window (each across the width from its own start to its own reset, so their
+pace compares directly, the even pace one line for all) or the windows' shares compared as bars, with a mark at the
+even pace and a fainter extension to where the pace leads. See [Detail View](#detail-view) below.
 
 ![An allowance detail: each window's use, reset time and the graph of its period](images/allowance-detail.png)
 
@@ -102,7 +116,7 @@ panel is never affected.
 | Server | On, left | Connection state of the routed session's server | Name, address, local or remote, compatibility |
 | Git Branch | On, left | The session's branch, with working-tree changes, changed files, lines added and removed, and optionally commits ahead and behind | Default branch, directory, worktree, upstream |
 | Model | Off, left after the branch | Active model, its provider and the reasoning variant | Selected versus observed model and variant, context and output limits |
-| Allowances | On, right | Five-hour, weekly and other windows per provider, with reset countdowns | Each window: share, reset time, and a graph of its period with a projection to the reset |
+| Allowances | On, right | Five-hour, weekly and other windows per provider, with reset countdowns | Each window: share, state, reset time, and a graph of its period with a projection to the reset; or one graph of every window, or compared bars |
 | Tokens | Off, right beside the context window | Tokens and cost across the session and its subagents, or the routed session alone | Input, output, reasoning, cache read and write, cost |
 | Context | On, right, last | Context use of the latest step against the model's limit | Token classes of that step, compaction |
 | Activity | Off, left | The session's state, its agent, the running turn's time, and running sessions and subagents | Each running session, background tasks |
@@ -132,8 +146,8 @@ Live figures always win; detail views stay closed meanwhile; leaving the page re
 When Settings opens in its own window, which has no bottom strip, the page draws the same bar at that window's bottom
 edge.
 
-Three tabs (arrow keys move between them; settings search opens the right tab and row): Widgets, Providers and
-Advanced.
+Four tabs (arrow keys move between them; settings search opens the right tab and row): Widgets, Detail View,
+Providers and Advanced.
 
 ### Widgets: arranging the bar
 
@@ -187,6 +201,51 @@ narrow-window behaviour. A row is listed while some widget in the bar uses it.
   locked (a square, a **Locked** tag and a disabled control) and kept. Unlocking gives each widget its own choice back;
   nothing is overwritten. The gap is the bar's own and has no lock.
 
+### Detail View
+
+How the view a widget opens is laid out and drawn, separately from how the widget looks in the bar: an allowance can be
+a segmented bar in the bar and a filled graph in its view. Choose a **View** (each provider's allowance, then the
+built-in widgets' and contributed widgets' views); its options are listed under a preview (beside it where the page
+is wide enough). The preview is drawn by the same components as the real view, so it shows what the view will show, and
+every change applies at once to both. Point at its graphs as in the real view; its buttons do nothing.
+
+The preview draws your own figures and the plugin's local history wherever there are any, tagged **Live figures**.
+Where there is nothing live to show (the settings page has no session, and a provider may not have reported yet) it is
+drawn from demonstration figures, tagged **Demonstration figures**: two demonstration providers, one with several
+windows and one with a single window, with a demonstration history so the graph styles can be seen. That history is
+made up in the preview only; it is never stored, sent, or shown in the bar's own views, which only ever draw what was
+recorded.
+
+Allowance views have a set of options for every provider and one per provider over it (**Applies To**), as on the
+Widgets tab. Each lists only what applies as the others stand: a graph's line only for the styles that draw one, the
+pointer's options only for graphs over time, and so on.
+
+| Option | Choices | Applies to |
+| --- | --- | --- |
+| **Layout** | Card per window, One graph, Compared bars | Allowances |
+| **Graph** | Filled graph, Line, Bar graph, Sparkline (over time); Bar, Segmented bar (the share now) | Allowance cards; context (Bar, Segmented bar or None) |
+| **Graph Height**, **Line Thickness**, **Time Markers**, **Legend** | 24–120 px, 50–300 %, on or off | Graphs over time |
+| **Segments**, **Segment Spacing**, **Corner Rounding** | 3–24, 0–4 px, 0–100 % | Segmented bars; bars and columns |
+| **Projection Line**, **Even-Pace Line** | On (default) or off | Graphs over time and compared bars |
+| **Crosshair**, **Point Highlights**, **Tooltip**, **Tooltip Values**, **Pointer Tracking** | On or off; usage, remaining and pace, or usage only; continuous or snap to observations | Graphs over time |
+| **Synchronised Hover** | Off (default) or on: pointing at one window's graph shows the same moment on the others | Allowance cards |
+| **Provider Icon**, **Figures**, **Pace Summary**, **Reset Time** | On or off; as the widget, used or left; on or off; countdown and time, countdown, time or hidden | Allowances |
+| **Latest Step Tokens**, **Compactions** | On or off | Context |
+| **Share of Total**, **Reasoning Tokens**, **Cache Tokens**, **Cost** | On or off | Tokens |
+| **Changed Files**, **Files Listed**, **Line Counts**, **Ahead and Behind** | On or off; 3, 5 or 8 | Git branch |
+
+**Overrides for Every View**, under the preview, holds what every view has: **Font**, **Size** (80–130 %), **Padding**
+(the room inside the view), **Card Spacing**, **Width** (fit the content, between 240 and 380 px, or 280 to 480 px;
+never wider than the window), **Colour** (the window's state, the text colour or the accent; badges always say the
+state) and **Animation**. Each has a lock that applies it to every view, keeping each view's own choice for when it is
+unlocked, as Overrides on the Widgets tab does. **Reset This View's Options** and **Reset Every View's Options** clear
+the choices; every default draws the views as they were.
+
+Warning levels stay the widget's (Widgets tab), so a window is judged the same in the bar and in its view. In Developer
+mode each window's card adds its source and basis, when it was observed, its reset and period start (ISO times), how
+many samples its history holds and since when, and its pace per hour; the tab adds a diagnostics section saying whether
+the preview is live or demonstration and the view's stored options.
+
 ### Providers
 
 - **Providers to Display** (the active provider, or every provider with usage data), **Hide Providers Without Usage
@@ -206,8 +265,10 @@ Refresh** (every 5 minutes, or when its detail opens), **Antigravity Usage Refre
 **Developer Mode** is off by default. On, the settings show technical detail: every telemetry source with its state,
 last read, schedule and retries (response headers, model socket frames, Claude agent session events, rate-limit
 retries, OpenCode budgets, provider usage addresses), where each provider's figures come from, and the Diagnostics
-section (what the plugin holds: timers, listeners, observers, channels, subscriptions). It changes nothing about what
-is read, requested or shown in the bar, and shows no credentials or response bodies. Off, none of it is shown.
+section (what the plugin holds: timers, listeners, observers, channels, subscriptions). Each allowance window's card
+in its detail view adds its source, basis, timing and history (see [Detail View](#detail-view)). It changes nothing
+about what is read, requested or shown in the bar, and shows no credentials or response bodies. Off, none of it is
+shown.
 
 Preferences live in OpenCode's global store and apply at once. **Restore defaults** resets them. Saved preferences are
 kept across updates, and an existing setup keeps its look: the bar-wide size, spacing and type of earlier versions

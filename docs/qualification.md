@@ -58,6 +58,58 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## Detail views, graphs and hover, 2026-12-09, commit `f40c474`
+
+Branch `feat/widget-configuration`, commits `52d70fc` to `f40c474` (segment geometry, detail options, graph cards and
+hover, the Detail View tab). The release-candidate record below is for `851723f` and is superseded for the bundle and
+package: the pack, reproducible-bundle and isolated Desktop checks have not been rerun for these commits.
+
+Automated: `bun run check` PASS: TypeScript clean; 310 tests, 0 failures (new: `detail-options`, 9; `chart`, 12; device
+pixel cells in `gauge`); `dist/gui-experimental.cjs` 431.01 kB (gzip 130.31 kB), not committed.
+
+Browser harness (headless Chromium over CDP; the real views with Desktop 2.4.5's stylesheet, fonts and icons; scripted
+figures and the harness's sample history). Hover was driven with real mouse events (`Input.dispatchMouseEvent`) at
+seven points across each graph (0, 0.1 %, 25, 50, 75, 99.9 and 100 %), checking that the crosshair is drawn within a
+pixel of the pointer, a tooltip shows, lies inside the window and does not cover the pointer, and leaving clears both.
+
+| Environment | Graphs | Result |
+| --- | --- | --- |
+| 1400 × 900, dark, scale 1 | 3 cards | PASS, 21 of 21 |
+| Light theme, reduced motion | 3 cards | PASS, 21 of 21; the view's entrance animation is `none` |
+| 520 × 700 | 3 cards | PASS, 21 of 21 |
+| View size 130 %, width 480 px (CSS zoom on the view) | 3 cards | PASS, 21 of 21 |
+| View size 80 %, padding 50 % | 3 cards | PASS, 21 of 21 |
+| One graph of every window | 1 | PASS, 7 of 7 |
+| Line, snapped tracking, synchronised, time markers | 3 cards | 20 of 21 by the continuous rule; the one miss is snapping (the crosshair moved 5.5 px to the nearest observation), as intended |
+| Real display scaling 1.1, 1.25, 1.5 (view 110 %), 1.75 (light, bar graph) (`--force-device-scale-factor`, not emulation) | 1 or 3 | PASS, 7 of 7 and 21 of 21 each |
+| 1400 × 260 (no room above or below the graph) | 3 cards, scrolled into view | PASS after `f40c474`: the tooltip goes beside the pointer. Before it, the tooltip covered the pointer in short windows |
+| Pointing across a graph, 41 moves | 3 cards | PASS: no history read (1 before and after), the graph's lines are the same elements with the same paths, no child added or removed in the plotting area but the crosshair and points, one tooltip element throughout; cleared on leave |
+| Synchronised hover | 3 cards | PASS: off, only the pointed graph shows a crosshair; on, the others show the same moment (0.504 of their period against 0.7 of the 5-hour) |
+
+Detail View tab (same harness, settings page):
+
+| Check | Result |
+| --- | --- |
+| Tabs and selector | PASS: Widgets, Detail View, Providers, Advanced; the selector lists provider allowances, the built-in views and contributed widgets |
+| Live and demonstration | PASS: with live figures the tag reads Live figures and the footer "graphs from local history"; with no providers and no session, two demonstration providers, the tag Demonstration figures and the footer "demonstration history, not your usage" |
+| Preview accuracy | PASS: the preview is the real view's component: bar graph 153 columns, graph height 60 px and width 420 px reach it at once; locking the width at 320 px in Overrides gives 320 px |
+| Preview hover | PASS: crosshair and tooltip ("09:12 · 25 % used · 75 % left · Recorded · Even pace 40 % · At this pace, 61 % at 12:12") |
+| Inert preview | PASS: clicking its buttons pressed nothing (0) and started no refresh |
+| Layout | PASS: Desktop's settings column is 632 px wide at 900 and 1600 px windows, so the preview (632 × 500 px) sits above the options, dark and light. The side-by-side arrangement from 720 px of container width was not observed: no settings page reaches it |
+
+Captures read: area, line with markers, bar graph, sparkline, segments (16), one graph of every window, compared bars;
+the context view with segments, accent colour, 320 px and padding 150 %; the branch view in monospace at 120 %; light
+theme at scale 1 and 1.75.
+
+Not checked:
+
+- The tokens view's options on screen: the tokens widget is not in the harness's default layout.
+- The isolated Desktop: not started for these commits, to keep the owner's screen and input free (see the window
+  limits under the release candidate below). The views have not been seen in a Desktop window.
+- Live provider history over a real period: the harness serves sample history; the server part's history store is
+  unchanged by these commits.
+- Screen readers: the graph's `role="img"` label and keyboard reading were checked in the DOM only.
+
 ## 1.1.0 release candidate, 2026-12-09, commit `851723f`
 
 Branch `feat/widget-configuration`, Windows 11, Node 26.14.0, npm 11.21.3, Bun, OpenCode Desktop 2.4.5. The GUI

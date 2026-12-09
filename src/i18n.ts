@@ -340,7 +340,7 @@ const en = {
   "settings.section.telemetry": "Telemetry Sources",
   "settings.telemetry.footer": "Developer mode: every source the server part runs, its state, its last read and when it runs next. Details are scrubbed and never include credentials or response bodies.",
   "settings.developer": "Developer Mode",
-  "settings.developer.description": "Show technical details in these settings: telemetry sources, their schedule and retries, and the resources the plugin holds. It changes nothing about what is read or shown in the bar.",
+  "settings.developer.description": "Show technical details in these settings and in the detail views: telemetry sources, their schedule and retries, each window's timing and history, and the resources the plugin holds. It changes nothing about what is read or shown in the bar.",
   "diag.capture": "Response Capture",
   "diag.capture.on": "On: rate-limit headers and socket messages of model responses are read",
   "diag.capture.off": "Off: plugin option capture: false",

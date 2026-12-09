@@ -9,8 +9,9 @@ A compact, configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later).
 uses OpenCode's own type, theme and provider logos, and shows what you otherwise have to go and look for. Nothing
 makes a model request.
 
-- **Plan allowances** per provider with reset countdowns and a graph of each window's period, or money left where a
-  provider reports a balance.
+- **Plan allowances** per provider with reset countdowns, or money left where a provider reports a balance.
+- **Detail views with graphs:** each window's period from local history, where the pace leads by the reset, and a
+  tooltip for any moment. Laid out and styled in their own Detail View tab, with a live preview.
 - **Context window** use of the session against the model's limit, and the branch with its changes.
 - **Arrange it your way:** fourteen widgets, dividers and spacers on the left, in the centre or on the right, by
   dragging or with the keyboard.
@@ -47,7 +48,7 @@ Details: [privacy and security](https://github.com/PixelQubed/opencode-status-ba
 
 ## Documentation
 
-- [Using the status bar](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md): gauge styles, widgets, arranging the bar, Overrides, settings and screenshots.
+- [Using the status bar](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md): gauge styles, widgets, arranging the bar, Overrides, detail views and graphs, settings and screenshots.
 - [Telemetry sources](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/telemetry.md) and [provider compatibility](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/providers.md): where each figure comes from.
 - [Interoperability](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/interop.md): reading figures, publishing them or adding widgets from another plugin.
 - [Development](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/development.md): building, testing and releasing.

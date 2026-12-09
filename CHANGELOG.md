@@ -238,13 +238,24 @@
   has reset. The detail view still lists its last figure, marked "Window reset since this was seen".
 
 ### Allowance details
-- Each window in a provider's detail now has a graph of its current period, read left to right: the share left as
-  recorded locally (a solid line falling from 100 % at the period's start), the even pace that would use it all
-  exactly at the reset (dotted), and a faint dashed projection from the pace so far (the share used since the window
-  began, as a straight line). The line under it says where that pace leads ("At this pace, 39 % left at the reset",
-  or when it runs out). Pointing at the graph shows the share at that moment in the window's own figure, in the
-  provider's used-or-left choice, recorded before now and projected after it, with its time under the graph. Graphs
-  take the provider's warning colour. The detail is compact enough that three windows fit without scrolling.
+- Each window in a provider's detail now has a graph of its current period, read left to right: the share as recorded
+  locally (a solid line, filled below), the even pace that would use it all exactly at the reset (dotted), and a faint
+  dashed projection from the pace so far (the share used since the window began, as a straight line). The graph rises
+  with the share used or falls with the share left, as the figure beside it reads. The line under it, labelled
+  **Projected**, says where that pace leads ("At this pace, 39 % left at the reset", or when it runs out), and the card
+  names the window's state ("Near limit"). Graphs take the provider's warning colour. The detail is compact enough that
+  three windows fit without scrolling.
+- Pointing at a graph (or focusing it and using the arrow keys, Home and End) shows a crosshair, a point on each line
+  and a tooltip: the time, the share used and left, what the reading is (recorded, last recorded, projected, or no
+  observation yet; nothing is interpolated) and the even pace and projection at that moment. One pointer layer covers
+  the whole plotting area and reads the moment from the graph's measured box, so the reading matches the pointer under
+  padding, resizing, page zoom and display scaling. The tooltip sits above the graph, below it or beside the pointer,
+  wherever the window has room, never covers the pointer and takes no pointer events; leaving clears it. Pointing reads
+  only what the view already holds: no request, and the graph's lines are not redrawn.
+- Graphs are drawn at the plotting area's measured width, so lines, columns and markers keep their thickness at any
+  width instead of being stretched, and columns and segments land on whole device pixels.
+- A window without history still shows its share and reset, and says why there is no graph: nothing recorded yet, no
+  reset time reported, or a server part from before 1.1.0.
 - The history behind them is kept by this plugin's server part from the figures it already records, with no request
   of any kind: up to 240 samples per window (a run of equal values keeps only its ends), the current period only,
   stored with the figures and dropped with them. A server part from before 1.1.0 has none; the detail then shows the
@@ -258,6 +269,32 @@
   its tooltip says which. It previously asked OpenCode's usage route and every source whichever provider was open.
 - Window names from a provider's own wording are capitalised: "Weekly · Fable" (was "Weekly · fable").
 - The "Status bar settings" button is gone from every detail view.
+
+### Detail View settings
+- A **Detail View** tab, between Widgets and Providers, sets how each view a widget opens is laid out and drawn,
+  separately from the widget in the bar. Choose a view (each provider's allowance, the built-in views, contributed
+  widgets); its options sit beside a preview drawn by the same components as the real view (above the options in a
+  narrow page), and every change applies to both at once. The preview's graphs answer the pointer as the real ones do;
+  its buttons do nothing.
+- The preview draws live figures and local history wherever there are any, tagged **Live figures**. With nothing live
+  it draws two demonstration providers (several windows, and one window) with a demonstration history, tagged
+  **Demonstration figures** and footed "demonstration history, not your usage". That history exists in the preview
+  only: it is never stored, sent or drawn in the bar's own views.
+- Allowance views: **Layout** (a card per window, one graph of every window, each across its own period, or the
+  shares compared as bars with an even-pace mark and the projection beyond), **Graph** (filled, line, bar graph,
+  sparkline, or the share now as a bar or segmented bar), graph height, line thickness, segments and their spacing,
+  corner rounding, projection and even-pace lines, time markers, legend, crosshair, points, tooltip and its values,
+  continuous or snapped tracking, synchronised hover across cards, provider icon, used or left, the pace summary and
+  the reset time. Context: its bar style, latest step tokens and compactions. Tokens: share of total, reasoning, cache
+  and cost. Git branch: changed files, how many are listed, line counts and ahead and behind. A box lists only the
+  options that apply as the others stand.
+- **Overrides for Every View**: font, size, padding, card spacing, width, colour and animation, each with a lock that
+  applies it to every view and keeps each view's own choice for when it is unlocked. Allowances have a set for every
+  provider and one per provider. **Reset This View's Options** and **Reset Every View's Options**.
+- The options are stored under three new optional keys, `detailOptions`, `detailDefaults` and `detailEnforced`, sparse
+  like the widget options; every default draws the views as before, so existing stores need no migration.
+- With Developer mode on, each window's card adds its source and basis, when it was observed, its reset and period
+  start, its history (samples and since when) and its pace; the tab adds a diagnostics section. Nothing else changes.
 
 ### Development
 - A layout harness (`bun run harness`, test/harness) mounts the real bar with the installed Desktop's own stylesheet,
