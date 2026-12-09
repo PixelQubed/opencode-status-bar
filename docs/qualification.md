@@ -106,6 +106,17 @@ usage. 1.1.1 says so, shows a reported limit, and adds the CLI sources below.
 | Package, Windows | PASS: `scripts/pack.mjs HEAD`, `scripts/verify-pack.mjs`: 77 files, version 1.1.1, dist-tag `latest`. At `35af07c` SHA-256 `55709ec4…`; at `5cbfd74` (the bridge keeps the last figures when a refresh has none, a test added; 363 tests pass) SHA-256 `2aff2a8fa62ec3b55a94ba35e44217f9698aaa19e3ed3910fc4b5d34990ec538` |
 | Linux, the qualify job's steps | PASS in `node:24` under Podman (Node 24.23.0, npm 11.21.3, Bun 1.3.14, git 2.39.5), cloned from a Git bundle, run at `35af07c` and again at `5cbfd74`: `npm ci`; `bun run check` 363 pass; the GUI bundle reproduced (`9af22de7…`); `npm audit --omit=dev --audit-level=low`, `npm audit --audit-level=high` and `bun audit` 0 vulnerabilities; the same tarball as Windows each time, at `5cbfd74` `2aff2a8f…` |
 
+### Live, owner's own OpenCode, 2026-12-09
+
+At the owner's request the live config loaded this worktree (`file://`, from 17:18 UTC); its store was read read-only.
+
+| Source | Result |
+| --- | --- |
+| Settings migration | `cli: true`, `cliOff: []` (the store had only 0.1.x `enabled: true`) |
+| Codex CLI | PASS: provider `cli-codex`, account `cli:codex:<digest>`, label "Pro Lite", weekly 88 %, reset 2026-12-10 07:38 UTC, read again at 18:10 |
+| Antigravity CLI | PASS: joined the `antigravity-acp` provider (account `cli:antigravity`): Gemini weekly and five-hour 0 % with resets; the two other groups without a reset time, none assumed |
+| Claude Code bridge | Set up on the owner's request (script written by the plugin, `statusLine` added to `~/.claude/settings.json`, which had none). No figures in the first hour: the owner's Claude Code use in that hour was in the Claude desktop app's Code tab, which did not run the status line. Not verified from a live Claude Code status line; Claude Code in a terminal is the documented host |
+
 Not run: the Desktop on-screen pass of the Providers tab and the ChatGPT note (the harness renders the same components
 with stated figures); the CLI reads on Linux or macOS (the executable resolution there is covered by unit tests only);
 a live Claude Code status line feeding the bridge.
