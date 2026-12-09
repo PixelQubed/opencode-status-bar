@@ -30,6 +30,7 @@
  */
 
 import { GAUGE_STYLES, singleOf, type GaugeStyle } from "./gauge"
+import { normaliseDetailDefaults, normaliseDetailEnforced, normaliseDetailOptions } from "./detail-options"
 import { definitionsFor, globalValue, normaliseDefaults, normaliseEnforced, normaliseOptions, optionOf, setOption, type WidgetOptions } from "./widget-options"
 
 export const WIDGETS = ["server", "branch", "sessions", "model", "context", "tokens", "allowance", "cost", "directory", "title", "duration", "clock", "mcp", "requests"] as const
@@ -155,6 +156,12 @@ export interface Prefs {
   readonly providerIcons: Readonly<Record<string, ProviderIcon>>
   /** Each widget's own options where the user chose them, by widget id (see widget-options.ts); empty for most installs. */
   readonly widgetOptions: Readonly<Record<string, WidgetOptions>>
+  /** Each detail view's own options where the user chose them, by widget id (see detail-options.ts). */
+  readonly detailOptions: Readonly<Record<string, WidgetOptions>>
+  /** The options every detail view takes unless it has its own choice. */
+  readonly detailDefaults: WidgetOptions
+  /** Options every detail view takes from those defaults, whatever its own choice. */
+  readonly detailEnforced: readonly string[]
 }
 
 /** The widgets' default places, without dividers: what versions before revision 3 stored. */
@@ -222,6 +229,9 @@ export const DEFAULT_PREFS: Prefs = {
   providerNames: {},
   providerIcons: {},
   widgetOptions: {},
+  detailOptions: {},
+  detailDefaults: {},
+  detailEnforced: [],
 }
 
 /** The levels the warning choices offered before 1.1.0; an earlier version reading the store accepts only these. */
@@ -521,6 +531,10 @@ export function normalise(saved: (Saved & StoredScales) | Prefs | undefined): Pr
           font: cleanFont(s.font),
         }),
     widgetEnforced: normaliseEnforced(s.widgetEnforced),
+    // The detail views' own options (1.1.0): new, so there is nothing to move from an earlier store.
+    detailOptions: normaliseDetailOptions(s.detailOptions),
+    detailDefaults: normaliseDetailDefaults(s.detailDefaults),
+    detailEnforced: normaliseDetailEnforced(s.detailEnforced),
     providerNames: cleanNames(s.providerNames),
     providerIcons: cleanIcons(s.providerIcons),
     widgetOptions: before4

@@ -85,6 +85,10 @@ const prefsSchema = Schema.Struct({
   widgetEnforced: optional(Schema.Array(Schema.String)),
   // Revision 6: Developer mode (settings show technical detail).
   developer: optional(Schema.Boolean),
+  // The detail views' own options, their defaults and the options locked for every view.
+  detailOptions: optional(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean])))),
+  detailDefaults: optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
+  detailEnforced: optional(Schema.Array(Schema.String)),
 })
 
 export default Plugin.define({
