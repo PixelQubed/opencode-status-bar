@@ -169,9 +169,7 @@ export function WidgetOptions(props: {
   })
   const set = (key: string, value: OptionValue | undefined) => props.save(space().set(props.prefs(), target(), key, value))
   const source = (key: string) => space().sourceOf(props.prefs(), target(), key)
-  const own = (key: string) => source(key) === "own"
-  const sourceText = (key: string) => {
-    const s = source(key)
+  const sourceText = (key: string, s = source(key)) => {
     // An own choice set aside while the option is locked is kept: say so.
     if (s === "enforced") return space().own(props.prefs(), target(), key) !== undefined ? metaCopy(t, space(), "opt.enforced.kept") : metaCopy(t, space(), "opt.enforced")
     return s === "own" ? metaCopy(t, space(), "opt.own") : s === "family" ? metaCopy(t, space(), "opt.family") : s === "every" ? metaCopy(t, space(), "opt.every") : t("opt.default")
@@ -180,25 +178,31 @@ export function WidgetOptions(props: {
   // One option's row: its name (a dot when set here, a square when locked) and its control, with its reset or lock.
   const OptionRow = (r: { def: OptionDef; starts: boolean }) => {
     const def = r.def
-    const label = () => optionCopy(t, family(), def.key)
-    const enforced = () => source(def.key) === "enforced"
+    // Each read once per change, and only what changed is drawn again: a change to one option leaves every other row
+    // as it was, at the cost of one comparison each.
+    const label = createMemo(() => optionCopy(t, family(), def.key))
+    const src = createMemo(() => source(def.key))
+    const value = createMemo(() => space().optionOf(props.prefs(), target(), def.key)!)
+    const title = createMemo(() => [helpOf(t, family(), def.key), sourceText(def.key, src())].filter(Boolean).join(" · "))
+    const enforced = () => src() === "enforced"
+    const isOwn = () => src() === "own"
     return (
       <div
         class="osb-opt"
         data-option={def.key}
-        data-own={own(def.key) ? "" : undefined}
+        data-own={isOwn() ? "" : undefined}
         data-enforced={enforced() ? "" : undefined}
         data-kind={def.kind}
         data-starts={r.starts ? "" : undefined}
       >
-        <span class="osb-opt-name" title={[helpOf(t, family(), def.key), sourceText(def.key)].filter(Boolean).join(" · ")}>
+        <span class="osb-opt-name" title={title()}>
           {label()}
           <Show when={enforced()}>
             <span class="osb-opt-locked">{t("opt.locked")}</span>
           </Show>
         </span>
         <span class="osb-opt-control">
-          <Control ctx={ctx} t={t} family={family()} def={def} value={space().optionOf(props.prefs(), target(), def.key)!} disabled={enforced()} onChange={v => set(def.key, v)} />
+          <Control ctx={ctx} t={t} family={family()} def={def} value={value()} disabled={enforced()} onChange={v => set(def.key, v)} />
           <Show
             when={!enforced()}
             fallback={
@@ -208,7 +212,7 @@ export function WidgetOptions(props: {
             }
           >
             <span class="osb-opt-reset">
-              <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!own(def.key)} onClick={() => set(def.key, undefined)} />
+              <ui.IconButton icon="reset" size="small" variant="ghost" label={t("opt.resetOne", { option: label() })} disabled={!isOwn()} onClick={() => set(def.key, undefined)} />
             </span>
           </Show>
         </span>
@@ -276,13 +280,15 @@ export function Overrides(props: { ctx: Context; t: T; prefs: () => Prefs; save:
   // Font, size and padding first, then the gap (the bar's own), then the rest.
   const first = (d: OptionDef) => d.key === "font" || d.key === "scale" || d.key === "padding"
   const Row = (r: { def: OptionDef }) => {
-    const label = () => optionCopy(t, family(), r.def.key)
-    const set = () => space().globalOf(props.prefs(), r.def.key) !== undefined
-    const locked = () => space().isEnforced(props.prefs(), r.def.key)
+    // As in a view's rows: each read once per change, and drawn again only when it changed.
+    const label = createMemo(() => optionCopy(t, family(), r.def.key))
+    const set = createMemo(() => space().globalOf(props.prefs(), r.def.key) !== undefined)
+    const locked = createMemo(() => space().isEnforced(props.prefs(), r.def.key))
+    const value = createMemo(() => space().globalValue(props.prefs(), r.def.key)!)
     return (
       <ui.SettingsRow id={`${props.idPrefix ?? "override"}-${r.def.key}`} title={label()} description={helpOf(t, family(), r.def.key)}>
         <span class="osb-override" data-locked={locked() ? "" : undefined}>
-          <Control ctx={ctx} t={t} family={family()} def={r.def} value={space().globalValue(props.prefs(), r.def.key)!} onChange={v => setDefault(r.def.key, v)} />
+          <Control ctx={ctx} t={t} family={family()} def={r.def} value={value()} onChange={v => setDefault(r.def.key, v)} />
           <span class="osb-opt-reset osb-lock">
             <ui.IconButton
               icon="lock"
