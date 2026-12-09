@@ -332,24 +332,93 @@ export const styles = `
 .osb-head > .osb-refresh { margin-inline-start: auto; flex: none; align-self: flex-start; margin-top: -3px; margin-inline-end: -6px; }
 @media (prefers-reduced-motion: no-preference) { .osb-refresh[data-busy] [data-slot="icon-svg"] { animation: osb-turn 700ms linear infinite; } }
 @keyframes osb-turn { to { transform: rotate(360deg); } }
-/* One window over its period (usage-chart.tsx). */
-.osb-chart { margin: 3px 0 0; display: grid; gap: 3px; color: var(--osb-tone, var(--v2-text-text-base)); }
-.osb-chart svg { display: block; width: 100%; height: 36px; overflow: visible; cursor: crosshair; touch-action: none; }
-.osb-chart path, .osb-chart line { fill: none; vector-effect: non-scaling-stroke; }
-.osb-chart-base { stroke: ${hairline(14)}; stroke-width: 1; }
-.osb-chart-area { fill: currentColor !important; opacity: 0.12; stroke: none; }
-.osb-chart-line { stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
-.osb-chart-even { stroke: var(--v2-text-text-muted); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
-.osb-chart-projection { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.4; }
-.osb-chart-cursor { stroke: currentColor; stroke-width: 1; opacity: 0.7; }
+/* Windows over their period (usage-chart.tsx), drawn at the plotting area's measured size: no stretching, so lines keep
+   their width and the pointer reads the same coordinates the shapes use. */
+.osb-graph { margin: 3px 0 0; display: grid; gap: 2px; color: var(--osb-tone, var(--v2-text-text-base)); --osb-s1: currentColor; --osb-s2: var(--v2-text-text-accent, var(--v2-border-border-focus, Highlight)); --osb-s3: var(--v2-state-fg-success); --osb-s4: var(--v2-text-text-muted); }
+.osb-graph-area { position: relative; min-width: 0; }
+.osb-graph svg { position: absolute; inset: 0; display: block; overflow: visible; cursor: crosshair; touch-action: none; }
+.osb-graph svg:focus { outline: none; }
+.osb-graph svg:focus-visible { outline: 1px solid var(--v2-border-border-focus, Highlight); outline-offset: 2px; border-radius: 2px; }
+.osb-graph path, .osb-graph line { fill: none; }
+.osb-graph-base { stroke: ${hairline(14)}; stroke-width: 1; }
+.osb-graph-marker { stroke: ${hairline(9)}; stroke-width: 1; }
+.osb-graph-series { color: var(--osb-s1); }
+.osb-graph-series[data-series="2"], .osb-graph-pt[data-series="2"] { color: var(--osb-s2); }
+.osb-graph-series[data-series="3"], .osb-graph-pt[data-series="3"] { color: var(--osb-s3); }
+.osb-graph-series[data-series="4"], .osb-graph-pt[data-series="4"] { color: var(--osb-s4); }
+.osb-graph-fill { fill: currentColor !important; opacity: 0.12; stroke: none; }
+.osb-graph-line { stroke: currentColor; stroke-linejoin: round; }
+.osb-graph-col { fill: currentColor; opacity: 0.55; }
+.osb-graph-col[data-projected] { opacity: 0.18; }
+.osb-graph-even { stroke: var(--v2-text-text-muted); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.8; }
+.osb-graph-projection { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.45; }
+.osb-graph-now { stroke: var(--v2-text-text-muted); stroke-width: 1; opacity: 0.45; }
+.osb-graph-cross { stroke: currentColor; stroke-width: 1; opacity: 0.6; pointer-events: none; }
+.osb-graph-pt { fill: currentColor; stroke: var(--v2-background-bg-layer-01); stroke-width: 1.5; pointer-events: none; }
+.osb-graph-pt[data-kind="projected"] { fill: var(--v2-background-bg-layer-01); stroke: currentColor; stroke-width: 1; }
+.osb-graph-pt[data-kind="even"] { fill: var(--v2-background-bg-layer-01); stroke: var(--v2-text-text-muted); stroke-width: 1; }
+.osb-graph-ends { display: flex; justify-content: space-between; font-size: 10px; line-height: 13px; color: var(--v2-text-text-faint); }
+.osb-spark { flex: none; align-self: center; margin-inline-start: auto; color: var(--osb-tone, var(--v2-text-text-base)); overflow: visible; }
+.osb-spark path { fill: none; }
+.osb-spark + span { margin-inline-start: 6px !important; }
 .osb-win-head > span[data-point="projected"] { opacity: 0.7; }
-.osb-chart-now { stroke: var(--v2-text-text-muted); stroke-width: 1; opacity: 0.45; }
-.osb-chart figcaption { font-size: 11px; line-height: 15px; color: var(--v2-text-text-muted); }
-.osb-chart-key { display: inline-flex; gap: 10px; flex: none; }
-.osb-chart-key > span::before { content: ""; display: inline-block; width: 12px; margin-inline-end: 4px; vertical-align: middle; border-top: 1.5px dashed currentColor; }
+.osb-win-head > span[data-point="none"] { opacity: 0.5; }
+.osb-win-gauge { display: block; width: 100%; height: 6px; margin: 2px 0 1px; color: var(--osb-tone, var(--v2-text-text-muted)); }
+.osb-win-gauge > .osb-g { display: flex; }
+.osb-summary .osb-tag { font-size: 9px; line-height: 13px; padding: 0 4px; vertical-align: 1px; }
+.osb-why { font-style: italic; }
+.osb-win .osb-diag { margin-top: 4px; padding-top: 4px; border-top: 1px solid ${hairline(8)}; font-size: 10px; }
+/* The tooltip: outside the view, so nothing clips it; it never takes the pointer. */
+.osb-tip {
+  position: fixed;
+  z-index: 70;
+  pointer-events: none;
+  display: grid;
+  gap: 2px;
+  max-width: 260px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid ${hairline(9)};
+  background: var(--v2-background-bg-layer-01);
+  box-shadow: ${popShadow};
+  color: var(--v2-text-text-base);
+  font-family: var(--v2-font-family-sans, system-ui, sans-serif);
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.osb-tip-row { display: grid; }
+.osb-tip-row + .osb-tip-row { margin-top: 3px; }
+.osb-tip-kind { color: var(--v2-text-text-muted); }
+.osb-tip-row[data-kind="projected"] b { font-style: italic; font-weight: 600; }
+.osb-tip-name::before, .osb-key-series::before { content: ""; display: inline-block; width: 8px; height: 2px; margin-inline-end: 4px; vertical-align: middle; background: var(--osb-s1, currentColor); }
+.osb-tip-name, .osb-tip { --osb-s1: var(--v2-text-text-base); --osb-s2: var(--v2-text-text-accent, var(--v2-border-border-focus, Highlight)); --osb-s3: var(--v2-state-fg-success); --osb-s4: var(--v2-text-text-muted); }
+.osb-pop { --osb-s1: var(--v2-text-text-base); --osb-s2: var(--v2-text-text-accent, var(--v2-border-border-focus, Highlight)); --osb-s3: var(--v2-state-fg-success); --osb-s4: var(--v2-text-text-muted); }
+[data-series="2"].osb-tip-name::before, [data-series="2"].osb-key-series::before { background: var(--osb-s2); }
+[data-series="3"].osb-tip-name::before, [data-series="3"].osb-key-series::before { background: var(--osb-s3); }
+[data-series="4"].osb-tip-name::before, [data-series="4"].osb-key-series::before { background: var(--osb-s4); }
+.osb-chart-key .osb-key-series::before { border: 0; height: 2px; }
+/* Windows compared side by side: the share now, the even pace as a mark, the pace so far as a fainter extension. */
+.osb-compare { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: center; }
+.osb-compare-row { display: contents; }
+.osb-compare-name { white-space: nowrap; }
+.osb-compare-track { position: relative; height: 8px; background: ${hairline(10)}; overflow: hidden; }
+.osb-compare-row[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
+.osb-compare-row[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
+.osb-compare-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--osb-tone, var(--v2-text-text-base)); opacity: 0.85; }
+.osb-compare-ahead { position: absolute; inset-block: 0; background: var(--osb-tone, var(--v2-text-text-base)); opacity: 0.22; }
+.osb-compare-even { position: absolute; inset-block: -1px; width: 2px; margin-inline-start: -1px; background: var(--v2-text-text-muted); }
+.osb-compare-value { text-align: end; font-weight: 600; }
+.osb-compared { gap: 6px; }
+.osb-chart-key { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; flex: none; }
+.osb-chart-key > span:not(.osb-key-series)::before { content: ""; display: inline-block; width: 12px; margin-inline-end: 4px; vertical-align: middle; border-top: 1.5px dashed currentColor; }
 .osb-key-even::before { border-top-style: dotted !important; opacity: 0.8; }
 .osb-key-projection::before { color: var(--v2-text-text-base); border-top-width: 1px !important; opacity: 0.55; }
-@media (forced-colors: active) { .osb-chart-line, .osb-chart-projection { stroke: CanvasText; } .osb-chart-area { display: none; } }
+/* The view's colour option: the window's state (as it was), the text colour, or the accent. Badges keep their state. */
+.osb-detail[data-colour="text"] .osb-win[data-tone], .osb-detail[data-colour="text"] .osb-compare-row[data-tone] { --osb-tone: var(--v2-text-text-base); }
+.osb-detail[data-colour="accent"] .osb-win, .osb-detail[data-colour="accent"] .osb-compare-row { --osb-tone: var(--v2-text-text-accent, var(--v2-border-border-focus, Highlight)) !important; }
+.osb-detail .osb-win + .osb-win { margin-top: var(--osb-d-gap, 5px); }
+@media (forced-colors: active) { .osb-graph-line, .osb-graph-projection, .osb-graph-cross { stroke: CanvasText; } .osb-graph-fill { display: none; } .osb-tip { border-color: CanvasText; } }
 .osb-win[data-tone="warning"] { --osb-tone: var(--v2-state-fg-warning); }
 .osb-win[data-tone="danger"] { --osb-tone: var(--v2-state-fg-danger); }
 .osb-win[data-tone="success"] { --osb-tone: var(--v2-text-text-base); }
@@ -540,5 +609,6 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
+.osb-pop[data-motion="off"], .osb-pop[data-motion="off"] * { animation: none !important; transition: none !important; }
 :root[data-motion="reduce"] .osb-bar *, :root[data-motion="reduce"] .osb-pop, :root[data-motion="reduce"] .osb-slot, :root[data-motion="reduce"] .osb-refresh * { animation: none !important; transition: none !important; }
 `

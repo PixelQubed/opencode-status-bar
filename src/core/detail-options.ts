@@ -54,7 +54,10 @@ const lined = (o: Read) => layout(o) === "combined" || (layout(o) === "cards" &&
 const charted = (o: Read) => overTime(o) && !(layout(o) === "cards" && graph(o) === "sparkline")
 /** Bars of the current share, or columns: they have corners. */
 const cornered = (o: Read) => layout(o) === "stacked" || (layout(o) === "cards" && ["columns", "meter", "segments"].includes(graph(o)))
-const hover = (o: Read) => overTime(o)
+/** Pointing at a graph reads it: every chart but a sparkline. */
+const hover = charted
+/** The pace lines: over time, or as marks on the compared bars. */
+const paced = (o: Read) => overTime(o) || layout(o) === "stacked"
 const tooltip = (o: Read) => hover(o) && o("tooltip") === true
 
 let shared: readonly OptionDef[] | undefined
@@ -87,8 +90,8 @@ export function detailFamilies(): Readonly<Record<string, readonly OptionDef[]>>
       range("segments", "gauge", 3, 24, 1, 10, "count", o => layout(o) === "cards" && graph(o) === "segments"),
       range("segmentGap", "gauge", 0, 4, 1, 1, "px", o => layout(o) === "cards" && graph(o) === "segments"),
       range("rounding", "gauge", 0, 100, 25, 100, "%", cornered),
-      bool("projection", "gauge", true, overTime),
-      bool("even", "gauge", true, overTime),
+      bool("projection", "gauge", true, paced),
+      bool("even", "gauge", true, paced),
       bool("markers", "gauge", false, charted),
       bool("legend", "gauge", true, charted),
       // Interaction with a graph over time.

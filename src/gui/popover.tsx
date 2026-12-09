@@ -24,6 +24,10 @@ export function Popover(props: {
   onClose: (refocus: boolean) => void
   placement?: "above" | "auto"
   class?: string
+  /** The view's own width and room (a detail view's options). */
+  style?: JSX.CSSProperties
+  /** "off": no transitions or animations inside the view. */
+  motion?: "off"
   children: JSX.Element
 }) {
   let el: HTMLDivElement | undefined
@@ -74,8 +78,10 @@ export function Popover(props: {
         role="dialog"
         aria-label={props.label}
         data-closing={props.closing ? "" : undefined}
+        data-motion={props.motion}
         tabIndex={-1}
         style={{
+          ...props.style,
           left: `${pos().left}px`,
           bottom: pos().bottom !== undefined ? `${pos().bottom}px` : undefined,
           top: pos().top !== undefined ? `${pos().top}px` : undefined,

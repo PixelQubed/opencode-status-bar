@@ -89,7 +89,11 @@ describe("a detail view's options are its own", () => {
     expect(detailApplies(combined, "allowance", def("allowance", "sync"))).toBe(false)
     expect(detailApplies(combined, "allowance", def("allowance", "legend"))).toBe(true)
     const stacked = with_({ detailOptions: { allowance: { layout: "stacked" } } })
-    expect(detailApplies(stacked, "allowance", def("allowance", "projection"))).toBe(false)
+    expect(detailApplies(stacked, "allowance", def("allowance", "projection"))).toBe(true)
+    expect(detailApplies(stacked, "allowance", def("allowance", "crosshair"))).toBe(false)
+    const spark = with_({ detailOptions: { allowance: { graph: "sparkline" } } })
+    expect(detailApplies(spark, "allowance", def("allowance", "crosshair"))).toBe(false)
+    expect(detailApplies(spark, "allowance", def("allowance", "projection"))).toBe(true)
     expect(detailApplies(stacked, "allowance", def("allowance", "rounding"))).toBe(true)
   })
   test("every view has the shared options; views without their own have only those", () => {

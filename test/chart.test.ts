@@ -47,7 +47,8 @@ describe("a moment reads as recorded, held, projected or none", () => {
   test("a pace that runs out before the reset ends its projection at 100 %", () => {
     const fast = timeline({ startsAt: 0, resetsAt: 5 * H, samples: [] }, 80, 2 * H, 2 * H)
     expect(fast.projectionEnd).toEqual({ at: 2.5 * H, used: 100 })
-    expect(readAt(fast, 3 * H).kind).toBe("none")
+    // Once used up at this pace, it stays used up until the reset.
+    expect(readAt(fast, 3 * H)).toMatchObject({ kind: "projected", used: 100 })
   })
   test("without a known start there is no even pace", () => {
     const loose = timeline({ resetsAt: 5 * H, samples: [{ at: 1 * H, used: 10 }] }, 12, 2 * H, 2 * H)

@@ -2,19 +2,24 @@
  * The detail views opened by clicking a widget. Each is a short list of facts, grouped, with the basis of every figure
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
-import { ErrorBoundary, For, Match, Show, Switch, createEffect, createSignal, on, type JSX } from "solid-js"
+import { ErrorBoundary, For, Match, Show, Switch, createEffect, createMemo, createSignal, on, type JSX } from "solid-js"
 import { classifyBalance, ordered, type AllowanceWindow, type Balance } from "../core/allowance"
+import { noHistory, timeline, type Reading, type Timeline } from "../core/chart"
 import { cleanDetail } from "../core/contrib"
+import { TIME_STYLES } from "../core/detail-options"
 import { age, clock, countdown, middle, money, pct, usd, whole } from "../core/format"
+import { DEFAULT_LOOK, type GaugeLook } from "../core/gauge"
 import { basisOf } from "../core/provenance"
 import { total, type Tokens } from "../core/session-stats"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER } from "../core/sources"
 import type { Contributions } from "./contrib"
+import { createDetailLook } from "./detail-look"
 import { ManagerRestart } from "./manager"
 import type { Env } from "./env"
+import { Gauge } from "./gauges"
 import type { Period } from "../core/history"
 import { Meter, ProviderMark, Row } from "./parts"
-import { ChartKey, UsageChart, type ChartPoint } from "./usage-chart"
+import { CompareBars, GraphKey, PeriodGraph, Sparkline, createHover, measuredWidth, type Hover, type Series } from "./usage-chart"
 import type { ProviderView } from "./status"
 
 export interface DetailActions {
@@ -28,9 +33,16 @@ export interface Detail {
   readonly body: () => JSX.Element
 }
 
-export function createDetails(env: Env, actions: DetailActions, contrib: Contributions) {
+export interface DetailOptions {
+  /** True while the views show demonstration figures (the Detail View settings' preview): no history is theirs. */
+  readonly demo?: () => boolean
+}
+
+export function createDetails(env: Env, actions: DetailActions, contrib: Contributions, options: DetailOptions = {}) {
   const { ctx, status, t, tn, locale, prefs } = env
   const n = (value: number) => whole(value, locale())
+  const look = createDetailLook(env)
+  const demo = () => options.demo?.() === true
 
   /**
    * Read again, in a view's top corner: the icon turns while the reading runs (at least one turn, so a quick answer is
@@ -54,30 +66,139 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     )
   }
 
-  const TokenRows = (k: { tokens: Tokens }) => (
-    <dl class="osb-dl">
-      <Row k={t("tokens.input")}>{n(k.tokens.input)}</Row>
-      <Row k={t("tokens.output")}>{n(k.tokens.output)}</Row>
-      <Row k={t("tokens.reasoning")}>{n(k.tokens.reasoning)}</Row>
-      <Row k={t("tokens.cacheRead")}>{n(k.tokens.cache.read)}</Row>
-      <Row k={t("tokens.cacheWrite")}>{n(k.tokens.cache.write)}</Row>
-      <Row k={t("tokens.total")}>
-        <b>{n(total(k.tokens))}</b>
+  /** Token counts by kind; the tokens view's options hide reasoning or cache rows and add each kind's share. */
+  const TokenRows = (k: { tokens: Tokens; id?: string }) => {
+    const shows = (key: string) => (k.id === "tokens" ? look.on("tokens", key) : true)
+    const share = () => k.id === "tokens" && look.on("tokens", "share")
+    const sum = () => total(k.tokens)
+    const value = (v: number) => (share() && sum() > 0 ? `${n(v)} · ${pct((v / sum()) * 100, locale())}` : n(v))
+    return (
+      <dl class="osb-dl">
+        <Row k={t("tokens.input")}>{value(k.tokens.input)}</Row>
+        <Row k={t("tokens.output")}>{value(k.tokens.output)}</Row>
+        <Show when={shows("reasoning")}>
+          <Row k={t("tokens.reasoning")}>{value(k.tokens.reasoning)}</Row>
+        </Show>
+        <Show when={shows("cache")}>
+          <Row k={t("tokens.cacheRead")}>{value(k.tokens.cache.read)}</Row>
+          <Row k={t("tokens.cacheWrite")}>{value(k.tokens.cache.write)}</Row>
+        </Show>
+        <Row k={t("tokens.total")}>
+          <b>{n(sum())}</b>
+        </Row>
+      </dl>
+    )
+  }
+
+  /**
+   * A share as a full-width bar in a view, as its options draw it: a meter, a segmented bar (the bar's own gauge, on
+   * whole device pixels at the view's width), or nothing.
+   */
+  const ShareBar = (b: { id: string; value: number; muted?: boolean }) => {
+    const style = () => String(look.dopt(b.id, "graph"))
+    let box: HTMLSpanElement | undefined
+    const width = measuredWidth(() => box)
+    const segmentsLook = (): GaugeLook => ({
+      ...DEFAULT_LOOK,
+      style: "segments",
+      length: Math.floor(width()),
+      thickness: 150,
+      segments: look.num(b.id, "segments", 10),
+      segmentGap: look.num(b.id, "segmentGap", 1),
+      rounding: look.num(b.id, "rounding", 100),
+      animate: look.dopt(b.id, "motion") !== "off",
+    })
+    return (
+      <Switch>
+        <Match when={style() === "segments"}>
+          <span ref={box} class="osb-win-gauge">
+            <Show when={width() > 0}>
+              <Gauge look={segmentsLook()} base={{ ring: 14, line: 1.5, dpr: env.dpr() * look.frame(b.id).scale }} share={{ value: b.value, tone: b.muted ? "muted" : undefined }} />
+            </Show>
+          </span>
+        </Match>
+        <Match when={style() !== "none"}>
+          <Meter value={b.value} tone={b.muted ? "muted" : undefined} radius={look.num(b.id, "rounding", 100)} />
+        </Match>
+      </Switch>
+    )
+  }
+
+  // ---- Allowances
+  /** A window's tone in its view: its state's, from the widget's warning level, so it reads as it does in the bar. */
+  const toneOfWindow = (state: string) => (state === "exhausted" ? "danger" : state === "warning" ? "warning" : state === "ok" ? "success" : undefined)
+  /** A window that can be graphed now: a share, a reset ahead, not stale. */
+  const live = (w: AllowanceWindow, id: string) => w.usedPercent !== undefined && w.resetsAt !== undefined && w.resetsAt > status.now() && env.stateOf(w, id) !== "stale"
+  const timelineOf = (w: AllowanceWindow, id: string, period: Period | undefined): Timeline | undefined =>
+    period && live(w, id) ? timeline(period, w.usedPercent!, w.observedAt, status.now()) : undefined
+  /** Why a window has no graph: its own reason, or a server part from before 1.1.0, which keeps no history. */
+  const whyNone = (w: AllowanceWindow, period: Period | undefined): string | undefined => {
+    const why = noHistory(w, period, demo())
+    if (!why) return undefined
+    if (why === "no-period" && !status.serverCurrent()) return t("chart.none.server")
+    return t(`chart.none.${why}`)
+  }
+  /** Where the pace leads, in words; the projection is labelled as one. */
+  const interpretation = (tl: Timeline | undefined, left: boolean) => {
+    const p = tl?.projection
+    if (!tl) return undefined
+    if (!p) return t("chart.early")
+    if (p.runsOutAt !== undefined && p.runsOutAt < tl.end) {
+      return p.runsOutAt <= status.now() ? t("chart.out") : t("chart.runsOut", { time: countdown(p.runsOutAt - status.now()), clock: clock(p.runsOutAt, status.now(), locale()) })
+    }
+    return left ? t("chart.atReset.left", { value: pct(100 - p.atReset, locale()) }) : t("chart.atReset.used", { value: pct(p.atReset, locale()) })
+  }
+  const resetText = (w: AllowanceWindow, id: string) => {
+    if (w.resetsAt === undefined) return undefined
+    if (w.resetsAt <= status.now()) return t("allowance.reset.passed")
+    const how = look.dopt(id, "reset")
+    if (how === "off") return undefined
+    const parts = [
+      how !== "time" ? t("allowance.resets", { time: countdown(w.resetsAt - status.now()) }) : t("allowance.resetsAt", { time: clock(w.resetsAt, status.now(), locale()) }),
+      how === "both" ? clock(w.resetsAt, status.now(), locale()) : "",
+      w.resetBasis === "calculated" ? t("allowance.reset.calculated") : "",
+    ]
+    return parts.filter(Boolean).join(" · ")
+  }
+  const iso = (at: number | undefined) => (at === undefined ? t("na") : new Date(at).toISOString())
+
+  /** Technical detail for Developer mode: where the figure came from, how fresh it is, and the history behind the graph. */
+  const WindowDiag = (d: { window: AllowanceWindow; period?: Period; tl?: Timeline }) => (
+    <dl class="osb-dl osb-diag">
+      <Row k={t("chart.diag.source")}>{`${d.window.source} · ${basisOf(d.window)}`}</Row>
+      <Row k={t("chart.diag.observed")}>{iso(d.window.observedAt)}</Row>
+      <Row k={t("chart.diag.resets")}>{iso(d.window.resetsAt)}</Row>
+      <Row k={t("chart.diag.starts")}>{iso(d.period?.startsAt)}</Row>
+      <Row k={t("chart.diag.history")}>
+        {d.period ? t("chart.diag.samples", { count: d.period.samples.length, since: iso(d.period.samples[0]?.at) }) : (whyNone(d.window, d.period) ?? t("na"))}
       </Row>
+      <Row k={t("chart.diag.rate")}>{d.tl?.projection ? `${((d.tl.projection.rate * 3_600_000) || 0).toFixed(2)} %/h` : t("na")}</Row>
     </dl>
   )
 
-  // ---- Allowances
-  const WindowDetail = (d: { window: AllowanceWindow; display: string; period?: Period }) => {
+  const WindowCard = (d: { window: AllowanceWindow; id: string; period?: Period; hover?: Hover }) => {
     const w = () => d.window
-    const state = () => env.stateOf(w(), d.display)
-    const tone = () => (state() === "exhausted" ? "danger" : state() === "warning" ? "warning" : state() === "ok" ? "success" : undefined)
-    // The moment the pointer is on in the graph: the window's figure shows the share then.
-    const [point, setPoint] = createSignal<ChartPoint | undefined>()
+    const state = () => env.stateOf(w(), d.id)
+    const tone = () => toneOfWindow(state())
+    const style = () => String(look.dopt(d.id, "graph"))
+    const g = () => look.graph(d.id)
+    const tl = createMemo(() => timelineOf(w(), d.id, d.period))
+    const series = (): Series | undefined => (tl() ? { key: w().id, name: env.windowName(w()), timeline: tl()! } : undefined)
+    // The moment the pointer is on in the graph: the window's figure shows the share then, said as what it is.
+    const [reading, setReading] = createSignal<Reading | undefined>()
+    const shown = (used: number) => pct(Math.round((g().left ? 100 - used : used) * 10) / 10, locale())
+    const figure = () => {
+      const r = reading()
+      if (r?.kind === "none") return t("na")
+      if (r?.used !== undefined) return t(g().left ? "allowance.left" : "allowance.used", { value: shown(r.used) })
+      return w().usedPercent !== undefined ? t(g().left ? "allowance.left" : "allowance.used", { value: shown(w().usedPercent!) }) : ""
+    }
     const provenance = () =>
       [t(`allowance.basis.${basisOf(w())}`), t(`allowance.source.${w().source}`), w().model ? t("allowance.model", { model: w().model! }) : "", t("allowance.seen", { age: age(status.now() - w().observedAt) })]
         .filter(Boolean)
         .join(" · ")
+    const overTime = () => ["area", "line", "columns"].includes(style()) && tl() !== undefined
+    const summary = () => (look.on(d.id, "summary") ? interpretation(tl(), g().left) : undefined)
     return (
       <div class="osb-win" data-tone={tone()}>
         <div class="osb-win-head">
@@ -90,34 +211,150 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               {t(`allowance.state.${state()}`)}
             </span>
           </Show>
-          <span data-point={point() ? (point()!.projected ? "projected" : "recorded") : undefined}>
-            {point() ? env.shownText(Math.round(point()!.used * 10) / 10, d.display) : w().usedPercent !== undefined ? env.shownText(w().usedPercent!, d.display) : ""}
-          </span>
+          <Show when={style() === "sparkline" && series()}>{s => <Sparkline series={s()} look={g()} label={summary() ?? env.windowName(w())} />}</Show>
+          <span data-point={reading()?.kind}>{figure()}</span>
         </div>
-        <Show
-          when={d.period && w().usedPercent !== undefined && w().resetsAt !== undefined && w().resetsAt! > status.now() && state() !== "stale"}
-          fallback={
-            <Show when={w().usedPercent !== undefined}>
-              <Meter value={env.shown(w().usedPercent!, d.display)} tone={state() === "stale" ? "muted" : undefined} />
-            </Show>
-          }
-        >
-          <UsageChart env={env} period={d.period!} used={w().usedPercent!} observedAt={w().observedAt} tone={tone()} onPoint={setPoint} />
+        <Show when={w().usedPercent !== undefined}>
+          <Switch>
+            <Match when={overTime()}>
+              <PeriodGraph env={env} series={[series()!]} look={g()} axis="time" hover={d.hover} onRead={r => setReading(r?.[0])} label={summary() ?? env.windowName(w())} />
+            </Match>
+            <Match when={style() !== "sparkline" || !series()}>
+              <ShareBar id={d.id} value={g().left ? 100 - w().usedPercent! : w().usedPercent!} muted={state() === "stale"} />
+            </Match>
+          </Switch>
         </Show>
+        <Show when={summary()}>
+          {s => (
+            <span class="osb-meta osb-summary">
+              <span class="osb-tag" data-basis="projected">
+                {t("chart.basis.projected")}
+              </span>{" "}
+              {s()}
+            </span>
+          )}
+        </Show>
+        <Show when={!tl() && TIME_STYLES.includes(style()) && whyNone(w(), d.period)}>{why => <span class="osb-meta osb-why">{why()}</span>}</Show>
         <Show when={w().remaining !== undefined && w().limit !== undefined}>
           <span class="osb-meta">
             {t("allowance.remaining", { remaining: n(w().remaining!), limit: n(w().limit!), unit: w().unit ? t(`unit.${w().unit}`) : "" })}
           </span>
         </Show>
-        <Show when={w().resetsAt !== undefined}>
-          <span class="osb-meta">
-            {w().resetsAt! > status.now()
-              ? `${t("allowance.resets", { time: countdown(w().resetsAt! - status.now()) })} · ${clock(w().resetsAt!, status.now(), locale())}${w().resetBasis === "calculated" ? ` · ${t("allowance.reset.calculated")}` : ""}`
-              : t("allowance.reset.passed")}
-          </span>
-        </Show>
+        <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{text()}</span>}</Show>
         <Show when={w().source === "acp-cooldown" && w().status}>
           <span class="osb-meta">{w().status}</span>
+        </Show>
+        <Show when={prefs().developer}>
+          <WindowDiag window={w()} period={d.period} tl={tl()} />
+        </Show>
+      </div>
+    )
+  }
+
+  /** Every graphed window in one graph, each across the width from its own start to its own reset. */
+  const CombinedGraph = (d: { provider: ProviderView; id: string; periods: Record<string, Period> }) => {
+    const g = () => look.graph(d.id)
+    const windows = () => ordered(d.provider.windows)
+    const series = createMemo(() =>
+      windows()
+        .map(w => ({ w, tl: timelineOf(w, d.id, d.periods[w.id]) }))
+        .filter((s): s is { w: AllowanceWindow; tl: Timeline } => s.tl !== undefined)
+        .slice(0, 4)
+        .map((s, i): Series => ({ key: s.w.id, name: env.windowName(s.w), timeline: s.tl, colour: i + 1 })),
+    )
+    return (
+      <>
+        <Show when={series().length > 0}>
+          <div class="osb-win osb-combined">
+            <PeriodGraph env={env} series={series()} look={{ ...g(), style: g().style === "sparkline" ? "line" : g().style === "columns" ? "line" : g().style }} axis="period" label={t("chart.combined")} />
+            <span class="osb-meta">{t("chart.combined")}</span>
+            <Show when={look.on(d.id, "legend")}>
+              <GraphKey t={t} series={series()} even={g().even && series().some(s => s.timeline.startKnown)} projection={g().projection} />
+            </Show>
+          </div>
+        </Show>
+        <For each={windows()}>
+          {w => (
+            <Show when={series().some(s => s.key === w.id)} fallback={<WindowCard window={w} id={d.id} period={d.periods[w.id]} />}>
+              <WindowLine window={w} id={d.id} period={d.periods[w.id]} colour={series().find(s => s.key === w.id)?.colour} />
+            </Show>
+          )}
+        </For>
+      </>
+    )
+  }
+
+  /** A window's figures without its graph, under a combined graph: its name, state, figure, pace and reset. */
+  const WindowLine = (d: { window: AllowanceWindow; id: string; period?: Period; colour?: number }) => {
+    const w = () => d.window
+    const state = () => env.stateOf(w(), d.id)
+    const g = () => look.graph(d.id)
+    const tl = createMemo(() => timelineOf(w(), d.id, d.period))
+    const summary = () => (look.on(d.id, "summary") ? interpretation(tl(), g().left) : undefined)
+    return (
+      <div class="osb-win" data-tone={toneOfWindow(state())}>
+        <div class="osb-win-head">
+          <b class="osb-key-series" data-series={d.colour !== undefined ? String(d.colour) : undefined}>
+            {env.windowName(w())}
+          </b>
+          <Show when={state() !== "ok"}>
+            <span class="osb-badge" data-tone={toneOfWindow(state())}>
+              {t(`allowance.state.${state()}`)}
+            </span>
+          </Show>
+          <span>{w().usedPercent !== undefined ? t(g().left ? "allowance.left" : "allowance.used", { value: pct(g().left ? 100 - w().usedPercent! : w().usedPercent!, locale()) }) : ""}</span>
+        </div>
+        <Show when={summary()}>
+          {s => (
+            <span class="osb-meta osb-summary">
+              <span class="osb-tag" data-basis="projected">
+                {t("chart.basis.projected")}
+              </span>{" "}
+              {s()}
+            </span>
+          )}
+        </Show>
+        <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{text()}</span>}</Show>
+        <Show when={prefs().developer}>
+          <WindowDiag window={w()} period={d.period} tl={tl()} />
+        </Show>
+      </div>
+    )
+  }
+
+  /** Every window as a bar of its share now, compared side by side. */
+  const Compared = (d: { provider: ProviderView; id: string; periods: Record<string, Period> }) => {
+    const g = () => look.graph(d.id)
+    const rows = () =>
+      ordered(d.provider.windows)
+        .filter(w => w.usedPercent !== undefined)
+        .map(w => ({
+          key: w.id,
+          name: env.windowName(w),
+          used: w.usedPercent!,
+          tone: toneOfWindow(env.stateOf(w, d.id)),
+          timeline: timelineOf(w, d.id, d.periods[w.id]),
+          text: pct(g().left ? 100 - w.usedPercent! : w.usedPercent!, locale()),
+        }))
+    return (
+      <div class="osb-win osb-compared">
+        <CompareBars env={env} rows={rows()} look={{ projection: g().projection, even: g().even, rounding: look.num(d.id, "rounding", 100), left: g().left }} />
+        <For each={ordered(d.provider.windows)}>
+          {w => (
+            <Show when={look.on(d.id, "summary") && interpretation(timelineOf(w, d.id, d.periods[w.id]), g().left)}>
+              {s => (
+                <span class="osb-meta osb-summary">
+                  <b>{env.windowName(w)}</b> · <span class="osb-tag" data-basis="projected">{t("chart.basis.projected")}</span> {s()}
+                </span>
+              )}
+            </Show>
+          )}
+        </For>
+        <Show when={look.dopt(d.id, "reset") !== "off"}>
+          <For each={ordered(d.provider.windows)}>{w => <Show when={resetText(w, d.id)}>{text => <span class="osb-meta">{`${env.windowName(w)} · ${text()}`}</span>}</Show>}</For>
+        </Show>
+        <Show when={prefs().developer}>
+          <For each={ordered(d.provider.windows)}>{w => <WindowDiag window={w} period={d.periods[w.id]} tl={timelineOf(w, d.id, d.periods[w.id])} />}</For>
         </Show>
       </div>
     )
@@ -219,7 +456,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
 
   const AllowanceDetail = (d: { provider: ProviderView }) => {
     const display = `allowance:${d.provider.providerID}`
-    // Each window over its period, read from the server part when the view opens and when new figures arrive.
+    // Each window over its period, read from the server part when the view opens and when new figures arrive: the
+    // history it already keeps, no request to any provider.
     const [periods, setPeriods] = createSignal<Record<string, Period>>({})
     createEffect(
       on(
@@ -227,7 +465,16 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         () => void status.history(d.provider.providerID).then(setPeriods),
       ),
     )
-    const charted = () => d.provider.windows.some(w => periods()[w.id] !== undefined)
+    const layout = () => String(look.dopt(display, "layout"))
+    const g = () => look.graph(display)
+    const charted = () => d.provider.windows.some(w => timelineOf(w, display, periods()[w.id]) !== undefined)
+    // One moment for every card's graph when hover is synchronised; else each graph keeps its own.
+    const shared = createHover()
+    const hover = () => (look.on(display, "sync") ? shared : undefined)
+    const graphed = () => layout() === "cards" && ["area", "line", "columns", "sparkline"].includes(String(look.dopt(display, "graph")))
+    /** Whether the view draws anything from the history: a graph, or the pace marks on the compared bars. */
+    const drawsHistory = () => layout() !== "cards" || graphed()
+    const keyShown = () => charted() && look.on(display, "legend") && (layout() === "stacked" || graphed())
     const refreshed = () => {
       if (d.provider.providerID === OPENCODE_PROVIDER) {
         const at = status.usageSynced()
@@ -238,7 +485,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     return (
       <>
         <div class="osb-head">
-          <ProviderMark env={env} providerID={d.provider.providerID} name={d.provider.name} />
+          <Show when={look.on(display, "icon")}>
+            <ProviderMark env={env} providerID={d.provider.providerID} name={d.provider.name} />
+          </Show>
           <div class="osb-head-text">
             <h2>{d.provider.name}</h2>
             <Show when={d.provider.account || d.provider.contributor}>
@@ -259,12 +508,22 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
           when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
         >
-          <For each={ordered(d.provider.windows)}>{w => <WindowDetail window={w} display={display} period={periods()[w.id]} />}</For>
+          <Switch>
+            <Match when={layout() === "combined"}>
+              <CombinedGraph provider={d.provider} id={display} periods={periods()} />
+            </Match>
+            <Match when={layout() === "stacked" && d.provider.windows.length > 0}>
+              <Compared provider={d.provider} id={display} periods={periods()} />
+            </Match>
+            <Match when={true}>
+              <For each={ordered(d.provider.windows)}>{w => <WindowCard window={w} id={display} period={periods()[w.id]} hover={hover()} />}</For>
+            </Match>
+          </Switch>
           <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>
           <div class="osb-meta osb-refreshed">
-            <span>{charted() ? `${refreshed()} · ${t("chart.local")}` : refreshed()}</span>
-            <Show when={charted()}>
-              <ChartKey t={t} />
+            <span>{charted() && drawsHistory() ? `${refreshed()} · ${t(demo() ? "chart.demo" : "chart.local")}` : refreshed()}</span>
+            <Show when={keyShown()}>
+              <GraphKey t={t} even={g().even} projection={g().projection} />
             </Show>
           </div>
         </Show>
@@ -379,6 +638,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                   {middle(status.directory() ?? "", 44)}
                 </span>
               </Row>
+              <Show when={look.on("branch", "sync")}>
               <Row k={t("branch.sync")}>
                 <Show
                   when={env.flag("branch", "sync")}
@@ -396,6 +656,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                   </Show>
                 </Show>
               </Row>
+              </Show>
             </dl>
             <Show when={env.flag("branch", "status")}>
               <h3>{t("branch.tree")}</h3>
@@ -404,27 +665,33 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                   <Show when={tree().files > 0} fallback={<p class="osb-ok">{t("branch.tree.clean")}</p>}>
                     <dl class="osb-dl">
                       <Row k={t("branch.tree.changed")}>{tn("branch.tree.files", tree().files)}</Row>
-                      <Row k={t("branch.tree.lines")}>
-                        <span class="osb-add">+{n(tree().additions)}</span> <span class="osb-del">−{n(tree().deletions)}</span>
-                      </Row>
+                      <Show when={look.on("branch", "lines")}>
+                        <Row k={t("branch.tree.lines")}>
+                          <span class="osb-add">+{n(tree().additions)}</span> <span class="osb-del">−{n(tree().deletions)}</span>
+                        </Row>
+                      </Show>
                       <Row k={t("branch.tree.kinds")}>{t("branch.tree.kinds.value", { modified: tree().modified, added: tree().added, deleted: tree().deleted })}</Row>
                     </dl>
-                    <ul class="osb-list osb-files">
-                      <For each={tree().top}>
-                        {f => (
-                          <li>
-                            <span class="osb-mono" data-kind={f.status} title={f.file}>
-                              {middle(f.file, 34)}
-                            </span>
-                            <span class="osb-mono">
-                              <span class="osb-add">+{f.additions}</span> <span class="osb-del">−{f.deletions}</span>
-                            </span>
-                          </li>
-                        )}
-                      </For>
-                    </ul>
-                    <Show when={tree().files > tree().top.length}>
-                      <p class="osb-note">{t("branch.tree.more", { count: tree().files - tree().top.length })}</p>
+                    <Show when={look.on("branch", "files")}>
+                      <ul class="osb-list osb-files">
+                        <For each={tree().top.slice(0, look.num("branch", "fileCount", 8))}>
+                          {f => (
+                            <li>
+                              <span class="osb-mono" data-kind={f.status} title={f.file}>
+                                {middle(f.file, 34)}
+                              </span>
+                              <Show when={look.on("branch", "lines")}>
+                                <span class="osb-mono">
+                                  <span class="osb-add">+{f.additions}</span> <span class="osb-del">−{f.deletions}</span>
+                                </span>
+                              </Show>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={tree().files > Math.min(tree().top.length, look.num("branch", "fileCount", 8))}>
+                        <p class="osb-note">{t("branch.tree.more", { count: tree().files - Math.min(tree().top.length, look.num("branch", "fileCount", 8)) })}</p>
+                      </Show>
                     </Show>
                   </Show>
                 )}
@@ -552,9 +819,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               {t("widget.context")}
               {c().percent !== undefined ? ` · ${pct(c().percent!, locale())}` : ""}
             </h2>
-            <Show when={c().percent !== undefined}>
+            <Show when={c().percent !== undefined && look.dopt("context", "graph") !== "none"}>
               <div class="osb-win" data-tone={c().percent! >= 95 ? "danger" : c().percent! >= Number(env.opt("context", "warnAt")) ? "warning" : "success"}>
-                <Meter value={c().percent!} />
+                <ShareBar id="context" value={c().percent!} />
               </div>
             </Show>
             <dl class="osb-dl">
@@ -563,7 +830,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                 <Row k={t("context.limit")}>{n(c().limit!)}</Row>
                 <Row k={t("context.free")}>{n(Math.max(0, c().limit! - c().used))}</Row>
               </Show>
-              <Show when={status.compaction()}>
+              <Show when={look.on("context", "compactions") && status.compaction()}>
                 {k => (
                   <Row k={t("context.compactions")}>
                     {k().running
@@ -575,8 +842,10 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
                 )}
               </Show>
             </dl>
-            <h3>{t("tokens.last")}</h3>
-            <TokenRows tokens={c().tokens} />
+            <Show when={look.on("context", "tokens")}>
+              <h3>{t("tokens.last")}</h3>
+              <TokenRows tokens={c().tokens} />
+            </Show>
             <p class="osb-note">{c().limit ? t("context.note") : t("context.unknown")}</p>
           </>
         )}
@@ -591,8 +860,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         {k => (
           <>
             <h2>{k().count > 1 ? t("tokens.tree.other", { count: k().count - 1 }) : t("tokens.tree.one")}</h2>
-            <TokenRows tokens={k().tokens} />
-            <Show when={k().cost > 0}>
+            <TokenRows tokens={k().tokens} id="tokens" />
+            <Show when={k().cost > 0 && look.on("tokens", "cost")}>
               <dl class="osb-dl" style={{ "margin-top": "4px" }}>
                 <Row k={t("tokens.cost")}>{usd(k().cost, locale())}</Row>
               </dl>
@@ -725,6 +994,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   })
 
   return {
+    /** A view's frame from its own options: width, room, type, size, colour and motion. */
+    frame: (id: string) => look.frame(id),
     /** The detail of a built-in widget, a provider allowance or a contributed widget, or undefined for any other id. */
     detail(id: string): Detail | undefined {
       if (id.startsWith("allowance:")) return allowanceDetail(id.slice("allowance:".length))

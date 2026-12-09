@@ -12,11 +12,15 @@ export const Logo = (l: { id: string }) => {
   return <svg class="osb-logo osb-mark" aria-hidden="true" viewBox={logo()?.viewBox ?? "0 0 40 40"} innerHTML={logo()?.body ?? ""} />
 }
 
-export const Meter = (m: { value: number; tone?: Tone }) => (
-  <span class="osb-meter" data-tone={m.tone} aria-hidden="true">
-    <span style={{ width: `${Math.max(0, Math.min(100, m.value))}%` }} />
-  </span>
-)
+/** A slim meter; `radius` (0–100 % of half its height) rounds it, as a detail view's rounding option asks. */
+export const Meter = (m: { value: number; tone?: Tone; radius?: number }) => {
+  const r = () => (m.radius === undefined ? undefined : `calc(${m.radius / 100} * var(--osb-meter-h, 6px) / 2)`)
+  return (
+    <span class="osb-meter" data-tone={m.tone} aria-hidden="true" style={r() ? { "border-radius": r() } : undefined}>
+      <span style={{ width: `${Math.max(0, Math.min(100, m.value))}%`, ...(r() ? { "border-radius": r() } : {}) }} />
+    </span>
+  )
+}
 
 export const Row = (r: { k: string; children: JSX.Element }) => (
   <>

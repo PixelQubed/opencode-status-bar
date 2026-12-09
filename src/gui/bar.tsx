@@ -411,9 +411,13 @@ function BarBody(props: BarProps) {
       <Show when={open()} keyed>
         {o => {
           const d = detailFor(o.id)
+          // A widget's view takes its own width, room, type, size, colour and motion (Detail View settings).
+          const frame = () => (o.id === "overflow" ? undefined : details.frame(o.id))
           return (
-            <Popover anchor={o.el} label={d.label} closing={closing()} ledger={ledger} onClose={close}>
-              {d.body()}
+            <Popover anchor={o.el} label={d.label} closing={closing()} ledger={ledger} onClose={close} style={frame()?.style} motion={frame()?.motion}>
+              <div class="osb-detail" data-colour={frame()?.colour} style={frame()?.inner}>
+                {d.body()}
+              </div>
             </Popover>
           )
         }}

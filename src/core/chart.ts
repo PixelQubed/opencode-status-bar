@@ -101,7 +101,9 @@ export function readAt(t: Timeline, at: number): Reading {
   }
   const endPoint = t.projectionEnd
   const latest = t.samples.at(-1)
-  if (!endPoint || !latest || at > endPoint.at) return { at, kind: "none", even }
+  if (!endPoint || !latest) return { at, kind: "none", even }
+  // Past the moment the pace runs out, it stays used up until the reset.
+  if (at > endPoint.at) return endPoint.used >= 100 && at <= t.end ? { at, kind: "projected", used: 100, even } : { at, kind: "none", even }
   const f = (at - t.now) / Math.max(1, endPoint.at - t.now)
   return { at, kind: "projected", used: r1(clamp(latest.used + (endPoint.used - latest.used) * f, 0, 100)), even }
 }
