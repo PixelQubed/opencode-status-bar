@@ -135,10 +135,15 @@ export function PeriodGraph(props: {
       }
     return best !== undefined && Math.abs(best - f) * w() <= SNAP_PX ? best : f
   }
+  // The shared hover this graph last set a moment on, while it is set: what it clears when it goes.
+  let pointed: Hover | undefined
   const point = (f: number | undefined) => {
     if (props.axis === "period") return setLocal(() => f)
     const tl = first()
-    hover().set(f === undefined || !tl ? undefined : timeAt(tl, f))
+    const at = f === undefined || !tl ? undefined : timeAt(tl, f)
+    const h = hover()
+    h.set(at)
+    pointed = at === undefined ? undefined : h
   }
   let frame = 0
   let pending: number | undefined
@@ -162,8 +167,11 @@ export function PeriodGraph(props: {
   }
   onCleanup(() => {
     if (frame) cancelAnimationFrame(frame)
-    // A graph that goes away while pointed at leaves no hover behind (a synchronised one would keep its crosshair).
-    if (fraction() !== undefined) point(undefined)
+    // A graph that goes away while pointed at leaves no hover behind (a synchronised one would keep its crosshair). It
+    // reads nothing reactive to know: a cleanup runs while its graph is being taken down, and a read then would bring
+    // the figures it drew up to date in the middle of that, which breaks the page.
+    pointed?.set(undefined)
+    pointed = undefined
   })
   const key = (event: KeyboardEvent) => {
     const f = fraction()

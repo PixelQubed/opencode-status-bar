@@ -281,11 +281,19 @@ export function createAllowanceViews(scope: DetailScope) {
 
   const allowanceDetail = (providerID: string): Detail => ({
     label: t("widget.allowance"),
-    body: () => (
-      <Show when={status.providers().find(p => p.providerID === providerID)} fallback={<p class="osb-note">{t("allowance.none")}</p>}>
-        {p => <AllowanceDetail provider={p()} />}
-      </Show>
-    ),
+    body: () => {
+      const found = createMemo(() => status.providers().find(p => p.providerID === providerID))
+      // The provider as last found. When the providers change (on the first figures, say), the graphs inside can update
+      // before this <Show> drops a provider that has gone; they then read the last figures, not a stale accessor (which
+      // fails the whole settings page). The <Show> still turns to the fallback once the provider has gone.
+      let last: ProviderView | undefined
+      const held = createMemo(() => (last = found() ?? last))
+      return (
+        <Show when={found()} fallback={<p class="osb-note">{t("allowance.none")}</p>}>
+          {(_: () => ProviderView) => <AllowanceDetail provider={held()!} />}
+        </Show>
+      )
+    },
   })
 
   return { allowanceDetail }

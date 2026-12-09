@@ -23,7 +23,18 @@ export const sameIds = (a: readonly string[], b: readonly string[]) => a.length 
  */
 export const EachWindow = (p: { provider: ProviderView; children: (w: () => AllowanceWindow) => JSX.Element }) => {
   const ids = createMemo(() => ordered(p.provider.windows).map(w => w.id), [], { equals: sameIds })
-  return <For each={ids()}>{id => <Show when={p.provider.windows.find(w => w.id === id)}>{w => p.children(w)}</Show>}</For>
+  return (
+    <For each={ids()}>
+      {id => {
+        // The window as last found. When the windows change, the graphs below can update before `ids` drops a window
+        // that has gone, so this keeps the last figures for that moment rather than reading a window that is no longer
+        // there (which a <Show> accessor reports as a stale read, and which failed the whole settings page).
+        let last: AllowanceWindow | undefined
+        const w = createMemo(() => (last = p.provider.windows.find(x => x.id === id) ?? last))
+        return <Show when={w()}>{(_: () => AllowanceWindow) => p.children(w as () => AllowanceWindow)}</Show>
+      }}
+    </For>
+  )
 }
 
 /** A graph's room, empty, while the history it will draw is on its way. */
