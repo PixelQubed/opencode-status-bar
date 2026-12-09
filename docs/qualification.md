@@ -58,6 +58,43 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
+## Graph and fit flicker, Detail View layout, 2026-12-09
+
+Browser harness, as below. The history read was made to take 400 ms (`osb.historyDelay`), as an RPC to the server part
+can, and every animation frame was recorded: whether each window card drew a graph (G), the graph's room while its
+first read is on its way (W), or a bar (B), and how many cards were removed and added.
+
+| Moment | Committed code (`ec0f669`) | After |
+| --- | --- | --- |
+| Opening an allowance view | 68 frames of bars (`BBB`, then `GGG`) | No bars: `WWW`, then `GGG` |
+| New figures (same windows, new objects, a share a point up, a reset 2 s off) | View: cards removed and added (3 and 3). Preview: 127 frames of bars | No bars; no card removed or added |
+| A setting changed, in the preview | 127 frames of bars, cards rebuilt | No bars; no card rebuilt |
+| Settings reset, in the preview | 128 frames of bars, cards rebuilt | No bars; no card rebuilt |
+| Clock tick | No change | No change |
+
+The bar, recorded per frame while figures change width: at 560 px a share going from 9 % to 100 % painted 4 frames with
+13 px of overflow (cells cut off at the bar's edge) before the branch moved to the overflow menu. After the fit change
+(same task, before paint): 0 frames with overflow at 760, 560 and 470 px, for that change, a passed reset and a
+settings reset.
+
+Detail View layout (settings column widths as Wide Mode would set them, emulated in the harness by its contract's rule on
+`[data-wide-mode]`):
+
+| Column | Result |
+| --- | --- |
+| OpenCode's own (632 px) | Stacked: View, the preview (380 px, its own width), the options; no sideways scroll |
+| 780 px | Stacked (380 + 24 + 380 px does not fit) |
+| 900 px | Side by side: options 408 px with View and Applies To at their top, preview 380 px on the right; scrolled 600 px, the preview stays 20 px from the top; hover shows the crosshair and tooltip |
+| 900 px, view width 480 px | Stacked: the preview keeps its 480 px instead of being squeezed |
+| 1200 px | Side by side, options 708 px; sticky and hover as above |
+| 1400 px, Widgets, Providers and Advanced | Native rows stretch with the column; nothing outside the panel, no sideways scroll |
+
+Not checked: Wide Mode itself in a Desktop window (the harness applies the contract's rule, not Wide Mode's
+stylesheet); the isolated Desktop.
+
+`bun run check`: TypeScript clean, 314 tests (4 new for `carryPeriods`), 0 failures; bundle 433.14 kB (gzip 131.04 kB),
+not committed.
+
 ## Detail views, graphs and hover, 2026-12-09, commit `f40c474`
 
 Branch `feat/widget-configuration`, commits `52d70fc` to `f40c474` (segment geometry, detail options, graph cards and

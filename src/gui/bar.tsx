@@ -114,10 +114,18 @@ function BarBody(props: BarProps) {
     setFitState({ shed: result.shed.length, out: result.out.length, overflow: Math.round(result.overflow) })
   }
   const [fitState, setFitState] = createSignal({ shed: 0, out: 0, overflow: 0 })
-  let fitTimer: ReturnType<typeof ledger.timeout> | undefined
+  // Once per task, after every change in it, and before the browser paints: a fit left for later (it was 30 ms) let
+  // new figures paint a frame or more unfitted, cut off at the bar's edge, before they gave way.
+  let fitQueued = false
+  let disposed = false
+  onCleanup(() => (disposed = true))
   const scheduleFit = () => {
-    fitTimer?.()
-    fitTimer = ledger.timeout(fit, 30)
+    if (fitQueued) return
+    fitQueued = true
+    queueMicrotask(() => {
+      fitQueued = false
+      if (!disposed && bar?.isConnected) fit()
+    })
   }
   // Refit only when something that changes the cells' widths changed (window, preferences, the providers and the number
   // of digits in their figures), not on every refresh: each fit re-renders the allowance cells.

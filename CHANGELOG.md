@@ -10,6 +10,9 @@
   everything again. Widgets were previously moved below 900 and 680 px whatever their size, labels and secondary
   figures were hidden below 680 px by a style rule, and the two halves of the bar could clip each other when the
   detailed layout was wider than the window.
+- The fit runs in the same task as the change that calls for it, before the browser paints. It ran 30 ms later, so new
+  figures that needed more room (a share going from 9 % to 100 % in a narrow window) were painted for a few frames cut
+  off at the bar's edge before the bar gave way.
 - Values are never cut with an ellipsis any more (long names are still shortened in the middle before they reach the
   bar), and a figure that ticks keeps the room of its widest likely value, so 9 % becoming 10 % or a countdown gaining
   a digit no longer moves the widgets beside it.
@@ -293,6 +296,19 @@
   provider and one per provider. **Reset This View's Options** and **Reset Every View's Options**.
 - The options are stored under three new optional keys, `detailOptions`, `detailDefaults` and `detailEnforced`, sparse
   like the widget options; every default draws the views as before, so existing stores need no migration.
+- Where the settings column has room for the options beside the preview at the view's own width (measured from the
+  column and the preview, not a fixed breakpoint), the options are on the left under View and the preview on the right,
+  kept in view while the options scroll; otherwise the preview sits between View and the options. The page carries
+  Wide Mode's `data-wide-mode` opt-in, so Wide Mode, when installed and on for plugin pages, may widen it; nothing
+  depends on Wide Mode, and without it the page is unchanged.
+- New figures, a changed setting or reset settings no longer show bars in place of the graphs for a moment. The preview
+  built its view again on each of them, which read the history afresh and drew each window as a bar until the read
+  returned; the cards were also built again whenever new figures arrived. Cards now keep their place by window id and
+  update in place (hover and measured width included), the preview builds its view only when another is chosen, and the
+  demonstration figures are made once a quarter hour instead of on every read.
+- A view opened again starts from the history it last read, and while its first read is on its way a window keeps the
+  graph's room, empty, instead of drawing a bar. A read that fails or leaves a window out keeps that window's graph
+  while it is still the window's current period.
 - With Developer mode on, each window's card adds its source and basis, when it was observed, its reset and period
   start, its history (samples and since when) and its pace; the tab adds a diagnostics section. Nothing else changes.
 

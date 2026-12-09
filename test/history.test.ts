@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { AllowanceWindow } from "../src/core/allowance"
-import { MAX_SAMPLES, UsageHistory, charted, parsePeriods, project } from "../src/core/history"
+import { MAX_SAMPLES, UsageHistory, carryPeriods, charted, parsePeriods, project } from "../src/core/history"
 import { TelemetryStore } from "../src/core/store"
 
 const H = 3_600_000
@@ -87,5 +87,32 @@ describe("project", () => {
     const loose = { resetsAt: t0 + 30 * H, samples: [{ at: t0, used: 10 }] }
     expect(project(loose, 12, t0 + 60_000)).toBeUndefined()
     expect(project(loose, 20, t0 + 10 * H)!.atReset).toBeCloseTo(40)
+  })
+})
+
+describe("carryPeriods", () => {
+  const H = 3_600_000
+  const period = (resetsAt: number) => ({ resetsAt, startsAt: resetsAt - 5 * H, samples: [{ at: resetsAt - 4 * H, used: 10 }] })
+  const now = 1_000 * H
+
+  test("a read with a window's period replaces the one drawn", () => {
+    const fresh = period(now + 2 * H)
+    expect(carryPeriods({ "5h": period(now + 2 * H) }, { "5h": fresh }, [{ id: "5h", resetsAt: now + 2 * H }], now)["5h"]).toBe(fresh)
+  })
+
+  test("a read without a window's period keeps the one drawn while it is the window's current period", () => {
+    const had = period(now + 2 * H)
+    // A failed read, and a reset time read a few seconds differently.
+    expect(carryPeriods({ "5h": had }, {}, [{ id: "5h", resetsAt: now + 2 * H + 3_000 }], now)["5h"]).toBe(had)
+  })
+
+  test("a period that has reset, or is not the window's, is not carried", () => {
+    expect(carryPeriods({ "5h": period(now - 1) }, {}, [{ id: "5h", resetsAt: now + 5 * H }], now)["5h"]).toBeUndefined()
+    expect(carryPeriods({ "5h": period(now + 2 * H) }, {}, [{ id: "5h", resetsAt: now + 7 * H }], now)["5h"]).toBeUndefined()
+    expect(carryPeriods({ gone: period(now + 2 * H) }, {}, [{ id: "5h", resetsAt: now + 2 * H }], now).gone).toBeUndefined()
+  })
+
+  test("the first read is taken as it is", () => {
+    expect(carryPeriods(undefined, {}, [{ id: "5h", resetsAt: now + 2 * H }], now)).toEqual({})
   })
 })

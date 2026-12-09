@@ -2,7 +2,7 @@
  * The detail views opened by clicking a widget. Each is a short list of facts, grouped, with the basis of every figure
  * stated: observed, reported by OpenCode, configured, stale or unavailable. None of them is a dashboard.
  */
-import { ErrorBoundary, For, Match, Show, Switch, createEffect, createMemo, createSignal, on, type JSX } from "solid-js"
+import { ErrorBoundary, For, Match, Show, Switch, createEffect, createMemo, createSignal, on, untrack, type JSX } from "solid-js"
 import { classifyBalance, ordered, type AllowanceWindow, type Balance } from "../core/allowance"
 import { noHistory, timeline, type Reading, type Timeline } from "../core/chart"
 import { cleanDetail } from "../core/contrib"
@@ -17,7 +17,7 @@ import { createDetailLook } from "./detail-look"
 import { ManagerRestart } from "./manager"
 import type { Env } from "./env"
 import { Gauge } from "./gauges"
-import type { Period } from "../core/history"
+import { carryPeriods, type Period } from "../core/history"
 import { Meter, ProviderMark, Row } from "./parts"
 import { CompareBars, GraphKey, PeriodGraph, Sparkline, createHover, measuredWidth, type Hover, type Series } from "./usage-chart"
 import type { ProviderView } from "./status"
@@ -42,6 +42,9 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
   const { ctx, status, t, tn, locale, prefs } = env
   const n = (value: number) => whole(value, locale())
   const look = createDetailLook(env)
+  /** The history each provider's view last read, kept while these views live, so a view opened again starts from it. */
+  const historyRead = new Map<string, Record<string, Period>>()
+  const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i])
   const demo = () => options.demo?.() === true
 
   /**
@@ -176,7 +179,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     </dl>
   )
 
-  const WindowCard = (d: { window: AllowanceWindow; id: string; period?: Period; hover?: Hover }) => {
+  const WindowCard = (d: { window: AllowanceWindow; id: string; period?: Period; pending?: boolean; hover?: Hover }) => {
     const w = () => d.window
     const state = () => env.stateOf(w(), d.id)
     const tone = () => toneOfWindow(state())
@@ -198,6 +201,8 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
         .filter(Boolean)
         .join(" · ")
     const overTime = () => ["area", "line", "columns"].includes(style()) && tl() !== undefined
+    // The first read of the history is on its way and the window can be graphed: keep the graph's room, empty.
+    const waiting = () => d.pending === true && ["area", "line", "columns"].includes(style()) && live(w(), d.id)
     const summary = () => (look.on(d.id, "summary") ? interpretation(tl(), g().left) : undefined)
     return (
       <div class="osb-win" data-tone={tone()}>
@@ -219,6 +224,11 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             <Match when={overTime()}>
               <PeriodGraph env={env} series={[series()!]} look={g()} axis="time" hover={d.hover} onRead={r => setReading(r?.[0])} label={summary() ?? env.windowName(w())} />
             </Match>
+            <Match when={waiting()}>
+              <div class="osb-graph" aria-busy="true">
+                <div class="osb-graph-area" style={{ height: `${g().height}px` }} />
+              </div>
+            </Match>
             <Match when={style() !== "sparkline" || !series()}>
               <ShareBar id={d.id} value={g().left ? 100 - w().usedPercent! : w().usedPercent!} muted={state() === "stale"} />
             </Match>
@@ -234,7 +244,7 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
             </span>
           )}
         </Show>
-        <Show when={!tl() && TIME_STYLES.includes(style()) && whyNone(w(), d.period)}>{why => <span class="osb-meta osb-why">{why()}</span>}</Show>
+        <Show when={!tl() && !d.pending && TIME_STYLES.includes(style()) && whyNone(w(), d.period)}>{why => <span class="osb-meta osb-why">{why()}</span>}</Show>
         <Show when={w().remaining !== undefined && w().limit !== undefined}>
           <span class="osb-meta">
             {t("allowance.remaining", { remaining: n(w().remaining!), limit: n(w().limit!), unit: w().unit ? t(`unit.${w().unit}`) : "" })}
@@ -458,13 +468,31 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
     const display = `allowance:${d.provider.providerID}`
     // Each window over its period, read from the server part when the view opens and when new figures arrive: the
     // history it already keeps, no request to any provider.
-    const [periods, setPeriods] = createSignal<Record<string, Period>>({})
+    // Opened again, the view starts from the history it last read, so it does not draw bars while it reads again.
+    // Undefined until the first read: the cards then keep the graph's room instead of drawing a bar for a moment.
+    const providerID = d.provider.providerID
+    const cached = historyRead.get(providerID)
+    // Only the periods still current for the windows as they are now.
+    const [read, setRead] = createSignal<Record<string, Period> | undefined>(cached && carryPeriods(cached, {}, d.provider.windows, status.now()))
+    const periods = () => read() ?? {}
+    let asked = 0
     createEffect(
       on(
         () => d.provider.observedAt,
-        () => void status.history(d.provider.providerID).then(setPeriods),
+        () => {
+          const n = ++asked
+          void status.history(providerID).then(next => {
+            // An answer to an earlier read that arrives after a later one is not drawn.
+            if (n !== asked) return
+            const kept = carryPeriods(untrack(read), next, untrack(() => d.provider.windows), status.now())
+            historyRead.set(providerID, kept)
+            setRead(kept)
+          })
+        },
       ),
     )
+    const pending = () => read() === undefined
+    const windowIds = createMemo(() => ordered(d.provider.windows).map(w => w.id), [], { equals: sameIds })
     const layout = () => String(look.dopt(display, "layout"))
     const g = () => look.graph(display)
     const charted = () => d.provider.windows.some(w => timelineOf(w, display, periods()[w.id]) !== undefined)
@@ -516,7 +544,11 @@ export function createDetails(env: Env, actions: DetailActions, contrib: Contrib
               <Compared provider={d.provider} id={display} periods={periods()} />
             </Match>
             <Match when={true}>
-              <For each={ordered(d.provider.windows)}>{w => <WindowCard window={w} id={display} period={periods()[w.id]} hover={hover()} />}</For>
+              {/* Keyed by window id, not by object: new figures update each card in place (its graph, hover and
+                  measured width stay) instead of building it again. */}
+              <For each={windowIds()}>
+                {id => <Show when={d.provider.windows.find(w => w.id === id)}>{w => <WindowCard window={w()} id={display} period={periods()[id]} pending={pending()} hover={hover()} />}</Show>}
+              </For>
             </Match>
           </Switch>
           <For each={d.provider.balances}>{b => <BalanceDetail balance={b} />}</For>

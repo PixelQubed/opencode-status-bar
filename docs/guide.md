@@ -205,9 +205,16 @@ narrow-window behaviour. A row is listed while some widget in the bar uses it.
 
 How the view a widget opens is laid out and drawn, separately from how the widget looks in the bar: an allowance can be
 a segmented bar in the bar and a filled graph in its view. Choose a **View** (each provider's allowance, then the
-built-in widgets' and contributed widgets' views); its options are listed under a preview (beside it where the page
-is wide enough). The preview is drawn by the same components as the real view, so it shows what the view will show, and
-every change applies at once to both. Point at its graphs as in the real view; its buttons do nothing.
+built-in widgets' and contributed widgets' views). The preview is drawn by the same components as the real view, at
+the view's own width, type and size, so it shows what the view will show, and every change applies at once to both.
+Point at its graphs as in the real view; its buttons do nothing.
+
+Where the settings column has room for the options beside the preview at the view's width, the options are on the left,
+under **View**, and the preview is on the right, kept in view while the options scroll. Otherwise (OpenCode's own
+settings column is narrower than that) the preview sits between **View** and the options. The page follows
+[Wide Mode](https://github.com/PixelQubed/opencode-wide-mode)'s layout contract: with Wide Mode installed and on for
+plugin pages, the page takes the width Wide Mode gives it, and the Detail View tab goes side by side. Wide Mode is not
+needed; without it the page is as wide as OpenCode makes it.
 
 The preview draws your own figures and the plugin's local history wherever there are any, tagged **Live figures**.
 Where there is nothing live to show (the settings page has no session, and a provider may not have reported yet) it is

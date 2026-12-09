@@ -609,15 +609,17 @@ body:has(.osb-bar[data-host-context="hide"]) .session-header-actions > :has(> [d
 @keyframes osb-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 @keyframes osb-pop-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes osb-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
-/* The Detail View tab: options beside the preview, the preview under them when the page is narrow. */
-/* The preview comes first: above the options in a narrow page, beside them (and kept in view) in a wide one. */
-.osb-dv-wrap { container-type: inline-size; }
-.osb-dv { display: flex; flex-flow: row-reverse wrap; gap: 16px 24px; align-items: flex-start; padding: 12px 0 4px; }
-.osb-dv-opts { flex: 1 1 320px; min-width: 0; }
+/* The Detail View tab, one grid. Where the settings column has room for the options beside the preview at the view's
+   own width (measured, gui/detail-settings.tsx), the options are on the left under the View row and the preview on the
+   right, kept in view while the options scroll. Otherwise they stack: View, the preview, the options. */
+.osb-dv { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "preview" "opts"; gap: 12px 24px; padding: 4px 0; }
+.osb-dv[data-beside] { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto 1fr; grid-template-areas: "view preview" "opts preview"; }
+.osb-dv-view { grid-area: view; min-width: 0; }
+.osb-dv-opts { grid-area: opts; min-width: 0; }
 .osb-dv-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.osb-dv-preview { flex: 1 1 340px; min-width: 0; display: grid; justify-items: center; gap: 8px; padding: 12px; border-radius: 10px; background: ${hairline(3)}; }
+.osb-dv-preview { grid-area: preview; min-width: 0; display: grid; justify-items: center; align-content: start; gap: 8px; }
+.osb-dv[data-beside] .osb-dv-preview { position: sticky; top: 12px; align-self: start; padding-top: 8px; }
 .osb-dv-preview > .osb-dv-tag { justify-self: start; }
-@container (min-width: 720px) { .osb-dv-preview { flex: 0 1 420px; position: sticky; top: 8px; } }
 .osb-dv-tag { font-size: 11px; line-height: 15px; padding: 1px 7px; border-radius: 999px; background: var(--v2-background-bg-layer-02); color: var(--v2-text-text-muted); }
 .osb-dv-tag[data-demo] { color: ${warnText}; background: color-mix(in srgb, var(--v2-state-fg-warning) 14%, transparent); }
 .osb-pop[data-static] { position: relative; z-index: auto; max-height: none; overflow: visible; animation: none; }

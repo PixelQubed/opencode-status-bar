@@ -209,4 +209,10 @@ window.osb = {
   locale: (l: string, d: "ltr" | "rtl" = "ltr") => (setLocale(l), setDir(d), (document.documentElement.dir = d)),
   measure,
   historyCalls: () => historyCalls.n,
+  /** Makes each history read take this long, as an RPC to the server part can. */
+  historyDelay: (ms: number) => void (historyCalls.delay = ms),
+  /** Emulates Wide Mode widening a page that opted in: the settings column's width, or undefined for the app's own. */
+  wide: (px?: number) => (px === undefined ? document.documentElement.style.removeProperty("--osb-h-wide") : document.documentElement.style.setProperty("--osb-h-wide", `${px}px`)),
+  /** The scene's providers as the views read them, to send them back changed (new figures arriving). */
+  providers: () => status.providers(),
 }

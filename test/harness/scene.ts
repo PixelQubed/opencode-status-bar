@@ -36,7 +36,7 @@ function sampleHistory(windows: readonly AllowanceWindow[], now: number): Record
 }
 
 /** How often the views asked for history: pointing at a graph must not ask again. */
-export const historyCalls = { n: 0 }
+export const historyCalls = { n: 0, delay: 0 }
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -163,7 +163,12 @@ export function scene() {
     setSources: async () => undefined,
     refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
     pollable: (id: string) => id === "openrouter",
-    history: async (id: string) => ((historyCalls.n += 1), sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())),
+    history: async (id: string) => {
+      historyCalls.n += 1
+      // As slow as the plugin's server part can be over RPC, when a check sets it.
+      if (historyCalls.delay > 0) await new Promise(done => setTimeout(done, historyCalls.delay))
+      return sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())
+    },
     link: () => "ready",
     capture: () => true,
     snapshotAt: () => now() - 5_000,

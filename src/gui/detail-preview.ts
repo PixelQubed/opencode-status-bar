@@ -9,6 +9,7 @@
  *
  * Pure overlay: no timers, listeners or requests of its own; a refresh pressed in the preview does nothing.
  */
+import { createMemo } from "solid-js"
 import type { AllowanceWindow } from "../core/allowance"
 import { lengthOf, type Period } from "../core/history"
 import type { ProviderView, Status } from "./status"
@@ -79,10 +80,11 @@ export type DemoStatus = Status & {
 
 export function withDemo(status: Status): DemoStatus {
   const liveProviders = () => status.providers().filter(p => p.windows.length > 0 || p.balances.length > 0)
-  const providers = () => {
-    const live = liveProviders()
-    return live.length > 0 ? status.providers() : demoProviders(status.now())
-  }
+  // Built once per quarter hour, not on every read: the views key their cards by these objects' windows, and a new
+  // set on every clock tick or setting would build them again.
+  const quarter = createMemo(() => Math.floor(status.now() / (15 * MINUTE)) * 15 * MINUTE)
+  const demo = createMemo(() => demoProviders(quarter()))
+  const providers = () => (liveProviders().length > 0 ? status.providers() : demo())
   const demoProvider = (id: string) => DEMO_PROVIDERS.includes(id) && !liveProviders().some(p => p.providerID === id)
   const model: Model = {
     id: "demo-model",

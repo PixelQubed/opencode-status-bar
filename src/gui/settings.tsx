@@ -386,7 +386,9 @@ export function SettingsView(props: {
         </For>
       </div>
 
-      <div class="osb-panels" ref={panels}>
+      {/* Wide Mode's layout contract: this page copes with a column wider than the app's own, so Wide Mode (when
+          installed, and on for plugin pages) may widen it. Without Wide Mode the attribute does nothing. */}
+      <div class="osb-panels" ref={panels} data-wide-mode="">
         <Panel id="widgets">
           <ctx.ui.SettingsSection footer={<span>{t("settings.widgets.footer")}</span>}>
             <LayoutEditor

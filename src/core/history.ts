@@ -40,6 +40,28 @@ export function lengthOf(w: Pick<AllowanceWindow, "kind" | "windowSeconds">): nu
   return KIND_MS[w.kind]
 }
 
+/**
+ * What a view draws after reading the history again: each window's period as just read, or, where the read brought
+ * none for a window (it failed, or the window is new to the server part), the period the view already had, while that
+ * is still the window's current period (not reset, its reset where the window's is). So a read never takes a graph
+ * away for a moment, and a period that has reset is never drawn against the next one.
+ */
+export function carryPeriods(
+  had: Readonly<Record<string, Period>> | undefined,
+  read: Readonly<Record<string, Period>>,
+  windows: readonly Pick<AllowanceWindow, "id" | "resetsAt">[],
+  now: number,
+): Record<string, Period> {
+  const out: Record<string, Period> = { ...read }
+  if (!had) return out
+  for (const w of windows) {
+    const p = had[w.id]
+    if (out[w.id] || !p || w.resetsAt === undefined) continue
+    if (p.resetsAt > now && Math.abs(p.resetsAt - w.resetsAt) <= SAME_RESET_MS) out[w.id] = p
+  }
+  return out
+}
+
 /** Whether a window can have history: a share, a reset time, and a period longer than a few minutes. */
 export function charted(w: AllowanceWindow): boolean {
   return w.usedPercent !== undefined && w.resetsAt !== undefined && !NO_HISTORY.has(w.kind) && (lengthOf(w) ?? Infinity) > 10 * 60_000
