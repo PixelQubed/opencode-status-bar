@@ -58,21 +58,25 @@ profile has no model, session or Git project, so only the widgets that need none
 
 Stopped afterwards: only the isolated Desktop and service.
 
-## 1.1.0 release candidate, 2026-12-08, commit `6bb4c9e`
+## 1.1.0 release candidate, 2026-12-09, commit `851723f`
 
 Branch `feat/widget-configuration`, Windows 11, Node 26.14.0, npm 11.21.3, Bun, OpenCode Desktop 2.4.5. The GUI
-bundle is rebuilt but not committed on the branch, so the package checks ran on candidate commit `96329df` (the
+bundle is rebuilt but not committed on the branch, so the package checks ran on candidate commit `8adb6e4` (the
 branch head plus the rebuilt `dist/gui-experimental.cjs`, made with `git commit-tree`; no branch or ref points at it).
 The release commit needs that bundle committed.
+
+The automated checks below ran on 2026-12-09 for `851723f`. The harness and isolated Desktop checks ran on
+2026-12-08 for `6bb4c9e`; the only change since is the segmented bar's fade, checked on its own in the harness.
+They replace the first candidate's record (`6bb4c9e`, candidate `96329df`, bundle `91d2065a…`, tarball `82deb4c6…`).
 
 Automated:
 
 | Check | Result |
 | --- | --- |
-| `bun run check` | PASS: TypeScript clean; 280 tests, 0 failures; `dist/gui-experimental.cjs` 368.87 kB (gzip 114.23 kB) |
+| `bun run check` | PASS: TypeScript clean; 281 tests, 0 failures; `dist/gui-experimental.cjs` 369.31 kB (gzip 114.38 kB) |
 | `npm audit --omit=dev`, `npm audit` | PASS: 0 vulnerabilities each; no `audit fix`, no dependency change (see security.md) |
-| Reproducible bundle | PASS: `git archive` of `96329df` into an empty folder, `npm ci --ignore-scripts`, `bun run check`: the bundle's SHA-256 `91d2065a635a82f936592d38b78f4fa77b26d5ce1ffc16b62595c21b39afdbba` equals the candidate's |
-| Pack and verify | PASS: `scripts/pack.mjs 96329df`, `scripts/verify-pack.mjs`: 60 files, version 1.1.0, dist-tag `latest`, SHA-256 `82deb4c6d66c0a2f4da063eec6b5de1249db874ba175e64c1fcf24510f2fffe2`; packing twice gives the same hash |
+| Reproducible bundle | PASS: `git archive` of `8adb6e4` into an empty folder, `npm ci --ignore-scripts`, `bun run check`: the bundle's SHA-256 `35740d2b936d913049ec16284cedfe3ef38712b0f06076e44f37141bfb2d00d8` equals the candidate's |
+| Pack and verify | PASS: `scripts/pack.mjs 8adb6e4`, `scripts/verify-pack.mjs` with the expected hash: 60 files, version 1.1.0, dist-tag `latest`, SHA-256 `2d33fd8313872495b52a1e4ae7f15978344dfc0331f144157a9d7a4e68c81184`; packing twice gives the same hash |
 | Linux | NOT RUN: the existing mechanism is `publish.yml` run by hand (publish off) on a pushed ref, and nothing was pushed |
 
 Browser harness (the real bar and settings page with Desktop 2.4.5's stylesheet, fonts and icons, headless Chromium
@@ -91,6 +95,7 @@ over CDP, scripted figures; not a Desktop window):
 | Developer mode | PASS: switching it changes nothing in the stored preferences but itself; Advanced gains Diagnostics (link, capture, data, bar) |
 | Earlier regressions (window, each widget, editor, gauges, ring, shrink) | PASS: updated for revision 6, no overflow, clipping or errors |
 | Hiding the bar | PASS: its count goes from 2 observers to 0 |
+| Segmented bar fade (2026-12-09, `851723f`) | PASS: six segments, 48 px, allowances and context window: whole segments at full strength, a part-lit one drawn across its full width at 0.23 to 0.89 by how much is lit, unlit ones track only; the estimated window's hatching fades with it; no errors |
 
 Isolated Desktop (profile `.qualification`, port 28967, the owner's Desktop and service untouched), read-only over the
 service API:
@@ -102,6 +107,7 @@ service API:
 | Settings page in the window | PASS (one background capture): the Desktop window, captured with `PrintWindow` while off-screen and not activated, showed the new description and the Widgets, Providers and Advanced tabs with the layout editor |
 | Rendered interaction in the window (Overrides, locks, widget boxes, gauges, multi-window, narrow and wide, zoom, themes, reduced motion, preview, cleanup) | NOT CHECKED: an off-screen window stops repainting (Chromium treats it as occluded), the packaged Desktop ignores remote debugging, and driving the window on screen would interfere with the owner's desktop. Needs the owner's go-ahead for an on-screen pass or a relaunch with occlusion tracking off |
 | Updater | The profile had downloaded Desktop 2.4.6 into its own updater folder; the installer (277 MB) was deleted so a restart-to-update cannot run an installer that closes every Desktop |
+| Owner review (2026-12-09) | The isolated Desktop was started again with `scripts/isolated-desktop.ps1 start` and left open on screen for the owner to inspect; its log shows the plugin loaded from this worktree |
 | README captures | NOT RECAPTURED: `hero.png`, `allowance-detail.png` and `settings-bar.png` show 1.0's detail and settings and need a native capture. The bar captures come from main (`882f273`, 1.0 code); 1.1.0 keeps the default look, but they were not recaptured or compared |
 
 ## 1.1.0, 2026-12-08, worktree `feat/widget-configuration`
