@@ -13,8 +13,10 @@ From left to right:
   balance.
 - **Context window**, last, after a divider: how full the model's context window is, as a ring and a percentage.
 
-Providers that have not reported anything are left out until they do, so the bar never shows a placeholder for a
-provider it cannot read. Model, tokens, activity and seven more widgets are off by default (see Widgets).
+An allowance appears once its provider reports it. If an agent's gauge is missing on first use, see
+[how to establish the usage link in OpenCode](install.md#first-use).
+
+Model, tokens, activity and seven more widgets are off by default (see Widgets).
 
 ## Allowances: gauges, logos and names
 
@@ -269,9 +271,9 @@ the preview is live or demonstration and the view's stored options.
 - A box per provider: whether it is reporting, when it last updated, or why it has no usage, and a switch that shows
   or hides it. Opened, it has its **Display Name** and **Icon** (its own logo by default, any of OpenCode's provider
   logos, its initial or a host icon).
-- **Usage Sources**: **Automatically Retrieve Provider Usage** (on), **Refresh Usage Now**, and the local
-  integrations that apply (the Antigravity plugin's cooldown). The section says how usage is read; an error that needs
-  you, such as the server part not answering, is shown here with what to do.
+- **Usage Sources** includes **Automatically Retrieve Provider Usage**, **Automatically Retrieve CLI Usage** and
+  **Refresh Usage Now**, plus any applicable local sources. Both automatic switches are on for new installations.
+  Each source shows how its usage is read and what to do if it needs attention.
 
 ### Advanced
 
@@ -294,14 +296,18 @@ become Size, Padding and Font in Overrides, unlocked.
 
 Install the plugin and it shows whatever reliable usage information your existing OpenCode setup can provide: no
 extra accounts, no extra sign-ins, no extra keys and no model requests. One telemetry service in the plugin's server
-part gathers it. There are three kinds of source, and model inference is never one of them:
+part gathers it. It can use the following sources.
 
 - **Passive observation** of what OpenCode already receives:
   - response headers and WebSocket frames of model requests OpenCode makes anyway: Anthropic unified and API rate
     limits, ChatGPT plan windows, OpenAI-style `x-ratelimit-*`, and throttles;
-  - Claude subscription windows from the Claude agent's own session events, which OpenCode records with each step.
-- **Local retrieval**: OpenCode Go meters and Console budgets from OpenCode's own usage route while signed in, and
-  Antigravity cooldowns from the Antigravity ACP plugin's local state while one of its models is routed.
+  - Claude subscription windows from completed OpenCode Claude Agent steps, when the event contains figures.
+- **Local retrieval** uses the selected server's cache and usage route for signed-in OpenCode Go and Console. The
+  cache can preview a workspace while the bar waits for a confirmed reading. Windows and projects share eligible
+  refreshes for the same Console connection. Antigravity ACP provides its own cooldown while a model is routed.
+- **CLI usage** comes from the Codex and Antigravity CLIs' read-only commands, or the optional Claude Code status
+  line bridge. The *Codex CLI* and *Antigravity CLI* entries use the tools' own sign-ins. Codex keeps named pools
+  distinct, and Antigravity can show a remaining count even when a percentage is unavailable.
 - **Authorised usage requests** (Automatically Retrieve Provider Usage, on by default): for OpenRouter, DeepSeek,
   Moonshot, Vercel AI Gateway and OpenCode Go, when OpenCode holds an API key for them, the provider's own documented
   usage or balance address, asked with that key every 5 to 15 minutes. A provider set to a custom address is skipped,
@@ -310,24 +316,35 @@ part gathers it. There are three kinds of source, and model inference is never o
 **Other plugins** can publish figures through the telemetry contract: they are labelled with the plugin's name, never
 replace an observed figure, and lapse unless republished.
 
-One scheduler paces every source that has to ask: one request at a time, per-source intervals, backoff after
+Status Bar paces active reads with per-source intervals, backoff after
 failures, a provider's `retry-after` always honoured, a pause when no window has looked for 15 minutes, and "Refresh"
 at most once a minute. A failing source affects only itself.
 
-Figures are kept per account: switching the OpenCode credential for a provider shows that account's figures and
-re-reads them. Full detail: [telemetry.md](telemetry.md) and the compatibility matrix in
-[providers.md](providers.md).
+Figures stay with the account and allowance scope that supplied them. Where several scopes are available, choose one
+in the provider's detail view. An unverified reading can show current values. Only readings with a verified identity
+and scope enter account graphs. With Developer Mode on, Diagnostics shows counts of earlier records kept for review.
+[Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
+
+### Claude Agent in OpenCode
+
+Use the Claude Agent in an OpenCode chat to receive usage from its completed steps. A step can report a limit state
+and reset even when it omits a percentage. Where OpenCode omits the account, the figure stays unverified. An on-demand
+Claude read is unavailable in Status Bar.
+
+### An existing Claude Code status line
+
+For standalone Claude Code, open **Settings → Status bar → Providers → Usage Sources** and use **Show command** on
+**Claude Code Status Line**. Add the command to Claude Code's `statusLine`. Add `--then` followed by your existing
+command if you want to keep it. The source shows the last confirmed invocation, delivery and figure observation.
+It distinguishes an unconfirmed invocation, missing numerical fields, redisplay and failed writes. For a recognised
+1.1.1 writer, choose **Upgrade writer**. Keep using the command already configured in Claude Code. On Windows the
+writer path must be safe to quote. A path containing `%` or `!` prevents Status Bar from preparing that command.
 
 ## Privacy
 
-The plugin sends nothing anywhere except the usage requests above, each to the provider whose key OpenCode already
-holds. It runs no program of its own except, when the branch widget is asked for commits ahead and behind, two
-read-only local Git commands. It has no analytics, no update check of its own and no remote configuration. It reads
-response headers and rate-limit frames, never response bodies, prompts or replies. It uses a provider key only in the
-server part, for that provider's own usage address, and never stores, logs, exports or shows it, Developer mode
-included. What other plugins can read through the telemetry contract is normalised figures only: no credential,
-account id, provider response text or settings. Its stored state (preferences, the figures it has seen and their
-recent history) stays in OpenCode's own storage on your machine.
+Status Bar uses OpenCode's authenticated client for native usage and supported provider APIs. It reads model response headers, selected frame fields and session events. For CLI allowances it can start the installed Codex app-server or Antigravity usage command under the server user's existing environment. Git checks use local read-only commands. [Telemetry sources](telemetry.md)
+
+Provider keys stay with their server-side integration. Other plugins can read normalised figures and opaque account keys. Preferences and recent history live in the selected server's OpenCode storage. For a remote server, its CLI installations, authentication and plugin state determine the available figures.
 
 ## Compatibility and limits
 
@@ -338,6 +355,7 @@ recent history) stays in OpenCode's own storage on your machine.
   ([decision record](decisions/0002-bar-placement.md)).
 - Tested on Windows. On Linux only the unit tests and the package build run. What was verified, and how, is in
   [qualification.md](qualification.md).
-- ChatGPT and Claude plan reads rely on interfaces their vendors do not publish for plugins; they may change.
+- The older Codex sign-in's response fields and the Claude Agent's step metadata may change. The coverage and limits
+  for each sign-in are in the [provider matrix](providers.md).
 - Not verified on screen: a live session's model, token and context figures (the qualification profile has no model
   credentials).

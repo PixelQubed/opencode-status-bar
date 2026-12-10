@@ -38,7 +38,13 @@ function sampleHistory(windows: readonly AllowanceWindow[], now: number): Record
 
 /** How often the views asked for history: pointing at a graph must not ask again. `without`: window ids the server part
  *  has recorded nothing for, as for a window not seen since history began. */
-export const historyCalls = { n: 0, delay: 0, without: new Set<string>() }
+interface HistoryRequest {
+  readonly id: number
+  readonly providerID: string
+  readonly accountKey: string
+  completedAt?: number
+}
+export const historyCalls = { n: 0, delay: 0, without: new Set<string>(), requests: [] as HistoryRequest[] }
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -68,7 +74,7 @@ export interface Scene {
 /** The coding-agent CLIs as found on a machine with Codex and Antigravity signed in and Claude Code installed. */
 export const cliSources = (now: number): SourceHealth[] => [
   { id: "cli:codex", tier: "tool", providerID: "cli-codex", state: "ok", reason: "ok", detail: "v0.174.0", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
-  { id: "cli:antigravity", tier: "tool", providerID: "antigravity-acp", state: "ok", reason: "ok", detail: "v1.5.27", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
+  { id: "cli:antigravity", tier: "tool", providerID: "cli-antigravity", state: "ok", reason: "ok", detail: "v1.5.27", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
   { id: "cli:claude-code", tier: "tool", providerID: "cli-claude-code", state: "none", reason: "bridge-off", at: now - MIN, nextAt: now + MIN },
 ]
 /** The command the server part prepares for the Claude Code bridge: a long, real-looking path. */
@@ -175,6 +181,8 @@ export function scene() {
     providers: () => s().providers,
     seenOf: () => undefined,
     serverCurrent: () => true,
+    routeEpoch: () => 1,
+    legacyHistory: () => undefined,
     sources: () => s().sources,
     sourceSettings: () => s().sourceSettings,
     // As the server part does: the switches change, and a CLI switched off shows as off.
@@ -195,18 +203,26 @@ export function scene() {
     },
     refresh: async () => new Promise<void>(done => setTimeout(done, 300)),
     pollable: (id: string) => id === "openrouter",
-    history: async (id: string) => {
-      historyCalls.n += 1
-      // As slow as the plugin's server part can be over RPC, when a check sets it.
-      if (historyCalls.delay > 0) await new Promise(done => setTimeout(done, historyCalls.delay))
-      const periods = sampleHistory(s().providers.find(p => p.providerID === id)?.windows ?? [], now())
+    history: async (id: string, accountKey = "") => {
+      const first = s().providers.find(p => p.providerID === id)
+      const scope = first && [first, ...(first.otherScopes ?? [])].find(p => p.providerID === id && p.accountKey === accountKey)
+      const periods = sampleHistory(scope?.windows ?? [], now())
       for (const w of historyCalls.without) delete periods[w]
+      // Bind the answer when requested. Delivering it later must never pick up the newly selected account or data.
+      const request: HistoryRequest = { id: ++historyCalls.n, providerID: id, accountKey }
+      historyCalls.requests.push(request)
+      if (historyCalls.requests.length > 32) historyCalls.requests.shift()
+      const delay = historyCalls.delay
+      if (delay > 0) await new Promise(done => setTimeout(done, delay))
+      request.completedAt = performance.now()
       return periods
     },
     link: () => "ready",
     capture: () => true,
     snapshotAt: () => now() - 5_000,
     usageSynced: () => true,
+    nativeUsageHint: () => undefined,
+    nativeUsageUnavailable: () => undefined,
     reload: async () => undefined,
     refreshOpencode: () => undefined,
     refreshOpencodeOnOpen: () => undefined,

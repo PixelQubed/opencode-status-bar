@@ -4,10 +4,11 @@
  * code against the installed CLIs.
  */
 import { spawn } from "node:child_process"
-import { accessSync, constants, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { createHash, randomUUID } from "node:crypto"
+import { accessSync, closeSync, constants, copyFileSync, fstatSync, lstatSync, mkdirSync, opendirSync, openSync, readSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, isAbsolute, join } from "node:path"
-import { BRIDGE_FILE, BRIDGE_MAX_BYTES, BRIDGE_SCRIPT, CLI_BINARIES, CLI_TIMEOUT_MS, claudeBridgeScript, type CliID } from "./core/cli"
+import { BRIDGE_FILE, BRIDGE_LOCK, BRIDGE_MAX_BYTES, BRIDGE_RECEIPT_FILE, BRIDGE_SCRIPT, CLI_BINARIES, CLI_TIMEOUT_MS, claudeBridgeScript, parseBridge, parseBridgeReceipt, type BridgeDiagnostics, type BridgeInspection, type CliID } from "./core/cli"
 import type { ServiceDeps } from "./telemetry/service"
 
 /** A regular file that can be run (on Windows, any file that exists: execute permission is not recorded there). */
@@ -99,21 +100,145 @@ export const run: ServiceDeps["run"] = (file, args, env, io) =>
 
 /** Where the Claude Code bridge and the figures it writes live: this plugin's own state folder. */
 const bridgeDir = () => join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "opencode-status-bar")
-export const bridge: ServiceDeps["bridge"] = {
-  read: async () => {
-    try {
-      const file = join(bridgeDir(), BRIDGE_FILE)
-      if (statSync(file).size > BRIDGE_MAX_BYTES) return "x".repeat(BRIDGE_MAX_BYTES + 1)
-      return readFileSync(file, "utf8")
-    } catch {
-      return undefined
-    }
-  },
-  prepare: async () => {
-    mkdirSync(bridgeDir(), { recursive: true })
-    const script = join(bridgeDir(), BRIDGE_SCRIPT)
-    writeFileSync(script, claudeBridgeScript())
-    return `node "${script.replace(/\\/g, "/")}"`
-  },
+
+const LEGACY_WRITER = "75653286718bf85f7850dd8f2f9b9b69fa28f9cd959ece31c58cedeb6a41fccd"
+const currentWriter = claudeBridgeScript()
+const BRIDGE_LOCK_GRACE_MS = 30_000
+type ReadBridgeFile = { state: "missing" | "unreadable" } | { state: "readable"; text: string }
+
+function readBridgeFile(file: string): ReadBridgeFile {
+  let fd: number | undefined
+  try {
+    if (!lstatSync(file).isFile()) return { state: "unreadable" }
+    fd = openSync(file, "r")
+    if (!fstatSync(fd).isFile()) return { state: "unreadable" }
+    const buffer = Buffer.alloc(BRIDGE_MAX_BYTES + 1)
+    const length = readSync(fd, buffer, 0, buffer.length, 0)
+    return length > BRIDGE_MAX_BYTES ? { state: "unreadable" } : { state: "readable", text: buffer.toString("utf8", 0, length) }
+  } catch (error) {
+    return { state: (error as NodeJS.ErrnoException).code === "ENOENT" ? "missing" : "unreadable" }
+  } finally {
+    if (fd !== undefined) try { closeSync(fd) } catch { /* The result only concerns the bytes read. */ }
+  }
 }
+
+function writerState(file: ReadBridgeFile): BridgeDiagnostics["writer"] {
+  if (file.state !== "readable") return file.state
+  if (file.text === currentWriter) return "current"
+  return createHash("sha256").update(file.text).digest("hex") === LEGACY_WRITER ? "legacy" : "unrecognised"
+}
+
+function bridgeCommand(script: string): string {
+  if (!isAbsolute(script) || /[\u0000-\u001f]/.test(script)) throw new Error("The bridge path is not an absolute command path")
+  if (process.platform === "win32") {
+    if (/["%!]/.test(script)) throw new Error("The bridge path cannot be quoted safely")
+    return `node "${script.replace(/\\/g, "/")}"`
+  }
+  return `node "${script.replace(/["\\$`]/g, "\\$&")}"`
+}
+
+type BridgeLock = { state: "recoverable"; marker: string } | { state: "unresolved" }
+
+function abandonedBridgeLock(directory: string): BridgeLock | undefined {
+  const path = join(directory, BRIDGE_LOCK)
+  try {
+    const stat = lstatSync(path)
+    if (!stat.isDirectory()) return { state: "unresolved" }
+    if (Date.now() - stat.mtimeMs <= BRIDGE_LOCK_GRACE_MS) return undefined
+    const dir = opendirSync(path)
+    let owner
+    try {
+      owner = dir.readSync()
+      if (!owner?.isFile() || dir.readSync() !== null) return { state: "unresolved" }
+    } finally {
+      dir.closeSync()
+    }
+    const match = /^owner-(\d{1,10})-[0-9a-f-]{36}$/.exec(owner.name)
+    if (!match || Number(match[1]) === 0) return { state: "unresolved" }
+    try {
+      // Signal zero checks existence. A live or inaccessible process still owns this marker.
+      process.kill(Number(match[1]), 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return { state: "recoverable", marker: join(path, owner.name) }
+    }
+    return { state: "unresolved" }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : { state: "unresolved" }
+  }
+}
+
+function recoverBridgeLock(directory: string) {
+  const lock = abandonedBridgeLock(directory)
+  if (!lock || lock.state !== "recoverable") return
+  try {
+    // The process is gone. Only the caller that removes its unique marker may remove the directory.
+    unlinkSync(lock.marker)
+    rmdirSync(join(directory, BRIDGE_LOCK))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+  }
+}
+
+type ClaudeBridge = ServiceDeps["bridge"] & {
+  inspect(): Promise<BridgeInspection>
+}
+
+export function createClaudeBridge(directory: () => string): ClaudeBridge {
+  return {
+    read: async () => {
+      const file = readBridgeFile(join(directory(), BRIDGE_FILE))
+      return file.state === "readable" ? file.text : file.state === "unreadable" ? "" : undefined
+    },
+    inspect: async () => {
+      const dir = directory()
+      const file = readBridgeFile(join(dir, BRIDGE_FILE))
+      const text = file.state === "readable" ? file.text : undefined
+      const sample = text !== undefined && parseBridge(text).reason === "unreadable" ? "unreadable" : file.state
+      const diagnostic = readBridgeFile(join(dir, BRIDGE_RECEIPT_FILE))
+      const value = diagnostic.state === "readable" ? parseBridgeReceipt(diagnostic.text) : undefined
+      const lock = abandonedBridgeLock(dir)
+      let command: string | undefined
+      try { command = bridgeCommand(join(dir, BRIDGE_SCRIPT)) } catch { /* An unreadable command path cannot be verified. */ }
+      return {
+        text,
+        command,
+        diagnostics: {
+          writer: writerState(readBridgeFile(join(dir, BRIDGE_SCRIPT))),
+          sample,
+          receipt: value ? { state: "readable", value } : { state: diagnostic.state === "missing" ? "missing" : "unreadable" },
+          ...(lock ? { lock: lock.state } : {}),
+        },
+      }
+    },
+    /** Only the explicit user action calls prepare. Leave custom or uninspectable scripts in place. */
+    prepare: async (expectedCommand?: string) => {
+      const dir = directory()
+      const script = join(dir, BRIDGE_SCRIPT)
+      const command = bridgeCommand(script)
+      if (expectedCommand !== undefined && expectedCommand !== command) throw new Error("The saved bridge command belongs to another state folder")
+      const before = writerState(readBridgeFile(script))
+      if (before === "current") {
+        recoverBridgeLock(dir)
+        return command
+      }
+      if (before !== "missing" && before !== "legacy") throw new Error("The existing bridge script is not a recognised generated writer")
+
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const temp = script + ".tmp-" + randomUUID()
+      try {
+        writeFileSync(temp, currentWriter, { flag: "wx", mode: 0o600 })
+        const matched = writerState(readBridgeFile(script))
+        if (matched === "current") return command
+        if (matched !== before) throw new Error("The bridge writer changed during preparation")
+        if (matched === "missing") copyFileSync(temp, script, constants.COPYFILE_EXCL)
+        else renameSync(temp, script)
+        return command
+      } finally {
+        try { unlinkSync(temp) } catch { /* The destination is already installed or the operation failed. */ }
+      }
+    },
+  }
+}
+
+export const bridge = createClaudeBridge(bridgeDir)
 

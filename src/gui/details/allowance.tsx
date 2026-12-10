@@ -139,7 +139,7 @@ export function createAllowanceViews(scope: DetailScope) {
     const providerID = d.provider.providerID
     // What was read is this provider's history as of the accounts its figures are of: a switch of account never draws
     // the other account's periods, and switching back starts from what was read of that one.
-    const whose = () => `${providerID}\u0001${d.provider.accountKey}`
+    const whose = () => JSON.stringify([status.routeEpoch(), providerID, d.provider.accountKey])
     // Only the periods still current for the windows as they are now.
     const seed = (key: string): HistoryRead | undefined => {
       const cached = historyRead.get(key)
@@ -172,16 +172,19 @@ export function createAllowanceViews(scope: DetailScope) {
       on(
         () => [d.provider.observedAt, whose()] as const,
         ([observedAt, key]) => {
+          const n = ++asked
           const had = untrack(mine)
           if (untrack(read) !== had) setRead(had)
           // Read already for these figures (the view opened again, its tab shown again): nothing new to read. A read
           // that found nothing is tried again, in case the server part was not answering.
-          if (had && observedAt !== undefined && had.observedAt === observedAt && Object.keys(had.periods).length > 0) return
-          const n = ++asked
+          if (had && observedAt !== undefined && had.observedAt === observedAt && Object.keys(had.periods).length > 0) {
+            setReading(false)
+            return
+          }
           setReading(true)
-          void status.history(providerID).then(next => {
+          void status.history(providerID, d.provider.accountKey).then(next => {
             // An answer to an earlier read that arrives after a later one is not drawn.
-            if (n !== asked) return
+            if (n !== asked || whose() !== key) return
             setReading(false)
             const before = untrack(read)
             const kept: HistoryRead = { key, observedAt, periods: carryPeriods(before?.key === key ? before.periods : undefined, next, untrack(() => d.provider.windows), status.now()) }
@@ -222,6 +225,7 @@ export function createAllowanceViews(scope: DetailScope) {
           </Show>
           <div class="osb-head-text">
             <h2>{d.provider.name}</h2>
+            <Show when={d.provider.unverified}><p class="osb-meta">{t("allowance.unverified")}</p></Show>
             <Show when={d.provider.account || d.provider.contributor}>
               <p class="osb-meta">
                 {[d.provider.account ? t("allowance.account", { account: d.provider.account }) : "", d.provider.contributor ? t("allowance.contributor", { name: d.provider.contributor }) : ""].filter(Boolean).join(" · ")}
@@ -236,6 +240,22 @@ export function createAllowanceViews(scope: DetailScope) {
             />
           </Show>
         </div>
+        <Show when={!demo() && d.provider.providerID === OPENCODE_PROVIDER && !d.provider.windows.length && status.nativeUsageHint()}>
+          {hint => (
+            <div class="osb-note">
+              <p>{t("allowance.cache.workspace", { workspace: hint().workspace })}</p>
+              <For each={hint().meters}>{meter => (
+                <p>{t(`kind.${meter.kind}`)} · {t("allowance.used", { value: new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(meter.usedPercent / 100) })}</p>
+              )}</For>
+              <For each={hint().budgets}>{budget => (
+                <p>{t("kind.budget")} · {budget.label} · {t("allowance.cache.budget", { spent: money(budget.spent, "usd", locale()), limit: money(budget.limit, "usd", locale()) })}</p>
+              )}</For>
+            </div>
+          )}
+        </Show>
+        <Show when={!demo() && d.provider.providerID === OPENCODE_PROVIDER && status.nativeUsageUnavailable()}>
+          {reason => <p class="osb-note">{t(`allowance.native.${reason()}`)}</p>}
+        </Show>
         <Show
           when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}
@@ -293,11 +313,22 @@ export function createAllowanceViews(scope: DetailScope) {
       // The provider as last found. When the providers change (on the first figures, say), the graphs inside can update
       // before this <Show> drops a provider that has gone; they then read the last figures, not a stale accessor (which
       // fails the whole settings page). The <Show> still turns to the fallback once the provider has gone.
+      const choices = createMemo(() => {
+        const first = found()
+        return first ? [first, ...(first.otherScopes ?? [])] : []
+      })
+      const [selected, select] = createSignal<string>()
+      const active = () => choices().find(p => p.accountKey === selected()) ?? choices()[0]
       let last: ProviderView | undefined
-      const held = createMemo(() => (last = found() ?? last))
+      const held = createMemo(() => (last = active() ?? last))
       return (
-        <Show when={found()} fallback={<p class="osb-note">{t("allowance.none")}</p>}>
-          {(_: () => ProviderView) => <AllowanceDetail provider={held()!} />}
+        <Show when={active()} fallback={<p class="osb-note">{t("allowance.none")}</p>}>
+          <Show when={choices().length > 1}>
+            <ctx.ui.Select<string> label={t("allowance.scopeSelector")} value={active()!.accountKey}
+              options={choices().map((p, index) => ({ value: p.accountKey, label: [p.account ?? p.contributor, t("allowance.scopeNumber", { count: index + 1 })].filter(Boolean).join(" · ") }))}
+              onChange={select} />
+          </Show>
+          <AllowanceDetail provider={held()!} />
         </Show>
       )
     },

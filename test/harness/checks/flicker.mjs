@@ -57,12 +57,100 @@ async function switches(page) {
   return out
 }
 
+const scopeState = `(() => {
+  const view = document.querySelector('.osb-pop')
+  const select = view?.querySelector('select[aria-label="Usage scope"]')
+  const card = view?.querySelector('.osb-win')
+  const path = card?.querySelector('.osb-graph-line')?.getAttribute('d') ?? null
+  return { key: select?.value ?? null, options: [...(select?.options ?? [])].map(o => [o.value, o.textContent]),
+    busy: !!card?.querySelector('.osb-graph[aria-busy]'), firstY: path?.split(',')[1]?.split('H')[0] ?? null }
+})()`
+const requests = "import('/scene.ts').then(scene => scene.historyCalls.requests)"
+const selectScope = key => `(() => {
+  const select = document.querySelector('.osb-pop select[aria-label="Usage scope"]')
+  select.value = ${JSON.stringify(key)}
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+})()`
+const changeScopeFigure = (key, share) => `(() => {
+  const change = p => p.accountKey !== ${JSON.stringify(key)} ? p : {
+    ...p, observedAt: p.observedAt + 2000,
+    windows: p.windows.map(w => w.id === '5h' ? { ...w, observedAt: w.observedAt + 2000, usedPercent: ${share} } : w),
+  }
+  osb.set({ providers: osb.providers().map(p => p.providerID !== 'anthropic' ? p : { ...change(p), otherScopes: p.otherScopes.map(change) }) })
+})()`
+
+/** The scope selector in the real bar popover, with synthetic delayed replies that keep their dispatch binding. */
+async function scopedHistory(page, url, failures) {
+  await load(page, url, { prefs: { detailOptions: { allowance: { layout: "cards", graph: "line" } } }, historyDelay: 400 })
+  await page.eval(`(() => {
+    const providers = osb.providers()
+    const anthropic = providers.find(p => p.providerID === 'anthropic')
+    const fixture = (accountKey, share) => ({ ...anthropic, accountKey, account: 'Shared fixture',
+      windows: anthropic.windows.map(w => ({ ...w, usedPercent: w.id === '5h' ? share : w.usedPercent })) })
+    osb.set({ providers: providers.map(p => p === anthropic ? { ...fixture('scope-a', 22), otherScopes: [fixture('scope-b', 74)] } : p) })
+  })()`)
+  await openAllowance(page)
+  await page.waitFor(`(${scopeState}).key === 'scope-a' && (${scopeState}).firstY !== null`)
+  const a = await page.eval(scopeState)
+  if (JSON.stringify(a.options) !== JSON.stringify([["scope-a", "Shared fixture · Scope 1"], ["scope-b", "Shared fixture · Scope 2"]])) {
+    failures.push(`scoped popover: duplicate account labels did not get distinct choices (${JSON.stringify(a.options)})`)
+  }
+
+  const secondaryPending = await page.eval(`(() => { ${selectScope("scope-b")}; return ${scopeState} })()`)
+  if (secondaryPending.key !== "scope-b" || !secondaryPending.busy || secondaryPending.firstY !== null) failures.push("scoped popover: the secondary scope showed another scope's graph while loading")
+  await page.waitFor(`(${scopeState}).key === 'scope-b' && (${scopeState}).firstY !== null`)
+  const b = await page.eval(scopeState)
+  if (b.firstY === a.firstY) failures.push("scoped popover: the secondary scope rendered the primary scope's recorded series")
+
+  await page.eval(selectScope("scope-a"))
+  await page.waitFor(`(${scopeState}).key === 'scope-a' && (${scopeState}).firstY === ${JSON.stringify(a.firstY)}`)
+
+  const before = await page.eval("osb.historyCalls()")
+  await page.eval(`osb.historyDelay(1800); ${changeScopeFigure("scope-b", 98)}; ${selectScope("scope-b")}`)
+  await page.waitFor(`${requests}.then(reads => reads.some(r => r.id > ${before} && r.providerID === 'anthropic' && r.accountKey === 'scope-b' && !r.completedAt))`)
+  const olderB = (await page.eval(requests)).find(r => r.id > before && r.providerID === "anthropic" && r.accountKey === "scope-b").id
+
+  await page.eval(`osb.historyDelay(80); ${changeScopeFigure("scope-a", 44)}; ${selectScope("scope-a")}`)
+  await page.waitFor(`${requests}.then(reads => reads.some(r => r.id > ${olderB} && r.providerID === 'anthropic' && r.accountKey === 'scope-a' && r.completedAt))`)
+  const settled = await page.eval(scopeState)
+  if (settled.key !== "scope-a" || settled.firstY === null || settled.firstY === a.firstY || settled.firstY === b.firstY) {
+    failures.push("scoped popover: the new primary-scope history did not render after switching back")
+  }
+
+  await page.eval(`(() => {
+    const capture = { frames: [], running: true, startedAt: performance.now() }
+    window.__scopeFrames = capture
+    const tick = () => {
+      if (!capture.running) return
+      const frame = ${scopeState}
+      capture.frames.push([frame.key, frame.firstY])
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })()`)
+  await page.waitFor(`${requests}.then(reads => reads.some(r => r.id === ${olderB} && r.completedAt))`)
+  await page.sleep(100)
+  const reads = (await page.eval(requests)).filter(r => r.providerID === "anthropic")
+  const late = reads.find(r => r.id === olderB)
+  const latest = reads.find(r => r.id > olderB && r.accountKey === "scope-a")
+  const { frames, startedAt, stoppedAt } = await page.eval("(() => { window.__scopeFrames.running = false; return { ...window.__scopeFrames, stoppedAt: performance.now() } })()")
+  if (latest?.completedAt === undefined || !(late?.completedAt > latest.completedAt)) failures.push("scoped popover: the delayed secondary reply did not arrive after the new primary reply")
+  if (!(late?.completedAt >= startedAt && late?.completedAt <= stoppedAt)) failures.push("scoped popover: frame recording did not cover the delayed reply")
+  if (frames.length === 0 || frames.some(([key, y]) => key !== "scope-a" || y !== settled.firstY)) failures.push("scoped popover: the late secondary response altered a frame of the primary graph")
+  return { initial: a, secondaryPending, secondary: b, settled, reads, frames: frames.length }
+}
+
 export default {
   name: "flicker",
   description: "No bar in place of a graph, no rebuilt view and no other period's history while figures, the clock, settings or the account change, or an allowance resets",
   async run(page, ctx) {
     const results = {}
     const failures = []
+    try {
+      results.scopedHistory = await scopedHistory(page, ctx.url, failures)
+    } catch (error) {
+      failures.push(`scoped popover: ${error.message}`)
+    }
     for (const layout of LAYOUTS) {
       const prefs = layout === "cards" ? undefined : { detailOptions: { allowance: { layout } } }
       // The bar's own view, from opening it.

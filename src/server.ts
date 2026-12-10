@@ -10,6 +10,7 @@ import { Plugin } from "@opencode/plugin"
 import { createHash } from "node:crypto"
 import { binary, bridge, run, stamp } from "./cli-host"
 import { json } from "./core/json"
+import { registerNativeUsage } from "./native-usage-server"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 import { GitSyncCache, acceptableDirectory, readGitSync } from "./core/git-sync"
 import { TelemetryService, type Connection, type ServiceDeps } from "./telemetry/service"
@@ -23,11 +24,19 @@ export default Plugin.define({
     const capture = ctx.options.capture !== false
     let emit: (revision: number) => void = () => undefined
 
-    const connection = (c: Awaited<ReturnType<typeof ctx.integration.connection.active>>): Connection | undefined =>
-      !c ? undefined : c.type === "credential" ? { type: "credential", id: c.id, label: c.label, method: c.method } : { type: "env", name: c.name }
+    type HostConnection = NonNullable<Awaited<ReturnType<typeof ctx.integration.connection.active>>>
+    const handles = new WeakMap<Connection, HostConnection>()
+    const connection = (value: HostConnection): Connection => {
+      const handle: Connection = Object.freeze(value.type === "credential"
+        ? { type: "credential", id: value.id, label: value.label, method: value.method }
+        : { type: "env", name: value.name })
+      handles.set(handle, Object.freeze({ ...value }))
+      return handle
+    }
 
     const service = new TelemetryService(
       {
+        location: ctx.location.directory,
         load: key => ctx.storage.get(key),
         save: async (key, value) => void (await ctx.storage.set(key, value as never)),
         providers: async () =>
@@ -36,14 +45,21 @@ export default Plugin.define({
             return { id: p.id, integrationID: p.integrationID, activation: p.activation, baseURL: settings.baseURL ?? settings.baseUrl }
           }),
         integrations: async () => (await ctx.integration.list()).data.map(i => ({ id: i.id, connections: i.connections.length })),
-        active: async integrationID => connection(await ctx.integration.connection.active(integrationID)),
-        // Resolved from OpenCode's own store inside the server part; it goes nowhere but the documented endpoint.
-        secret: async integrationID => {
+        active: async integrationID => {
           const active = await ctx.integration.connection.active(integrationID)
-          if (!active) return undefined
-          const value = await ctx.integration.connection.resolve(active)
+          return active ? connection(active) : undefined
+        },
+        // Resolved from OpenCode's own store inside the server part; it goes nowhere but the documented endpoint.
+        secret: async (_integrationID, captured) => {
+          const handle = handles.get(captured)
+          if (!handle) return undefined
+          const value = await ctx.integration.connection.resolve(handle)
           if (!value) return undefined
-          return value.type === "key" ? { type: "key", secret: value.key } : { type: value.type }
+          if (value.type !== "key") return { type: value.type }
+          const origin = typeof value.metadata?.server === "string" ? URL.parse(value.metadata.server)?.origin : "https://opencode.ai"
+          const nativeConsoleKey = typeof value.metadata?.orgID === "string" && value.metadata.orgID.length > 0
+            && (origin === "https://opencode.ai" || origin === "https://console.opencode.ai")
+          return { type: "key", secret: value.key, nativeConsoleKey }
         },
         fetch: (url, init) => fetch(url, init),
         binary,
@@ -82,9 +98,13 @@ export default Plugin.define({
       },
       history: async input => {
         const providerID = isObj(input) ? input.providerID : undefined
-        return typeof providerID === "string" && providerID.length > 0 && providerID.length <= 200 ? json(service.history(providerID)) : {}
+        const accountKey = isObj(input) ? input.accountKey : undefined
+        return typeof providerID === "string" && providerID.length > 0 && providerID.length <= 200 &&
+          (accountKey === undefined || (typeof accountKey === "string" && accountKey.length > 0 && accountKey.length <= 400))
+          ? json(service.history(providerID, accountKey)) : {}
       },
-      report: async input => ({ accepted: service.report(input) }),
+      report: async input => ({ accepted: isObj(input) && input.kind === "opencode-usage" && input.freshness === "refreshed"
+        ? await service.reportBoundNative(input) : service.report(input) }),
       telemetry: async () => json(service.telemetry()),
       publish: async input => service.publish(input),
       withdraw: async input => service.withdraw(input),
@@ -102,7 +122,8 @@ export default Plugin.define({
     })
     emit = revision => void rpc.events.emit("changed", { revision }).catch(() => undefined)
 
-    const registrations: { dispose(): Promise<void> }[] = [rpc]
+    const nativeUsage = await registerNativeUsage(ctx, () => service.nativeGeneration)
+    const registrations: { dispose(): Promise<void> }[] = [rpc, nativeUsage]
     if (capture) {
       registrations.push(
         await ctx.session.hook("http.response", input => {
@@ -145,9 +166,9 @@ export default Plugin.define({
           try {
             const e = event as { type: string; data?: Record<string, unknown> }
             if (e.type === "session.step.ended") service.observeStep(e.data)
-            else if (e.type === "credential.switched" || e.type === "credential.updated") void service.accountsChanged(typeof e.data?.integrationID === "string" ? e.data.integrationID : undefined)
-            else if (e.type === "integration.updated") void service.accountsChanged()
-            else if (e.type === "provider.updated") void service.accountsChanged(undefined, true)
+            else if (e.type === "credential.switched" || e.type === "credential.updated") void service.accountsChanged(typeof e.data?.integrationID === "string" ? e.data.integrationID : undefined).catch(() => undefined)
+            else if (e.type === "integration.updated") void service.accountsChanged().catch(() => undefined)
+            else if (e.type === "provider.updated") void service.accountsChanged(undefined, true).catch(() => undefined)
           } catch {
             // One bad event must not end the subscription.
           }

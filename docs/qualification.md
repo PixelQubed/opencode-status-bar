@@ -1,5 +1,91 @@
 # Qualification
 
+## Telemetry integrity release
+
+The owner accepted the implementation for 1.1.2 on 10 December 2026 after testing it in live OpenCode Desktop 2.5.1. The
+owner confirmed that using the agent in an OpenCode chat established the link for session-reported usage. The release
+prep kept the runtime sources and GUI bundle from that build (`6366b41`). [First use](install.md#first-use)
+
+| Release check | Result |
+| --- | --- |
+| Automated checks | Windows and Linux each passed TypeScript, 436 Bun tests with 5,645 assertions, and the Vite production build. Both reproduced the committed GUI bundle, SHA-256 `131c6fa1a17370b710ec13ec6f9438f272bb439d48c5296676042040b9361a4f`. |
+| Clean Linux build | A disposable Debian x86-64 container cloned the candidate from a Git bundle. Node 24.23.0, npm 11.21.3 and Bun 1.3.14 installed the npm lockfile with lifecycle scripts disabled. The native esbuild transform passed. Linux Desktop rendering was outside this check. |
+| Dependency audits | The npm production and full audits and the Bun audit each reported zero known vulnerabilities on Windows and Linux on 10 December 2026. The npm lockfile changed only the two root package version fields. |
+| Exact package | The Windows and Linux packers produced the same 441,047-byte tarball from `0f69025`. All 81 files matched their committed bytes. The npm dry run matched the inventory, and the six declared exports resolved in an offline consumer. |
+| Fresh Windows installs | The exact tarball loaded in disposable, signed-out OpenCode 2.4.5 and 2.5.1 services. Each returned two separate account graphs. Two directories shared one Go request and one Console budget request to a fictional provider, with zero additional requests on reuse. Four synthetic Claude status line invocations exercised five bridge diagnoses. Each service exited cleanly with zero model sessions. |
+| Upgrade from 1.1.1 | On each Windows host the old package created an actual SQLite history row, source preferences and a legacy bridge. An offline in-place update preserved the row bytes and timestamp. The archived series stayed outside current graphs. Preferences, the bridge command and its sample survived. Repeating the explicit writer upgrade left the upgraded file intact. |
+| Companion and documentation | An in-memory check with Taskbook `d773e92` exercised its optional widget across absence, registration, disable, re-enable, Status Bar reload and disposal. The branding checker verified the README and its linked Markdown. |
+
+The release tarball is `pixelqubed-opencode-status-bar-1.1.2.tgz`. Its SHA-256 is
+`64bcef689d495b36cff32466168dce8a6680608b09856bacd29852def2556d57`. The [release procedure](release.md)
+uses this digest to check the artefact built by GitHub.
+
+The automated provider replies above were synthetic. The provider-side Claude experiment exercised a real SDK with
+in-memory replies. A signed-in, on-demand allowance read from OpenCode's Claude process still requires provider
+cooperation. The optional Windows bridge also requires a safely quotable writer path. An initial fixture path
+containing `!` triggered that check, and both host runs completed in an ordinary disposable directory.
+[Claude experiment](../experiments/claude-owner/README.md)
+
+## Telemetry integrity, 10 December 2026
+
+The production comparison is `v1.1.1` at `5f31207`. Research commit `c36ae11` contains the original failing service/store replay. The candidate's binding, store and scope suites reproduce the account switch and repeated-cache cases with fictional accounts. They also exercise A→B→A, delayed responses, independent locations, immutable legacy records, unknown principals and reset boundaries. Phase 1 passed 385 tests with TypeScript and the GUI build.
+
+On the existing machine, an immutable, read-only SQLite checkpoint of the two previous plugin keys found five v2 entries, three graph series with eight samples, and three unattributed entries. The earlier v1 key contained three unattributed entries. The check excluded the WAL and did not read credential tables or retain account identifiers or amounts. Those counts cannot identify a particular misassigned sample. The new store keeps both original keys available for deliberate review.
+
+The [headless qualification](../test/qualification/telemetry-host.py) loads the actual plugin into the installed Desktop 2.5.1 service on loopback with an empty profile, offline package installation, absent CLI paths and zero sessions. Two synthetic accounts published by one contributor share a display label and window ID. The release returned one ambiguous graph. The candidate returned no unscoped graph and returned both correct scoped graphs. Both services exited zero.
+
+| One signed-out service run on Windows | Release | Phase 1 candidate |
+| --- | ---: | ---: |
+| Startup through first state reply | 826 ms | 1,012 ms |
+| Median of 30 telemetry RPC reads | 1.05 ms | 1.30 ms |
+| 95th percentile | 11.66 ms | 11.94 ms |
+| Service CPU over four idle seconds | 46.9 ms | 0.0 ms |
+| Peak service working set | 296.1 MiB | 299.3 MiB |
+
+These are single samples of the whole service, including host startup. They do not measure provider latency or establish a performance trend. The service fixture makes no inference request.
+
+### Native Go and Console
+
+The installed Desktop 2.5.1 service and the minimum supported 2.4.5 service each returned null with an empty profile. The fixture then created a fictional connection in that disposable profile using OpenCode's credential API, backed by a loopback HTTP server. Two project directories had different plugin instances but the same eligible connection. A waiting follower received the first directory's reading. Each directory displayed the three synthetic Go meters and one scoped USD budget with the identical retrieval time. The host issued one Go request and one budget request. Reuse issued zero. The host separately requested its Console configuration during fixture setup. The run started zero model sessions. There was no real provider authentication. [Real-service fixture](../test/qualification/native_console.py)
+
+In a separate [production-entry replay](../test/qualification/native_usage_gui.mjs) on SDK 2.4.5 and 2.5.1, Solid's browser build and the installed SDK exercised cache access, timed revalidation, a route switch, a signed-out cache followed by an eligible sign-in, and two simultaneous windows. Opening a populated cache performed zero direct reads. The scheduled recheck confirmed unchanged usage with a new timestamp. A route change during a read produced zero stale reports.
+
+The packaged-renderer harness passed graphs, CLI settings and account switching. The scope selector displayed two equal account labels. After switching A→B→A, the older B history reply arrived 1.72 s after the newer A reply. All 184 recorded frames retained A's graph. This used a real headless Chromium renderer with a scripted transport. Phase 2 passed the full 394-test check and GUI build.
+
+The two-directory service fixture peaked at 340.4 MiB on 2.5.1 and 344.3 MiB on 2.4.5. Median telemetry RPC time was 0.91 ms and 1.23 ms respectively. Four idle seconds consumed 125.0 ms and 0.0 ms of service CPU respectively. These single runs include both OpenCode locations and the fictional connection.
+
+### Installed CLI and simulated account reads
+
+The candidate's [signed-out Codex fixture](../test/qualification/codex-signed-out.ts) ran the production subprocess exchange against installed Codex 0.174.0 in three disposable profiles. It sent only `initialize`, `initialized` and `account/read`. All three returned signed out. The refusal proxy received zero connections. Elapsed time was 167–176 ms, median 175 ms. The fixture used isolated file authentication and checked clean termination. The proxy counter measures traffic addressed to that proxy.
+
+Account A→B→A, contradictory workspace IDs, missing member IDs, named limits, individual budgets and amount-only Antigravity buckets use synthetic replies. The previous release's authorised Codex and Antigravity reads on 9 December establish that signed-in commands returned usage. They did not exercise this candidate's attribution logic with live accounts. The Antigravity command can consult the system keyring, so candidate qualification used the isolated replay. The headless GUI showed separate Priority and Standard pools at the same five-hour duration and a model group with 137 remaining and no percentage gauge. The Phase 3 check passed 405 tests, TypeScript and the GUI build.
+
+### Claude and provider cooperation
+
+The research checkpoint found the existing Claude status-line command, the exact released writer and matching reader/writer roots. No sample was beside the writer. That evidence could not distinguish a missed invocation from an invocation without numerical windows. The candidate recognises that writer. An explicit upgrade in a disposable profile returned the identical command and preserved the sample and synthetic settings byte for byte. A second upgrade kept the writer's modification time. [Legacy writer replay](../test/qualification/bridge-upgrade-replay.mjs)
+
+Desktop's installed 2.5.1 service and four synthetic invocations of the real generated Node writer returned five distinct RPC diagnoses, covering an unconfirmed invocation, missing fields, an observed figure, unchanged redisplay and a failed write. Redisplay preserved the observation time, including through a collection toggle. The unverified bridge had zero account graphs. The fixture started zero Claude processes and zero model sessions. The bridge also excludes windows from an earlier disjoint terminal delivery. On the final working source, the isolated renderer passed CLI (7 s), Settings (4 s) and cleanup (21 s). It showed invocation and delivery at one minute and the figure observed at four minutes. One explicit upgrade returned the same command. Thirty popover cycles and ten full settings cycles added zero tracked DOM nodes, listeners or other resources. [Integrated service fixture](../test/qualification/claude_bridge.py) · [Writer and recovery tests](../test/bridge-integrity.test.ts)
+
+The provider-owner experiment exercised the pinned real Claude Agent SDK 0.3.301 with an in-memory transport on Node 26.15.0. Two concurrent eligible calls shared one control. The wire contained an `initialize` frame and two `get_usage` controls, both with behaviour scanning skipped. A simulated positive reply yielded five-hour and weekly percentages. A simulated unavailable reply yielded no windows. The timed local owner refresh took 0.68 ms in one run. This measures the adapter alone. A signed-in provider round trip, its latency and the entitlement of a real OpenCode-owned process remain unverified pending provider cooperation. [Proposal, source and reproduction](../experiments/claude-owner/README.md)
+
+The full project check passed 436 tests, with 5,645 assertions, TypeScript and the GUI build. The service fixture with the fictional Console and synthetic Claude writer peaked at 410.8 MiB with two OpenCode locations. Thirty telemetry calls had a 0.91 ms median and four idle seconds consumed 0.0 ms of service CPU in that run.
+
+### Packaged candidate
+
+The local npm dry run and tarball contained the same 81 files. The 441,170-byte package excluded the experiments, tests, fixture inputs and development dependencies. SHA-256 was `cfdfca841d764995a4ddc985341decd13606113f8e23db3d9b7c96c357eab371`. It used the existing 1.1.1 manifest solely for local qualification.
+
+An offline install in an empty consumer directory activated the real server entry on both tested hosts. Both independently passed the two-directory Console test, scoped history query and all five bridge diagnoses, with zero model sessions and clean exit.
+
+| Packaged service, Windows | Desktop 2.5.1 service | Minimum 2.4.5 service |
+| --- | ---: | ---: |
+| Median of 30 telemetry RPC reads | 1.07 ms | 1.16 ms |
+| 95th percentile | 10.74 ms | 11.79 ms |
+| Service CPU over four idle seconds | 31.2 ms | 109.4 ms |
+| Peak service working set | 338.7 MiB | 337.5 MiB |
+
+The figures above are whole-service single runs with synthetic provider traffic. The UI checks at this stage used
+isolated Chromium and the host's renderer assets. The subsequent owner test is recorded under [version 1.1.2](#telemetry-integrity-release).
+
 ## Isolated profile
 
 `scripts/isolated-desktop.ps1` runs the installed Desktop against `<repo>\.qualification` (git-ignored):

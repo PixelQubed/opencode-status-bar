@@ -58,6 +58,7 @@ interface Slot {
   notBefore?: number
   health: TaskHealth
   on: boolean
+  generation: number
 }
 
 export class Scheduler {
@@ -74,7 +75,7 @@ export class Scheduler {
   add(task: Task) {
     const now = this.deps.now()
     const on = task.enabled()
-    this.slots.set(task.id, { task, nextAt: now + FIRST_DELAY_MS + this.slots.size * STAGGER_MS, failures: 0, on, health: on ? { state: "idle", reason: "pending" } : { state: "off", reason: "switched-off" } })
+    this.slots.set(task.id, { task, nextAt: now + FIRST_DELAY_MS + this.slots.size * STAGGER_MS, failures: 0, on, generation: 0, health: on ? { state: "idle", reason: "pending" } : { state: "off", reason: "switched-off" } })
     this.arm()
   }
 
@@ -98,6 +99,7 @@ export class Scheduler {
       const on = slot.task.enabled()
       if (on === slot.on) continue
       slot.on = on
+      slot.generation++
       changed = true
       if (on) {
         slot.nextAt = now + FIRST_DELAY_MS
@@ -175,6 +177,7 @@ export class Scheduler {
   }
 
   private async runOne(slot: Slot) {
+    const generation = slot.generation
     const at = this.deps.now()
     slot.lastRunAt = at
     let result: TaskResult
@@ -183,7 +186,7 @@ export class Scheduler {
     } catch {
       result = { state: "error", reason: "failed" }
     }
-    if (this.disposed) return
+    if (this.disposed || generation !== slot.generation) return
     const now = this.deps.now()
     const interval = slot.task.minIntervalMs
     slot.notBefore = undefined

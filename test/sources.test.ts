@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { family, fromAcpState, fromUsageLimits, parseSnapshot } from "../src/core/sources"
+import { family, fromAcpState, fromUsageLimits, parseSnapshot, readUsageLimits } from "../src/core/sources"
 import { contextUsage, observedModel, running, treeTotals, ZERO } from "../src/core/session-stats"
 
 const now = Date.UTC(2026, 11, 5, 12, 0, 0)
@@ -25,6 +25,36 @@ describe("OpenCode usage limits", () => {
   test("null and undefined read as nothing", () => {
     expect(fromUsageLimits(null, now)).toEqual([])
     expect(fromUsageLimits(undefined, now)).toEqual([])
+  })
+
+  test("accepts optional Go windows, validates supplied windows and strips unrelated fields", () => {
+    const raw = {
+      workspace: { id: "workspace", name: "Workspace", usageURL: "https://private.invalid" },
+      go: { weekly: { percent: 30, resetsAt: now, providerPayload: "discard" } },
+      budgets: [],
+      credential: "discard",
+    }
+    expect(readUsageLimits(raw)).toEqual({ workspace: { id: "workspace", name: "Workspace" }, go: { weekly: { percent: 30, resetsAt: now } }, budgets: [] })
+    expect(readUsageLimits({ ...raw, go: { ...raw.go, rolling: { percent: 101, resetsAt: now } } })).toBeUndefined()
+    expect(readUsageLimits({ ...raw, go: { monthly: null } })).toBeUndefined()
+    expect(readUsageLimits(null)).toBeNull()
+  })
+
+  test("keeps a budget across readings but separates model, dividing policy and rule changes", () => {
+    const budget = {
+      id: "rule-one", limit: 20, spent: 5, resetsAt: now + 1_000, scope: "each", per: "model",
+      coverage: "models", shared: false, picked: true, vendors: ["Vendor A", "Vendor B"],
+      models: [{ providerID: "source", modelID: "small", name: "Small model", raw: "discard" }],
+    }
+    const read = (input: unknown) => fromUsageLimits(readUsageLimits({ workspace: { id: "work" }, budgets: [input] }), now)[0]!
+    const original = read(budget)
+    expect(original.scope).toBe("budget_Small model (rule-one)")
+    expect(read({ ...budget, spent: 10, vendors: budget.vendors.toReversed() }).id).toBe(original.id)
+    expect(read({ ...budget, models: [{ ...budget.models[0], modelID: "other" }] }).id).not.toBe(original.id)
+    expect(read({ ...budget, scope: "combined", shared: true }).id).not.toBe(original.id)
+    expect(read({ ...budget, per: "set", coverage: "all" }).id).not.toBe(original.id)
+    expect(read({ ...budget, id: "rule-two" }).scope).not.toBe(original.scope)
+    expect(JSON.stringify(readUsageLimits({ workspace: { id: "work" }, budgets: [budget] }))).not.toContain("discard")
   })
 })
 

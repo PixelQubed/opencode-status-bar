@@ -13,7 +13,7 @@
  * shared, see
  * `core/shared.ts`. Every timer, listener and subscription is acquired through the ledger so it is released on dispose.
  */
-import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, type Accessor } from "solid-js"
 import { createKeyed, type Context, type MountedSession, type ServerRef } from "@opencode/plugin/gui"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
 import type { AllowanceWindow, Balance, Throttle } from "../core/allowance"
@@ -23,9 +23,10 @@ import { ACP_SECONDS, GIT_SECONDS, type Prefs } from "../core/prefs"
 import { lastObserved } from "../core/provenance"
 import { readableName } from "../core/provider-logo"
 import { contextUsage, observedModel, running, treeTotals, type SessionLike, type Tokens } from "../core/session-stats"
+import { createNativeUsage } from "./native-usage"
 import { sharedValue, type Shared } from "../core/shared"
-import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, fromAcpState, fromUsageLimits, legacyState, parseSnapshot, type AcpState, type UsageLimits } from "../core/sources"
-import { UNATTRIBUTED, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
+import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, legacyState, parseSnapshot, type AcpState } from "../core/sources"
+import { accountGroups, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
 import { activityState, compactions, mcpHealth, summariseTree, type TreeSummary } from "../core/workspace"
 import { parseGitSync, type GitSyncResult } from "../core/git-sync"
 import { parsePeriods, type Period } from "../core/history"
@@ -46,6 +47,7 @@ export interface ProviderView {
   readonly throttle?: Throttle
   /** OpenCode's label for the account in use, when it has one. */
   readonly account?: string
+  readonly unverified?: boolean
   /** Figures of other accounts the service keeps but does not show as current. */
   readonly others: number
   /**
@@ -53,6 +55,8 @@ export interface ProviderView {
    * it read of one account's history for that account alone, so a switch never draws another account's periods.
    */
   readonly accountKey: string
+  /** Further current entitlements available separately in the detail view. */
+  readonly otherScopes?: readonly ProviderView[]
   /** The plugin that published these figures, when another plugin did. */
   readonly contributor?: string
   /** The provider of the routed session's model, or of one of its subagents. */
@@ -73,17 +77,9 @@ const safe = <T>(read: () => T): T | undefined => {
   }
 }
 
-const USAGE_MIN_GAP_MS = 5 * 60_000
-const USAGE_INTERVAL_MS = 5 * 60_000
 const RELOAD_MIN_GAP_MS = 30_000
 
-/** The 0.1.x window's own cache of figures (its `usage` store), handed to the service once and then cleared. */
-export interface LegacyCache {
-  read(): readonly unknown[]
-  clear(): void
-}
-
-export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics, cache?: LegacyCache) {
+export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics) {
   const ledger = diag.ledger("status")
   onCleanup(() => ledger.dispose())
 
@@ -319,11 +315,22 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   const [legacy, setLegacy] = createSignal(false)
   const [snapshotAt, setSnapshotAt] = createSignal<number | undefined>()
   const [link, setLink] = createSignal<Link>("loading")
-  const rpc = () => ctx.client.rpc(StatusRpc)
-  const accept = (value: unknown) => {
+  // A different server or directory invalidates even a delayed read across A -> B -> A.
+  const route = createMemo(() => {
+    const selected = server()
+    const directory = ref()?.directory
+    if (!selected?.connected || !selected.compatible) return undefined
+    const options = { location: directory ? { directory } : undefined, signal: ctx.signal }
+    return { server: selected, options, rpc: selected.client.rpc(StatusRpc) }
+  })
+  let routeRevision = 0
+  const [routeEpoch, setRouteEpoch] = createSignal(0)
+  type Route = NonNullable<ReturnType<typeof route>>
+  const accept = (value: unknown, target: Route) => {
+    if (route() !== target || ctx.signal.aborted) return false
     const parsed = parseState(value)
     if (!parsed) return false
-    setState(parsed)
+    setState(parsed.nativeGeneration ? parsed : { ...parsed, providers: parsed.providers.map(p => ({ ...p, account: { ...p.account, unverified: true } })) })
     setLegacy(false)
     setSnapshotAt(Date.now())
     setLink("ready")
@@ -331,43 +338,56 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   }
   let pending: Promise<void> | undefined
   let lastReload = 0
+  let invalidated = false
   const reload = (force = true) => {
+    const target = route()
+    if (!target) return Promise.resolve()
     if (pending) return pending
     if (!force && Date.now() - lastReload < RELOAD_MIN_GAP_MS) return Promise.resolve()
     lastReload = Date.now()
-    pending = rpc()
-      .state({})
+    const read = target.rpc.state({}, target.options)
       .then(value => {
-        if (!accept(value)) throw new Error("not a version 2 state")
+        if (!invalidated && route() === target && !accept(value, target)) throw new Error("Unsupported telemetry state")
       })
-      // An older server part has only the 0.1.x snapshot.
-      .catch(() =>
-        rpc()
-          .snapshot({})
-          .then(value => {
-            const old = parseSnapshot(value)
-            setState(old ? legacyState(old) : undefined)
-            setLegacy(old !== undefined)
-            setSnapshotAt(Date.now())
-            setLink(old ? "ready" : "unavailable")
-          }),
-      )
-      .catch(() => {
-        setLink("unavailable")
+      .catch(async () => {
+        if (invalidated || route() !== target || ctx.signal.aborted) return
+        const old = parseSnapshot(await target.rpc.snapshot({}, target.options).catch(() => undefined))
+        if (route() !== target || ctx.signal.aborted) return
+        const legacySnapshot = old ? legacyState(old) : undefined
+        setState(legacySnapshot && { ...legacySnapshot, providers: legacySnapshot.providers.map(p => ({ ...p, account: { ...p.account, unverified: true } })) })
+        setLegacy(old !== undefined)
+        setSnapshotAt(Date.now())
+        setLink(old ? "ready" : "unavailable")
       })
       .finally(() => {
+        if (pending !== read) return
         pending = undefined
+        if (invalidated) {
+          invalidated = false
+          void reload()
+        }
       })
-    return pending
+    pending = read
+    return read
   }
-  void reload()
-  const stopEvents = safe(() => rpc().events.on("changed", () => void reload(), { signal: ctx.signal }))
-  if (stopEvents) onCleanup(ledger.add("subscriptions", stopEvents))
-  // The server restarts or the window returns: read again once, at most every 30 seconds.
-  createKeyed(
-    () => server()?.connected,
-    () => void reload(false),
-  )
+  createEffect(on(route, target => {
+    pending = undefined
+    invalidated = false
+    lastReload = 0
+    setRouteEpoch(++routeRevision)
+    setState(undefined)
+    setLegacy(false)
+    setSnapshotAt(undefined)
+    setLink(target ? "loading" : "unavailable")
+    if (!target) return
+    const stop = target.rpc.events.on("changed", () => {
+      if (route() !== target) return
+      if (pending) invalidated = true
+      else void reload()
+    }, { signal: ctx.signal })
+    onCleanup(ledger.add("subscriptions", stop))
+    void reload()
+  }))
   onCleanup(
     ledger.listen(window, "focus", () => {
       void reload(false)
@@ -386,10 +406,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   readSync = () => {
     const key = syncFor
     if (!key || !serverCurrent()) return
-    void rpc()
-      .gitSync({ directory: key.directory })
+    const target = route()
+    if (!target) return
+    void target.rpc
+      .gitSync({ directory: key.directory }, target.options)
       .then(value => {
-        if (syncFor !== key) return
+        if (syncFor !== key || route() !== target) return
         setSync(parseGitSync(value))
         setSyncAt(Date.now())
       })
@@ -415,176 +437,63 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     },
     { equals: (a, b) => a.directory === b.directory && a.refresh === b.refresh },
   )
-  const canReport = () => link() === "ready" && !legacy()
 
-  // ---- OpenCode's own usage route (Go meters, Console budgets): what the host has synced, or what another window of
-  // this app read. Read automatically every five minutes by one window for all, while OpenCode is signed in.
-  const opencodeUsage = createMemo(() => {
-    const s = server()
-    if (!s) return undefined
-    return safe(() => s.data.location.usage.limits(ref() as never)) as UsageLimits | null | undefined
-  })
-  const [usageSeen, setUsageSeen] = createSignal(Date.now())
-  const [usageSynced, setUsageSynced] = createSignal<number | undefined>()
-  const [sharedUsage, setSharedUsage] = createSignal<{ value: UsageLimits | null; at: number } | undefined>()
-  createKeyed(opencodeUsage, () => setUsageSeen(Date.now()))
-  /** The newest reading, whichever window made it. */
-  const usageReading = createMemo<{ value: UsageLimits | null; at: number } | undefined>(() => {
-    const own = opencodeUsage()
-    const other = sharedUsage()
-    if (other && (own === undefined || other.at > usageSeen())) return other
-    return own === undefined ? undefined : { value: own, at: usageSeen() }
-  })
-  const opencodeSignedIn = createMemo(() => {
-    const s = server()
-    if (!s) return false
-    return (safe(() => s.data.location.integration.list(ref() as never)) ?? []).some(i => (i.id as string) === OPENCODE_PROVIDER && i.connections.length > 0)
-  })
-  let usageShared: Shared | undefined
-  createKeyed(
-    () => {
-      const s = server()
-      return s && prefs().usageRefresh === "auto" && opencodeSignedIn() ? s : undefined
-    },
-    s => {
-      const shared = sharedValue<UsageLimits | null>({
-        key: `usage:${s.id}`,
-        freshMs: 60_000,
-        intervalMs: USAGE_INTERVAL_MS,
-        fetch: async () => {
-          await s.data.location.usage.sync(ref() as never)
-          return (safe(() => s.data.location.usage.limits(ref() as never)) ?? null) as UsageLimits | null
-        },
-        onValue: (value, at) => {
-          setSharedUsage({ value, at })
-          setUsageSynced(at)
-        },
-      })
-      usageShared = shared
-      const release = ledger.add("channels", shared.dispose)
-      onCleanup(() => {
-        release()
-        if (usageShared === shared) usageShared = undefined
-      })
-    },
-  )
-  const refreshOpencode = async () => {
-    if (usageShared) return usageShared.refresh()
-    const s = server()
-    if (!s) return
-    const ok = await s.data.location.usage
-      .sync(ref() as never)
-      .then(() => true)
-      .catch(() => false)
-    if (!ok) return
-    setUsageSeen(Date.now())
-    setUsageSynced(Date.now())
-  }
-  /** On opening OpenCode's allowance detail, when the user chose that and the figures are older than five minutes. */
-  const refreshOpencodeOnOpen = () => {
-    if (prefs().usageRefresh !== "open") return
-    const at = usageSynced()
-    if (at !== undefined && Date.now() - at < USAGE_MIN_GAP_MS) return
-    void refreshOpencode()
-  }
-  // Each new reading goes to the service, which keeps it per Console workspace, across restarts.
-  let usageReported = 0
-  createEffect(() => {
-    const reading = usageReading()
-    if (!reading || !canReport() || reading.at <= usageReported) return
-    usageReported = reading.at
-    void rpc()
-      .report({ kind: "opencode-usage", observedAt: reading.at, limits: reading.value === null ? null : json(reading.value) })
-      .catch(() => undefined)
+  const { usageSynced, cachedHint: nativeUsageHint, unavailable: nativeUsageUnavailable, refreshOpencode, refreshOpencodeOnOpen } = createNativeUsage({
+    route,
+    generation: () => state()?.nativeGeneration,
+    policy: () => prefs().usageRefresh,
+    trackInterval: (fn, ms) => ledger.interval(fn, ms),
   })
 
-  // The 0.1.x cache: the service keeps only OpenCode and Antigravity figures from it, as of no known account.
-  let cacheImported = false
-  createEffect(() => {
-    if (cacheImported || !cache || !canReport()) return
-    cacheImported = true
-    const providers = safe(() => cache.read()) ?? []
-    if (!Array.isArray(providers) || providers.length === 0) return
-    void rpc()
-      .report({ kind: "legacy", providers: providers.slice(0, 8).map(p => json(p)) })
-      .then(result => {
-        if ((result as { accepted?: boolean }).accepted) cache.clear()
-      })
-      .catch(() => undefined)
-  })
-
-  // ---- The Antigravity plugin's cooldown while one of its models is routed, shared between windows
-  const [acp, setAcp] = createSignal<AcpState | undefined>()
-  const [acpAt, setAcpAt] = createSignal<number | undefined>()
-  createKeyed(
-    () => {
-      const m = model()
-      const s = session()
-      const seconds = ACP_SECONDS[prefs().acpRefresh]
-      return m && s?.id && seconds > 0 && m.providerID === ANTIGRAVITY_PROVIDER ? { sessionID: s.id, seconds } : undefined
-    },
-    ({ sessionID, seconds }) => {
-      const shared = sharedValue<AcpState>({
-        key: `acp:${sessionID}`,
-        freshMs: 5_000,
-        intervalMs: seconds * 1000,
-        fetch: signal => ctx.client.rpc(AntigravityRpc).getState({ sessionID }, { signal }) as Promise<AcpState>,
-        onValue: (value, at) => {
-          setAcp(value)
-          setAcpAt(at)
-        },
-      })
-      const release = ledger.add("channels", shared.dispose)
-      onCleanup(() => {
-        release()
-        setAcp(undefined)
-        setAcpAt(undefined)
-      })
-    },
-    { equals: (a, b) => a.sessionID === b.sessionID && a.seconds === b.seconds },
-  )
-  let acpReported = 0
-  createEffect(() => {
-    const at = acpAt()
-    const value = acp()
-    if (at === undefined || !value || !canReport() || at <= acpReported) return
-    acpReported = at
-    void rpc()
-      .report({ kind: "acp-cooldown", observedAt: at, state: json({ cooldownUntil: value.cooldownUntil ?? null, lastError: value.lastError ?? null }) })
-      .catch(() => undefined)
-  })
-  // Shown at once and when the server part is old or not answering; the service's copy has the same ids and times.
-  const liveGo = createMemo(() => {
-    const reading = usageReading()
-    return reading ? fromUsageLimits(reading.value, reading.at) : []
-  })
-  const liveCooldown = createMemo(() => {
-    const at = acpAt()
-    return acp() && at !== undefined ? fromAcpState(acp(), at) : []
-  })
+  // The old, unbound GUI cache is retained untouched for historical review.
+  // ACP reports describe a single running session. Keep both the transport and its state in that scope.
+  createKeyed(() => {
+    const m = model(), current = session(), target = route(), generation = state()?.nativeGeneration
+    const seconds = ACP_SECONDS[prefs().acpRefresh]
+    return target && generation && m?.providerID === ANTIGRAVITY_PROVIDER && current?.id && seconds > 0
+      ? { target, generation, sessionID: current.id, seconds } : undefined
+  }, ({ target, generation, sessionID, seconds }) => {
+    const shared = sharedValue<AcpState>({
+      key: "acp:" + target.server.id + ":" + generation + ":" + sessionID,
+      freshMs: 5_000, intervalMs: seconds * 1000,
+      fetch: signal => target.server.client.rpc(AntigravityRpc).getState({ sessionID }, { ...target.options, signal }) as Promise<AcpState>,
+      onValue: (value, at) => {
+        if (route() !== target || state()?.nativeGeneration !== generation || session()?.id !== sessionID) return
+        void target.rpc.report({ kind: "acp-cooldown", sessionID, generation, observedAt: at, state: json({ cooldownUntil: value.cooldownUntil ?? null, lastError: value.lastError ?? null }) }, target.options).catch(() => undefined)
+      },
+    })
+    onCleanup(ledger.add("channels", shared.dispose))
+  }, { equals: (a, b) => a.target === b.target && a.generation === b.generation && a.sessionID === b.sessionID && a.seconds === b.seconds })
 
   // ---- Sources: their health and switches live in the server part
   const sources = () => state()?.sources ?? []
   const sourceSettings = (): SourceSettings | undefined => (legacy() ? undefined : state()?.settings)
   const setSources = async (patch: { endpoints?: boolean; cli?: boolean; cliOff?: string[] }) => {
-    const value = await rpc()
-      .setSources(patch)
+    const target = route()
+    if (!target) return
+    await target.rpc
+      .setSources(patch, target.options)
       .catch(() => undefined)
-    if (!accept(value)) await reload()
+    if (route() === target) await reload()
   }
   /** Writes the Claude Code status line bridge; the command for the user to add to Claude Code, or undefined. */
   const prepareBridge = async (): Promise<string | undefined> => {
-    const value = (await rpc()
-      .prepareBridge({})
+    const target = route()
+    if (!target) return undefined
+    const value = (await target.rpc
+      .prepareBridge({}, target.options)
       .catch(() => undefined)) as { command?: unknown; state?: unknown } | undefined
-    if (!accept(value?.state)) await reload()
+    if (route() !== target) return undefined
+    await reload()
     return typeof value?.command === "string" ? value.command : undefined
   }
   const refreshSources = async () => {
-    const value = await rpc()
-      .refresh({})
+    const target = route()
+    if (!target) return
+    await target.rpc
+      .refresh({}, target.options)
       .catch(() => undefined)
-    if (!accept(value)) await reload()
+    if (route() === target) await reload()
   }
   /**
    * Whether the bar can ask for a provider's figures: OpenCode's usage route, or a documented endpoint or local tool
@@ -603,13 +512,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     if (pollable(providerID)) return refreshSources()
     return reload()
   }
-  /** One provider's windows over their current period (core/history.ts); nothing from a server part before 1.1.0. */
-  const history = async (providerID: string): Promise<Record<string, Period>> => {
-    if (!serverCurrent()) return {}
-    return rpc()
-      .history({ providerID })
-      .then(parsePeriods)
-      .catch(() => ({}))
+  /** History belongs to this routed server and the exact account displayed. */
+  const history = async (providerID: string, accountKey?: string): Promise<Record<string, Period>> => {
+    const target = route()
+    if (!target || !accountKey || !serverCurrent() || !state()?.nativeGeneration) return {}
+    const value = await target.rpc.history({ providerID, accountKey }, target.options).catch(() => undefined)
+    return route() === target && !ctx.signal.aborted ? parsePeriods(value) : {}
   }
 
   // ---- Providers in play: the routed session's model and every subagent's, so a subagent on another provider shows
@@ -646,69 +554,24 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
   })
 
   const providers = createMemo<ProviderView[]>(() => {
-    interface Merged {
-      windows: AllowanceWindow[]
-      balances: Balance[]
-      throttle?: Throttle
-      label?: string
-      others: number
-      contributor?: string
-      accounts: Set<string>
-    }
-    const byID = new Map<string, Merged>()
-    const entry = (id: string): Merged => {
-      let e = byID.get(id)
-      if (!e) byID.set(id, (e = { windows: [], balances: [], others: 0, accounts: new Set() }))
-      return e
-    }
-    const newest = <T extends { id: string; observedAt: number }>(list: T[], items: readonly T[]) => {
-      for (const item of items) {
-        const at = list.findIndex(known => known.id === item.id)
-        if (at < 0) list.push(item)
-        else if (item.observedAt >= list[at]!.observedAt) list[at] = item
-      }
-    }
-    // Only the account OpenCode uses now; other accounts' figures are kept by the service, with their age, not shown.
-    for (const p of state()?.providers ?? []) {
-      const e = entry(p.providerID)
-      if (!p.current) {
-        e.others++
-        continue
-      }
-      e.accounts.add(p.account.key)
-      newest(e.windows, p.windows)
-      newest(e.balances, p.balances)
-      if (p.throttle && (!e.throttle || p.throttle.at > e.throttle.at)) e.throttle = p.throttle
-      // OpenCode's label for its connection; a contributor's own account names stay with its figures.
-      if (p.account.label && p.account.key !== UNATTRIBUTED && !p.account.key.startsWith("contrib:")) e.label = p.account.label
-      if (p.contributor) e.contributor = e.contributor && e.contributor !== p.contributor ? `${e.contributor}, ${p.contributor}` : p.contributor
-    }
-    if (liveGo().length) newest(entry(OPENCODE_PROVIDER).windows, liveGo())
-    if (liveCooldown().length) newest(entry(ANTIGRAVITY_PROVIDER).windows, liveCooldown())
-    const inPlay = providersInPlay()
-    const installed = installedProviders()
-    // A provider is listed even without telemetry, so the bar can say it is unknown instead of leaving it out.
+    const inPlay = providersInPlay(), installed = installedProviders()
+    const groups = accountGroups(state()?.providers ?? [], session()?.id)
     for (const id of [...inPlay, ...installed.map(p => p.id)]) {
-      if (byID.has(id)) continue
-      if (![...byID.keys()].some(known => family(known) === family(id))) byID.set(id, { windows: [], balances: [], others: 0, accounts: new Set() })
+      if (![...groups.keys()].some(known => family(known) === family(id))) groups.set(id, { current: [], others: 0 })
     }
-    const isInstalled = (providerID: string) => installed.some(p => family(p.id) === family(providerID))
     const custom = prefs().providerNames
-    return [...byID].map(([providerID, e]) => ({
-      providerID,
-      name: custom[providerID] ?? installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
-      defaultName: installed.find(p => p.id === providerID)?.name ?? providerName(providerID),
-      windows: e.windows,
-      balances: e.balances,
-      throttle: e.throttle,
-      account: e.label,
-      others: e.others,
-      accountKey: [...e.accounts].sort().join("\u0001"),
-      contributor: e.contributor,
-      active: inPlay.some(id => family(id) === family(providerID)),
-      installed: isInstalled(providerID),
-      observedAt: lastObserved([...e.windows, ...e.balances]),
-    }))
+    return [...groups].map(([providerID, group]) => {
+      const name = installed.find(p => p.id === providerID)?.name ?? providerName(providerID)
+      const common = { providerID, name: custom[providerID] ?? name, defaultName: name, others: group.others,
+        active: inPlay.some(id => family(id) === family(providerID)), installed: installed.some(p => family(p.id) === family(providerID)) }
+      const scopes: ProviderView[] = group.current.map(p => ({
+        ...common, accountKey: p.account.key, account: p.account.label, unverified: p.account.unverified, windows: p.windows,
+        balances: p.balances, throttle: p.throttle, contributor: p.contributor,
+        observedAt: lastObserved([...p.windows, ...p.balances]),
+      }))
+      const first = scopes[0]
+      return first ? { ...first, otherScopes: scopes.slice(1) } : { ...common, accountKey: "", windows: [], balances: [] }
+    })
   })
 
   return {
@@ -754,7 +617,11 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     link,
     capture: () => state()?.capture ?? true,
     snapshotAt,
+    routeEpoch,
+    legacyHistory: () => state()?.legacyHistory,
     usageSynced,
+    nativeUsageHint,
+    nativeUsageUnavailable,
     reload,
     refreshOpencode,
     refreshOpencodeOnOpen,

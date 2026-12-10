@@ -126,6 +126,9 @@ export function createWindowViews(scope: DetailScope) {
     <dl class="osb-dl osb-diag">
       <Row k={t("chart.diag.source")}>{`${d.window.source} · ${basisOf(d.window)}`}</Row>
       <Row k={t("chart.diag.observed")}>{iso(d.window.observedAt)}</Row>
+      <Row k={t("chart.diag.providerTime")}>{iso(d.window.providerObservedAt)}</Row>
+      <Row k={t("chart.diag.retrieved")}>{iso(d.window.retrievedAt)}</Row>
+      <Row k={t("chart.diag.cacheRead")}>{iso(status.snapshotAt())}</Row>
       <Row k={t("chart.diag.resets")}>{iso(d.window.resetsAt)}</Row>
       <Row k={t("chart.diag.starts")}>{iso(d.period?.startsAt)}</Row>
       <Row k={t("chart.diag.history")}>
@@ -212,6 +215,9 @@ export function createWindowViews(scope: DetailScope) {
           <span class="osb-meta">
             {t("allowance.remaining", { remaining: n(w().remaining!), limit: n(w().limit!), unit: w().unit ? t(`unit.${w().unit}`) : "" })}
           </span>
+        </Show>
+        <Show when={w().remaining !== undefined && w().limit === undefined}>
+          <span class="osb-meta">{t("allowance.amountRemaining", { amount: [n(w().remaining!), w().unit && t(`unit.${w().unit}`)].filter(Boolean).join(" ") })}</span>
         </Show>
         <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{text()}</span>}</Show>
         <Show when={w().source === "acp-cooldown" && w().status}>

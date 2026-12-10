@@ -43,6 +43,8 @@ names and no settings. Every figure has a `source` and a `basis` (`observed`, `r
 `estimated`) and an `observedAt`; decide staleness yourself from that time and `resetsAt`. A balance is an amount in
 its `currency`, never a percentage. Reading keeps Status Bar's sources awake, so prefer the `changed` event to polling.
 
+A source-local account may carry `unverified: true`. The optional `providerObservedAt` and `retrievedAt` fields distinguish a provider timestamp from the source's retrieval time. Unknown timestamps are omitted. Reading a cached snapshot preserves its observation time. For retained observations, use the selected server, the optional 256-bit location-scoped `account.scopeID`, the provider and the window. The existing short `account.id` remains available to contract 1 clients. Unverified snapshots omit the durable scope ID.
+
 ### Publishing
 
 ```ts
@@ -57,6 +59,10 @@ await status.publish({
   ttlMs: 30 * 60_000,                 // how long the figures stay without a new publish
 })
 ```
+
+An omitted account is a source-local, unverified snapshot. A contributor may also mark a named scope `account.unverified: true`. Those scopes carry no account graph. Supply an opaque account key only when the source can attest it. An explicitly reported account keyed `default` remains distinct from an omitted account.
+
+Send the source’s original `observedAt` when forwarding a cached reading. A new publication can renew the publication lifetime. Each contributor may have 16 live provider/account scopes. A live scope whose retained evidence was evicted requires an explicitly dated observation to recover. An equal value without an explicit timestamp keeps its per-figure evidence time, including when another window changes. An explicitly newer observation can confirm equal figures.
 
 Rules Status Bar enforces:
 

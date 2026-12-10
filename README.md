@@ -5,20 +5,14 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3B3350?style=flat-square)](https://github.com/PixelQubed/opencode-status-bar/blob/main/LICENSE)
 [![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
 
-A compact, configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later). It sits under the window content,
-uses OpenCode's own type, theme and provider logos, and shows what you otherwise have to go and look for. Nothing
-makes a model request.
+A configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later). It uses OpenCode's theme and sits at the
+bottom of the window. Tested on Windows Desktop.
 
-- **Plan allowances** per provider with reset countdowns, or money left where a provider reports a balance.
-- **Detail views with graphs:** each window's period from local history, where the pace leads by the reset, and a
-  tooltip for any moment. The Detail View tab sets each view's layout, graph style, hover and tooltip, for every
-  provider or one, beside a live preview of the view.
-- **Context window** use of the session against the model's limit, and the branch with its changes.
-- **Arrange it your way:** fourteen widgets, dividers and spacers on the left, in the centre or on the right, by
-  dragging or with the keyboard.
-- **Nine gauge styles** and each widget's own options, font and size, with Overrides to set or lock one for every
-  widget. The bar thins itself in a narrow window.
-- **Honest figures:** each says how it was obtained, and an unknown one is never shown as 0 % or 100 %.
+- **Plan allowances** with reset countdowns, or a balance where the provider reports one.
+- **Detail views** with usage history, pace projections and a live layout preview in settings.
+- **Session and Git** widgets show context window use, branch and changes.
+- **Fourteen widgets** and nine gauge styles. Arrange widgets, dividers and spacers by dragging or with the keyboard.
+- **Widget options** set the layout, font and size. The bar adapts to narrow windows.
 
 ![The status bar under an OpenCode window, with a provider's allowance detail open: five-hour and weekly use, reset times and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/hero.png)
 
@@ -30,35 +24,30 @@ makes a model request.
 opencode plugin add @pixelqubed/opencode-status-bar
 ```
 
-Restart OpenCode Desktop, then open **Settings → Status bar**. Other routes and the server option:
+Restart OpenCode Desktop. For allowances reported during a session, choose the agent in an **OpenCode chat** and
+send a message to establish the usage link. Then check **Settings → Status bar → Providers**.
 [Installation and options](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/install.md).
 
 ## Compatibility and limits
 
-- **Usage requests use the keys OpenCode already holds**, each sent only to that provider's own usage address, and
-  can be turned off. The plugin reads response headers, never bodies or prompts, and has no analytics.
-- **CLI usage (1.1.1):** the Codex and Antigravity CLIs, when installed and signed in, are asked for plan usage through
-  their own read-only usage commands, and Claude Code's through an optional status line bridge you add yourself. On by
-  default; Settings, Providers turns them off. Nothing is installed or signed in, and no model request is made.
-- **ChatGPT plan usage is not available with Sign in with ChatGPT**, OpenCode's default OpenAI sign-in: OpenAI does not
-  offer it to apps. A reached limit is still shown.
-- **Bottom of the window only:** OpenCode gives plugins no slot at the top.
-- **Tested on Windows Desktop.** On Linux only the unit tests and the package build run.
-- **The Desktop plugin API is experimental**, so a later OpenCode can break the bar.
-- **ChatGPT (Codex sign-in) and Claude Agent plan reads rely on interfaces their vendors do not publish for plugins**;
-  they may change.
+- **Provider usage reads** send OpenCode's key only to that provider's usage address. Session capture reads selected
+  headers, frame fields and events. Status Bar makes no model requests and collects no analytics.
+- **CLI usage** comes from the signed-in Codex and Antigravity CLIs. Account history requires a verified identity.
+  You can turn off automatic provider and CLI reads in Providers.
+- **Claude usage** comes from OpenCode session events or the optional Claude Code status line bridge.
+  On-demand Claude usage is unavailable.
+- **Sign in with ChatGPT** shows a reached limit only. The older Codex sign-in relies on response fields that may change.
+- **Host limits.** The Desktop plugin API is experimental. Linux checks cover unit tests and the package build.
 - **Not verified on screen:** a live session's model, token and context figures.
 
-Details: [privacy and security](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/security.md) and
-[compatibility and limits](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md#compatibility-and-limits).
+[Privacy, security and vulnerability reporting](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/security.md).
 
 ## Documentation
 
-- [Using the status bar](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md): gauge styles, widgets, arranging the bar, Overrides, detail views and graphs, settings and screenshots.
-- [Telemetry sources](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/telemetry.md) and [provider compatibility](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/providers.md): where each figure comes from.
-- [Interoperability](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/interop.md): reading figures, publishing them or adding widgets from another plugin.
-- [Development](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/development.md): building, testing and releasing.
-- [Changelog](https://github.com/PixelQubed/opencode-status-bar/blob/main/CHANGELOG.md): what changed in each version.
+- Widgets, gauges and settings in the [user guide](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md).
+- [Telemetry sources](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/telemetry.md) and [provider compatibility](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/providers.md).
+- [Interoperability](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/interop.md) for other plugins.
+- [Development](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/development.md) and [changelog](https://github.com/PixelQubed/opencode-status-bar/blob/main/CHANGELOG.md).
 
 <!-- pixelqubed:more (generated from PixelQubed/.github branding/products.json; do not edit by hand) -->
 ![](https://raw.githubusercontent.com/PixelQubed/.github/main/branding/assets/opencode-status-bar/divider.svg)

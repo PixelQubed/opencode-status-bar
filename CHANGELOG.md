@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.2 (2026-12-10)
+
+- Allowance history follows the verified account and scope. Switching accounts discards late readings from the old connection. Opening a view leaves the figure's age and reset time intact. Earlier stores remain available for review outside current graphs.
+- OpenCode Go and Console open the selected server's cached workspace preview and share eligible refreshes across windows and project directories using the same Console credential.
+- Codex CLI and Antigravity CLI report separate allowances. Named Codex pools stay distinct, and Antigravity can show a remaining count when it supplies neither a percentage nor a reset.
+- Claude Code bridge diagnostics distinguish an unconfirmed invocation, missing usage fields, failed writes and redisplay. **Upgrade writer** updates a recognised 1.1.1 bridge at the same command path.
+- For session-reported allowances, send the agent a message in an OpenCode chat to establish the usage link. Claude Agent uses completed-step events. An on-demand Claude read remains unavailable.
+
+See the [release notes](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/releases/1.1.2.md).
+
 ## 1.1.1 (2026-12-09)
 
 A reliability update, with usage from the coding-agent CLIs installed on the machine.

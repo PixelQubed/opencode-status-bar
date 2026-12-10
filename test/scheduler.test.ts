@@ -136,4 +136,34 @@ describe("scheduler", () => {
     scheduler.dispose()
     expect(clock.pending()).toEqual([])
   })
+
+  test("an off and on transition keeps the newest scheduled read when the old one completes", async () => {
+    const { clock, scheduler } = setup()
+    const pending = Promise.withResolvers<TaskResult>()
+    let enabled = true
+    let runs = 0
+    scheduler.add({
+      id: "fixture",
+      minIntervalMs: MIN,
+      enabled: () => enabled,
+      run: async () => ++runs === 1 ? pending.promise : ok,
+    })
+    await clock.advance(FIRST_DELAY_MS)
+    expect(runs).toBe(1)
+
+    enabled = false
+    scheduler.update()
+    expect(scheduler.health("fixture")).toEqual({ state: "off", reason: "switched-off" })
+    enabled = true
+    scheduler.update()
+    const resumed = scheduler.poke(["fixture"], true)
+    expect(scheduler.health("fixture")).toMatchObject({ state: "idle", reason: "pending" })
+    expect(runs).toBe(1)
+    pending.resolve({ state: "error", reason: "throttled", retryAfterMs: 30 * MIN })
+    await resumed
+
+    expect(runs).toBe(2)
+    expect(scheduler.health("fixture")).toMatchObject({ state: "ok", reason: "ok", okAt: clock.now(), nextAt: clock.now() + MIN })
+    scheduler.dispose()
+  })
 })

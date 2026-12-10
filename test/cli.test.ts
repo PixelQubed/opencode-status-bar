@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { AGY_MIN_VERSION, BRIDGE_FILE, CODEX_MIN_VERSION, CodexExchange, atLeast, claudeBridgeScript, codexWindows, parseAgyUsage, parseBridge, parseVersion } from "../src/core/cli"
 
 const now = Date.UTC(2026, 11, 9, 12)
+const fixedClock = () => now
 
 /** Methods a usage read may send to the Codex app-server; anything else could start a thread or a turn. */
 const CODEX_READS = new Set(["initialize", "initialized", "account/read", "account/rateLimits/read"])
@@ -25,31 +26,40 @@ describe("coding-agent CLIs", () => {
   })
 
   test("Codex exchange: reads only, in order, the reads sent only after a supported version answers", () => {
-    const x = new CodexExchange({ version: "1.1.1" }, now)
+    const x = new CodexExchange({ version: "1.1.1" }, fixedClock)
     const sent = [...x.first()]
     expect(JSON.parse(sent[0]!)).toMatchObject({ id: 1, method: "initialize", params: { clientInfo: { name: "opencode-status-bar", version: "1.1.1" } } })
     expect(x.reply('{"method":"account/updated","params":{}}')).toEqual({ send: [], done: false })
     expect(x.reply("not json")).toEqual({ send: [], done: false })
     const after = x.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
     sent.push(...after.send)
-    expect(x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt", email: "a@b.c", planType: "plus" }, userId: "user-1" } })).done).toBe(false)
-    const end = x.reply(JSON.stringify({ id: 3, result: { rateLimitsByLimitId: { codex: { planType: "pro", primary: { usedPercent: 3, windowDurationMins: 300, resetsAt: 1796590000 } } }, rateLimits: { primary: { usedPercent: 99 } } } }))
+    expect(sent.map(line => JSON.parse(line).method)).toEqual(["initialize", "initialized", "account/read"])
+    const account = x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt", email: "a@b.c", planType: "plus" }, userId: "user-1", workspaceRouting: { chatgptAccountId: "workspace-1" } } }))
+    expect(account.done).toBe(false)
+    sent.push(...account.send)
+    expect(JSON.parse(sent.at(-1)!)).toEqual({ id: 3, method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } })
+    const end = x.reply(JSON.stringify({ id: 3, result: { accountId: "workspace-1", rateLimitsByLimitId: { codex: { planType: "pro", primary: { usedPercent: 3, windowDurationMins: 300, resetsAt: 1796590000 } } }, rateLimits: { primary: { usedPercent: 99 } } } }))
     expect(end.done).toBe(true)
     expect(sent.every(l => CODEX_READS.has((JSON.parse(l) as { method: string }).method))).toBe(true)
     const r = x.result()
-    expect(r).toMatchObject({ reason: "ok", identity: "user-1", plan: "Pro", version: "0.174.0" })
+    expect(r).toMatchObject({ reason: "ok", identity: '["workspace-1","user-1"]', plan: "Pro", version: "0.174.0" })
     // The `codex` bucket wins over the backward-compatible single view.
     expect(r.windows.map(w => [w.id, w.usedPercent, w.kind, w.resetsAt])).toEqual([["codex:primary", 3, "five-hour", 1796590000_000]])
   })
 
-  test("Codex exchange: the limits answer arriving before the account answer waits for it", () => {
-    const x = new CodexExchange({ version: "1" }, now)
+  test("Codex exchange: ignores an unsolicited quota response before an eligible account is confirmed", () => {
+    const x = new CodexExchange({ version: "1" }, fixedClock)
     x.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
     expect(x.reply(JSON.stringify({ id: 3, result: { rateLimits: { primary: { usedPercent: 88, windowDurationMins: 10080 } } } })).done).toBe(false)
-    expect(x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt", planType: "prolite" }, workspaceRouting: { chatgptAccountId: "acct-9" } } })).done).toBe(true)
-    expect(x.result()).toMatchObject({ reason: "ok", identity: "acct-9", plan: "Pro Lite" })
+    const account = x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt", planType: "prolite" }, workspaceRouting: { chatgptAccountId: "acct-9" } } }))
+    expect(account.done).toBe(false)
+    expect(account.send).toHaveLength(1)
+    expect(x.reply(JSON.stringify({ id: 3, result: { rateLimits: { primary: { usedPercent: 52, windowDurationMins: 10080 } } } })).done).toBe(true)
+    expect(x.result()).toMatchObject({ reason: "ok", plan: "Pro Lite" })
+    expect(x.result().identity).toBeUndefined()
+    expect(x.result().windows[0]?.usedPercent).toBe(52)
     // A signed-out answer after the limits still ends without figures.
-    const out = new CodexExchange({ version: "1" }, now)
+    const out = new CodexExchange({ version: "1" }, fixedClock)
     out.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
     out.reply(JSON.stringify({ id: 3, result: { rateLimits: { primary: { usedPercent: 1 } } } }))
     out.reply(JSON.stringify({ id: 2, result: { account: null } }))
@@ -57,22 +67,23 @@ describe("coding-agent CLIs", () => {
   })
 
   test("Codex exchange: unsupported versions, unknown methods and signed-out CLIs end without figures", () => {
-    const old = new CodexExchange({ version: "1" }, now)
+    const old = new CodexExchange({ version: "1" }, fixedClock)
     expect(old.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.40.0" } }))).toEqual({ send: [], done: true })
     expect(old.result()).toMatchObject({ reason: "version", version: "0.40.0" })
-    const noAgent = new CodexExchange({ version: "1" }, now)
+    const noAgent = new CodexExchange({ version: "1" }, fixedClock)
     expect(noAgent.reply(JSON.stringify({ id: 1, result: {} })).done).toBe(true)
     expect(noAgent.result().reason).toBe("version")
-    const missing = new CodexExchange({ version: "1" }, now)
+    const missing = new CodexExchange({ version: "1" }, fixedClock)
     missing.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.50.0" } }))
-    missing.reply(JSON.stringify({ id: 2, error: { code: -32601, message: "unknown" } }))
+    const baseline = missing.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt" } } }))
+    expect(JSON.parse(baseline.send.at(-1)!)).toEqual({ id: 3, method: "account/rateLimits/read" })
     expect(missing.reply(JSON.stringify({ id: 3, error: { code: -32601, message: "unknown" } })).done).toBe(true)
     expect(missing.result().reason).toBe("version")
-    const out = new CodexExchange({ version: "1" }, now)
+    const out = new CodexExchange({ version: "1" }, fixedClock)
     out.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
     expect(out.reply(JSON.stringify({ id: 2, result: { account: null, requiresOpenaiAuth: true } })).done).toBe(true)
     expect(out.result().reason).toBe("not-signed-in")
-    expect(new CodexExchange({ version: "1" }, now).result().reason).toBe("unreadable")
+    expect(new CodexExchange({ version: "1" }, fixedClock).result().reason).toBe("unreadable")
     expect(codexWindows({}, now)).toEqual([])
   })
 
@@ -95,9 +106,9 @@ describe("coding-agent CLIs", () => {
     const r = parseAgyUsage(stdout, now)
     expect(r.reason).toBe("ok")
     expect(r.windows.map(w => [w.id, w.kind, w.scope, w.usedPercent, w.basis, w.resetsAt])).toEqual([
-      ["antigravity:gemini-weekly", "weekly", "weekly_gemini", 25, "calculated", Date.UTC(2026, 11, 16, 16, 11, 9)],
-      ["antigravity:gemini-5h", "five-hour", "5h_gemini", 0, "calculated", Date.UTC(2026, 11, 9, 21, 11, 9)],
-      ["antigravity:3p-weekly", "weekly", "weekly_claude-and-gpt", 0, "calculated", undefined],
+      ["antigravity:gemini:gemini-weekly", "weekly", "weekly_gemini", 25, "calculated", Date.UTC(2026, 11, 16, 16, 11, 9)],
+      ["antigravity:gemini:gemini-5h", "five-hour", "5h_gemini", 0, "calculated", Date.UTC(2026, 11, 9, 21, 11, 9)],
+      ["antigravity:claude-and-gpt:3p-weekly", "weekly", "weekly_claude-and-gpt", 0, "calculated", undefined],
     ])
   })
 
@@ -107,6 +118,58 @@ describe("coding-agent CLIs", () => {
     expect(parseAgyUsage(JSON.stringify({ num_turns: 0, response: "Gemini Models\tWeekly" }), now).reason).toBe("latched")
     expect(parseAgyUsage("not json", now).reason).toBe("unreadable")
     expect(parseAgyUsage(JSON.stringify({ num_turns: 0, command: { name: "usage", data: { groups: [] } } }), now).reason).toBe("no-limit")
+  })
+
+  test("Codex preserves each named pool and keeps the individual budget separate from consumption windows", () => {
+    const result = { rateLimitsByLimitId: {
+      other: { primary: { usedPercent: 4, windowDurationMins: 300 }, individualLimit: { remainingPercent: 65, limit: 1800, remaining: 740 } },
+      alternative: { primary: { usedPercent: 4, windowDurationMins: 300 } },
+    }, rateLimits: { primary: { usedPercent: 99 } } }
+    const windows = codexWindows(result, now)
+    expect(windows.map(w => [w.id, w.usedPercent, w.kind])).toEqual([
+      ["codex:other:primary", 4, "five-hour"], ["codex:other:individual-budget", 35, "budget"], ["codex:alternative:primary", 4, "five-hour"],
+    ])
+    expect(windows[1]).toMatchObject({ basis: "calculated", retrievedAt: now })
+    expect(windows[1]?.limit).toBeUndefined()
+    expect(windows[1]?.remaining).toBeUndefined()
+  })
+
+  test("Codex discards a differing workspace rather than assigning a rate result to the active user", () => {
+    const x = new CodexExchange({ version: "1" }, fixedClock)
+    x.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
+    x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt", planType: "pro" }, userId: "01", workspaceRouting: { chatgptAccountId: "A" } } }))
+    x.reply(JSON.stringify({ id: 3, result: { accountId: "B", rateLimits: { primary: { usedPercent: 4 } } } }))
+    expect(x.result()).toMatchObject({ reason: "account-mismatch", windows: [] })
+  })
+
+  test("Codex dates evidence when its structured rate response arrives, after account identification", () => {
+    let clock = now
+    const x = new CodexExchange({ version: "1" }, () => clock)
+    x.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
+    x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt" }, userId: "user-1", workspaceRouting: { chatgptAccountId: "A" } } }))
+    clock += 700
+    x.reply(JSON.stringify({ id: 3, result: { accountId: "A", rateLimits: { primary: { usedPercent: 4 } } } }))
+    clock += 100
+    expect(x.result().windows[0]).toMatchObject({ observedAt: now + 700, retrievedAt: now + 700 })
+  })
+
+  test("Codex leaves the active scope unknown if its own auth changes before the usage response", () => {
+    const x = new CodexExchange({ version: "1" }, fixedClock)
+    x.reply(JSON.stringify({ id: 1, result: { userAgent: "codex_cli_rs/0.174.0" } }))
+    x.reply(JSON.stringify({ id: 2, result: { account: { type: "chatgpt" }, userId: "user-1", workspaceRouting: { chatgptAccountId: "A" } } }))
+    expect(x.reply(JSON.stringify({ method: "account/updated", params: { authMode: null } })).done).toBe(true)
+    expect(x.result()).toMatchObject({ reason: "account-mismatch", windows: [] })
+  })
+
+  test("AGY preserves a reported count without fabricating an allowance or reset and distinguishes same bucket IDs across groups", () => {
+    const stdout = JSON.stringify({ num_turns: 0, status: "SUCCESS", command: { name: "usage", data: { groups: [
+      { name: "Gemini", buckets: [{ id: "shared", window: "weekly", remaining_amount: 11 }] },
+      { name: "Custom", buckets: [{ id: "shared", window: "weekly", remaining_fraction: 0.8 }, { id: "bad", remaining_fraction: 1.2 }] },
+    ] } } })
+    const result = parseAgyUsage(stdout, now)
+    expect(result.windows.map(w => [w.id, w.remaining, w.usedPercent, w.resetsAt])).toEqual([
+      ["antigravity:gemini:shared", 11, undefined, undefined], ["antigravity:custom:shared", undefined, 20, undefined],
+    ])
   })
 
   test("Claude Code bridge file: figures as of Claude Code's last status line; anything else is unreadable", () => {
@@ -119,7 +182,7 @@ describe("coding-agent CLIs", () => {
     ])
     // An API-key or Bedrock session has no rate_limits: nothing to show.
     expect(parseBridge(JSON.stringify({ v: 1, at, rate_limits: {} })).reason).toBe("no-limit")
-    expect(parseBridge(JSON.stringify({ v: 2, at })).reason).toBe("unreadable")
+    expect(parseBridge(JSON.stringify({ v: 3, at })).reason).toBe("unreadable")
     expect(parseBridge("{").reason).toBe("unreadable")
   })
 
@@ -128,14 +191,16 @@ describe("coding-agent CLIs", () => {
     try {
       const script = join(dir, "bridge.mjs")
       writeFileSync(script, claudeBridgeScript())
-      const input = JSON.stringify({ session_id: "secret-session", transcript_path: "/private/t.jsonl", cwd: "/private", model: { id: "m" }, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000, extra: 1 }, seven_day: { used_percentage: 42, resets_at: 1796860800 } } })
+      const reset = Math.floor(Date.now() / 1_000) + 3_600
+      const week = reset + 86_400
+      const input = JSON.stringify({ session_id: "secret-session", transcript_path: "/private/t.jsonl", cwd: "/private", model: { id: "m" }, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: reset, extra: 1 }, seven_day: { used_percentage: 42, resets_at: week } } })
       const plain = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script], { input, encoding: "utf8" })
       expect(plain.status).toBe(0)
       expect(plain.stdout).toBe("")
       const written = readFileSync(join(dir, BRIDGE_FILE), "utf8")
       expect(written).not.toContain("secret-session")
       expect(written).not.toContain("private")
-      expect(JSON.parse(written)).toMatchObject({ v: 1, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000 }, seven_day: { used_percentage: 42 } } })
+      expect(JSON.parse(written)).toMatchObject({ v: 2, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: reset }, seven_day: { used_percentage: 42 } } })
       expect(JSON.parse(written).rate_limits.five_hour.extra).toBeUndefined()
       const chained = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script, "--then", "node", "-e", "\"process.stdin.on('data',d=>process.stdout.write(JSON.parse(d).model.id))\""], { input, encoding: "utf8" })
       expect(chained.stdout.trim()).toBe("m")

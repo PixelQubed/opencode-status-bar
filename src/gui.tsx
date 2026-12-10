@@ -96,13 +96,13 @@ export default Plugin.define({
   i18n,
   stores: {
     prefs: Store.global(prefsSchema, stored(DEFAULT_PREFS) as typeof prefsSchema.Type),
-    // 0.1.x kept readings here; its contents go to the server part once, and it then stays empty.
+    // Preserve the original unbound readings for recovery across upgrades.
     usage: Store.global(Schema.Array(Schema.Unknown), [] as readonly unknown[]),
   },
   setup(ctx) {
     const { prefs, store: prefsStore } = createPrefsStore<typeof prefsSchema.Type>(ctx.stores.prefs)
     const diagnostics = new Diagnostics()
-    const status = createStatus(ctx, prefs, diagnostics, { read: () => ctx.stores.usage.value, clear: () => ctx.stores.usage.set([]) })
+    const status = createStatus(ctx, prefs, diagnostics)
     const contrib = createContributions(diagnostics, (key, params) => ctx.t(key, params))
     const forget = (id: string) => prefsStore.set({ ...prefs(), widgets: prefs().widgets.filter(w => w.id !== id) })
     // A widget another plugin contributes gets a place in the preferences the first time it appears.
