@@ -50,8 +50,12 @@ export interface AllowanceWindow {
   readonly limited?: boolean
   /** Provider status word, e.g. `allowed_warning`. */
   readonly status?: string
-  /** When this was observed, epoch milliseconds. */
+  /** Time of the evidence in epoch milliseconds. Reading a cached value does not change it. */
   readonly observedAt: number
+  /** When the provider observed this figure, if supplied, in epoch milliseconds. */
+  readonly providerObservedAt?: number
+  /** When the source retrieved the figure, in epoch milliseconds. This is not an observation clock. */
+  readonly retrievedAt?: number
   readonly source: SourceKind
   /** The raw header or field names the window was read from. */
   readonly fields: readonly string[]
@@ -72,7 +76,12 @@ export interface Balance {
   readonly currency: string
   /** The provider said the balance does not cover further use. */
   readonly exhausted?: boolean
+  /** Time of the evidence in epoch milliseconds. Reading a cached value does not change it. */
   readonly observedAt: number
+  /** When the provider observed this figure, if supplied, in epoch milliseconds. */
+  readonly providerObservedAt?: number
+  /** When the source retrieved the figure, in epoch milliseconds. This is not an observation clock. */
+  readonly retrievedAt?: number
   readonly source: SourceKind
   readonly basis: Basis
   readonly fields: readonly string[]
@@ -147,11 +156,18 @@ export interface ClassifyOptions {
   readonly warnAt: number
 }
 
+/** When the evidence was observed, using the provider's timestamp where available. */
+export function evidenceTime(figure: Partial<Pick<AllowanceWindow, "providerObservedAt" | "observedAt">>): number | undefined {
+  return figure.providerObservedAt ?? figure.observedAt
+}
+
 export function classify(window: AllowanceWindow | undefined, options: ClassifyOptions): AllowanceState {
   if (!window) return "unknown"
   // A window that has reset since it was observed no longer describes the present, whatever it said.
   if (window.resetsAt !== undefined && window.resetsAt <= options.now) return "expired"
-  if (options.now - window.observedAt > options.staleAfterMs) return "stale"
+  const at = evidenceTime(window)
+  if (at === undefined || !Number.isFinite(at) || at > options.now) return "unknown"
+  if (options.now - at > options.staleAfterMs) return "stale"
   if (window.limited || (window.usedPercent !== undefined && window.usedPercent >= 100) || window.remaining === 0) return "exhausted"
   if (window.usedPercent === undefined && window.status === undefined) return "unknown"
   if (window.status === "allowed_warning") return "warning"
@@ -165,7 +181,9 @@ export function classify(window: AllowanceWindow | undefined, options: ClassifyO
  */
 export function classifyBalance(balance: Balance | undefined, options: ClassifyOptions): AllowanceState {
   if (!balance) return "unknown"
-  if (options.now - balance.observedAt > options.staleAfterMs) return "stale"
+  const at = evidenceTime(balance)
+  if (at === undefined || !Number.isFinite(at) || at > options.now) return "unknown"
+  if (options.now - at > options.staleAfterMs) return "stale"
   if (balance.exhausted || balance.amount <= 0) return "exhausted"
   return "ok"
 }

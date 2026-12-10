@@ -1,0 +1,247 @@
+import { expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { PREVIOUS_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ServiceDeps } from "../src/telemetry/service"
+import { fakeClock, settle } from "./clock"
+
+const start = Date.UTC(2026, 11, 10, 12)
+const a = { type: "credential", id: "A", label: "Same label", method: "key" } as const
+const b = { type: "credential", id: "B", label: "Same label", method: "key" } as const
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+function fixture(overrides: Partial<ServiceDeps> = {}, storage: Record<string, unknown> = {}) {
+  const clock = fakeClock(start)
+  const deps: ServiceDeps = {
+    load: async key => storage[key] ?? (key === SETTINGS_KEY ? { endpoints: false, cli: false } : undefined),
+    save: async (key, value) => { storage[key] = value },
+    providers: async () => [],
+    integrations: async () => [],
+    active: async () => undefined,
+    secret: async () => { throw new Error("unconfigured credential fixture") },
+    fetch: async () => { throw new Error("fixture is offline") },
+    binary: () => undefined,
+    stamp: () => undefined,
+    run: async () => { throw new Error("fixture cannot spawn") },
+    hash: value => createHash("sha256").update(value).digest("hex"),
+    bridge: { read: async () => undefined, prepare: async () => { throw new Error("fixture cannot write a bridge") } },
+    version: "1.1.1",
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    random: () => 0.5,
+    emit: () => undefined,
+    ...overrides,
+  }
+  return { clock, storage, service: new TelemetryService(deps, true) }
+}
+
+const router = { id: "openrouter", integrationID: "openrouter" }
+const routerReply = (remaining: number) => Response.json({ data: { limit: 100, limit_remaining: remaining, limit_reset: "monthly" } })
+const limits = (percent: number) => ({ workspace: { id: "team", name: "Team" }, go: { rolling: { percent, resetsAt: start + 3_600_000 } } })
+const goWindow = "opencode-go:rolling"
+
+function native(service: TelemetryService, observedAt: number, value: ReturnType<typeof limits> | null, freshness = "refreshed", generation = service.state().nativeGeneration) {
+  return service.report({ kind: "opencode-usage", freshness, observedAt, limits: value, generation })
+}
+
+test("captured connection survives A→B→A without a superseded read resolving or writing", async () => {
+  let selected: Connection = a
+  const firstResolution = deferred<void>()
+  const captures: Connection[] = []
+  const dispatched: string[] = []
+  const { service } = fixture({
+    load: async key => key === SETTINGS_KEY ? { endpoints: true, cli: false } : undefined,
+    providers: async () => [router],
+    active: async id => id === router.id ? selected : undefined,
+    secret: async (_id, captured) => {
+      captures.push(captured)
+      if (captures.length === 1) await firstResolution.promise
+      return { type: "key", secret: captured.type === "credential" ? captured.id : "unexpected" }
+    },
+    fetch: async (_url, init) => {
+      dispatched.push(new Headers(init.headers).get("authorization") ?? "")
+      return routerReply(90)
+    },
+  })
+  await service.start()
+  const reading = service.refresh()
+  await settle()
+  expect(captures[0]).toBe(a)
+  selected = b
+  await service.accountsChanged(router.id)
+  selected = a
+  await service.accountsChanged(router.id)
+  firstResolution.resolve()
+  await reading
+  await settle()
+  expect(captures).toEqual([a, a])
+  expect(dispatched).toEqual(["Bearer A"])
+  expect(service.state().providers.filter(p => p.providerID === router.id).map(p => [p.account.key, p.current])).toEqual([["credential:A", true]])
+  await service.dispose()
+})
+
+test("an old account's delayed response body cannot become current under a same-label successor", async () => {
+  let selected: Connection = a
+  const body = deferred<string>()
+  const first = routerReply(20)
+  first.text = () => body.promise
+  let fetches = 0
+  const { service } = fixture({
+    load: async key => key === SETTINGS_KEY ? { endpoints: true, cli: false } : undefined,
+    providers: async () => [router],
+    active: async id => id === router.id ? selected : undefined,
+    secret: async (_id, captured) => ({ type: "key", secret: captured.type === "credential" ? captured.id : "unexpected" }),
+    fetch: async () => ++fetches === 1 ? first : routerReply(70),
+  })
+  await service.start()
+  const reading = service.refresh()
+  await settle()
+  expect(fetches).toBe(1)
+  selected = b
+  await service.accountsChanged(router.id)
+  body.resolve(JSON.stringify({ data: { limit: 100, limit_remaining: 20 } }))
+  await reading
+  await settle()
+  const entries = service.state().providers.filter(p => p.providerID === router.id)
+  expect(entries.map(p => [p.account.key, p.current, p.windows[0]?.usedPercent])).toEqual([["credential:B", true, 30]])
+  await service.dispose()
+})
+
+test("a superseded concurrent active-cache fill cannot replace the newer selection", async () => {
+  const oldSelection = deferred<Connection>()
+  let count = 0
+  const { service } = fixture({
+    load: async key => key === SETTINGS_KEY ? { endpoints: true, cli: false } : undefined,
+    providers: async () => [router],
+    active: async id => id !== router.id ? undefined : ++count === 1 ? oldSelection.promise : b,
+    secret: async (_id, captured) => {
+      expect(captured).toBe(b)
+      return { type: "key", secret: "key-fixture-for-B" }
+    },
+    fetch: async () => routerReply(50),
+  })
+  const starting = service.start()
+  await settle()
+  expect(count).toBe(1)
+  await service.accountsChanged(router.id)
+  oldSelection.resolve(a)
+  await starting
+  await service.refresh()
+  expect(service.state().providers.filter(p => p.providerID === router.id).map(p => [p.account.key, p.current])).toEqual([["credential:B", true]])
+  await service.dispose()
+})
+
+test("native cache receipt cannot age a reading, fresh equal values can, and null invalidates only its own generation", async () => {
+  const { clock, service } = fixture({ active: async id => id === "opencode" ? a : undefined })
+  await service.start()
+  const initial = service.state().nativeGeneration
+  expect(native(service, start, limits(10))).toBe(true)
+  clock.set(start + 1_000)
+  expect(native(service, clock.now(), limits(20), "cached")).toBe(true)
+  expect(native(service, start, limits(30))).toBe(false)
+  expect(service.state().providers[0]?.windows[0]).toMatchObject({ observedAt: start, usedPercent: 10 })
+  expect(native(service, clock.now(), limits(10))).toBe(true)
+  expect(service.state().providers[0]?.windows[0]).toMatchObject({ observedAt: clock.now(), usedPercent: 10 })
+  expect(native(service, start, null)).toBe(false)
+  await service.accountsChanged("opencode")
+  clock.set(start + 2_000)
+  expect(native(service, clock.now(), limits(30), "refreshed", initial)).toBe(false)
+  expect(service.state().providers[0]?.current).toBe(false)
+  expect(native(service, clock.now(), limits(20))).toBe(true)
+  clock.set(start + 3_000)
+  expect(native(service, clock.now(), null)).toBe(true)
+  expect(service.state().providers[0]?.current).toBe(false)
+  expect(native(service, start + 2_000, limits(50))).toBe(false)
+  expect(service.state().sources.find(source => source.id === "opencode-usage")?.reason).toBe("not-signed-in")
+  await service.dispose()
+})
+
+test("Go native and direct key observations do not suppress another authority or collapse distinct histories", async () => {
+  const { service } = fixture({
+    load: async key => key === SETTINGS_KEY ? { endpoints: true, cli: false } : undefined,
+    providers: async () => [{ id: "opencode-go", integrationID: "opencode-go" }],
+    active: async id => id === "opencode" ? a : id === "opencode-go" ? b : undefined,
+    secret: async (_id, captured) => {
+      expect(captured).toBe(b)
+      return { type: "key", secret: "fixture-go-key" }
+    },
+    fetch: async () => Response.json({ usage: { rolling: { percent: 70, resetsAt: start + 3_600_000 } } }),
+  })
+  await service.start()
+  expect(native(service, start, limits(20))).toBe(true)
+  await service.refresh()
+  const entries = service.state().providers.filter(p => p.providerID === "opencode")
+  expect(entries.map(p => [p.account.key, p.current]).sort()).toEqual([["credential:B", true], ["workspace:team:credential:A", true]])
+  expect(service.history("opencode")).toEqual({})
+  expect(service.history("opencode", "workspace:team:credential:A")[goWindow]?.samples.at(-1)?.used).toBe(20)
+  expect(service.history("opencode", "credential:B")[goWindow]?.samples.at(-1)?.used).toBe(70)
+  await service.dispose()
+})
+
+test("workspace member history remains separate, and restored rows wait for verified current scope", async () => {
+  let selected = a as Connection
+  const first = fixture({ active: async id => id === "opencode" ? selected : undefined })
+  await first.service.start()
+  native(first.service, first.clock.now(), limits(20))
+  selected = b
+  await first.service.accountsChanged("opencode")
+  first.clock.set(start + 1)
+  native(first.service, first.clock.now(), limits(80))
+  expect(first.service.history("opencode", "workspace:team:credential:A")[goWindow]?.samples.at(-1)?.used).toBe(20)
+  await first.service.dispose()
+  const restored = fixture({ active: async id => id === "opencode" ? selected : undefined }, first.storage)
+  restored.clock.set(start + 2)
+  await restored.service.start()
+  expect(restored.service.state().providers.map(p => p.current)).toEqual([false, false])
+  expect(restored.service.history("opencode")).toEqual({})
+  native(restored.service, restored.clock.now(), limits(85))
+  expect(restored.service.state().providers.filter(p => p.current).map(p => p.account.key)).toEqual(["workspace:team:credential:B"])
+  await restored.service.dispose()
+})
+
+test("distinct location writers keep separate v3 histories and never replace the shared v2 archive", async () => {
+  const archive = { version: 2, entries: [{ account: { key: "unverified" } }], history: { oldSeries: {} } }
+  const storage: Record<string, unknown> = { [PREVIOUS_STORE_KEY]: archive }
+  const one = fixture({ location: "C:\\work\\one", active: async id => id === "opencode" ? a : undefined }, storage)
+  const two = fixture({ location: "C:\\work\\two", active: async id => id === "opencode" ? a : undefined }, storage)
+  await Promise.all([one.service.start(), two.service.start()])
+  expect(one.service.state().legacyHistory).toEqual({ source: PREVIOUS_STORE_KEY, entries: 1, series: 1 })
+  native(one.service, start, limits(25))
+  native(two.service, start, limits(75))
+  await Promise.all([one.service.dispose(), two.service.dispose()])
+  const writes = Object.entries(storage).filter(([key]) => key.startsWith(`${STORE_KEY}.`))
+  expect(writes).toHaveLength(2)
+  expect(writes.map(([, value]) => JSON.stringify(value).match(/"usedPercent":(\d+)/)?.[1]).sort()).toEqual(["25", "75"])
+  expect(storage[PREVIOUS_STORE_KEY]).toBe(archive)
+})
+
+test("disposal waits for an older pending save before writing the final snapshot", async () => {
+  const firstSave = deferred<void>()
+  const contents: unknown[] = []
+  const { clock, service } = fixture({
+    active: async id => id === "opencode" ? a : undefined,
+    save: async (_key, value) => {
+      if (contents.length === 0) {
+        contents.push("pending")
+        await firstSave.promise
+      }
+      contents.push(value)
+    },
+  })
+  await service.start()
+  native(service, start, limits(11))
+  await clock.advance(2_000)
+  native(service, clock.now(), limits(22))
+  const stopping = service.dispose()
+  expect(service.dispose()).toBe(stopping)
+  await settle()
+  expect(contents).toEqual(["pending"])
+  firstSave.resolve()
+  await stopping
+  expect(contents.slice(1).map(value => JSON.stringify(value).match(/"usedPercent":(\d+)/)?.[1])).toEqual(["11", "22"])
+  expect(clock.pending()).toEqual([])
+})

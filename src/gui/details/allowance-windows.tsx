@@ -126,6 +126,9 @@ export function createWindowViews(scope: DetailScope) {
     <dl class="osb-dl osb-diag">
       <Row k={t("chart.diag.source")}>{`${d.window.source} · ${basisOf(d.window)}`}</Row>
       <Row k={t("chart.diag.observed")}>{iso(d.window.observedAt)}</Row>
+      <Row k={t("chart.diag.providerTime")}>{iso(d.window.providerObservedAt)}</Row>
+      <Row k={t("chart.diag.retrieved")}>{iso(d.window.retrievedAt)}</Row>
+      <Row k={t("chart.diag.cacheRead")}>{iso(status.snapshotAt())}</Row>
       <Row k={t("chart.diag.resets")}>{iso(d.window.resetsAt)}</Row>
       <Row k={t("chart.diag.starts")}>{iso(d.period?.startsAt)}</Row>
       <Row k={t("chart.diag.history")}>

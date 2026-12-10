@@ -314,9 +314,7 @@ One scheduler paces every source that has to ask: one request at a time, per-sou
 failures, a provider's `retry-after` always honoured, a pause when no window has looked for 15 minutes, and "Refresh"
 at most once a minute. A failing source affects only itself.
 
-Figures are kept per account: switching the OpenCode credential for a provider shows that account's figures and
-re-reads them. Full detail: [telemetry.md](telemetry.md) and the compatibility matrix in
-[providers.md](providers.md).
+Figures stay with the account that supplied them. When several current sources report a provider, its detail view lets you select the account or allowance scope. An unverified reading has no account history. In Developer mode, Diagnostics shows whether earlier records were retained for review. [Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
 
 ## Privacy
 

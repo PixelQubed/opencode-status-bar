@@ -175,6 +175,8 @@ export function scene() {
     providers: () => s().providers,
     seenOf: () => undefined,
     serverCurrent: () => true,
+    routeEpoch: () => 1,
+    legacyHistory: () => undefined,
     sources: () => s().sources,
     sourceSettings: () => s().sourceSettings,
     // As the server part does: the switches change, and a CLI switched off shows as off.

@@ -134,7 +134,7 @@ export function withDemo(status: Status): DemoStatus {
     ...status,
     isDemo,
     providers,
-    history: (id: string) => (demoProvider(id) ? Promise.resolve(demoHistory(providers().find(p => p.providerID === id)?.windows ?? [])) : status.history(id)),
+    history: (id: string, accountKey?: string) => (demoProvider(id) ? Promise.resolve(demoHistory(providers().find(p => p.providerID === id)?.windows ?? [])) : status.history(id, accountKey)),
     context: live(status.context, () => context),
     tokens: live(status.tokens, () => tokens),
     model: live(status.model, () => model),

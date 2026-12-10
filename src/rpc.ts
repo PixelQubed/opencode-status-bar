@@ -92,7 +92,7 @@ export const StatusRpc = Rpc.define({
     },
     // 1.1.0: one provider's windows over their current period, for the detail view's graph (core/history.ts).
     history: {
-      input: { type: "object", properties: { providerID: { type: "string", minLength: 1, maxLength: 200 } }, required: ["providerID"], additionalProperties: false },
+      input: { type: "object", properties: { providerID: { type: "string", minLength: 1, maxLength: 200 }, accountKey: { type: "string", minLength: 1, maxLength: 256 } }, required: ["providerID"], additionalProperties: false },
       output: { type: "object" },
     },
     report: {
@@ -101,6 +101,9 @@ export const StatusRpc = Rpc.define({
         properties: {
           kind: { type: "string", enum: ["opencode-usage", "acp-cooldown", "legacy"] },
           observedAt: { type: "number" },
+          freshness: { type: "string", enum: ["cached", "refreshed"] },
+          generation: { type: "string", minLength: 1, maxLength: 160 },
+          sessionID: { type: "string", minLength: 1, maxLength: 160 },
           limits: {},
           state: { type: "object" },
           providers: { type: "array", maxItems: 8 },

@@ -586,6 +586,9 @@ export function SettingsView(props: {
 
           <Show when={p().developer}>
             <ctx.ui.SettingsSection title={t("settings.section.diagnostics")} footer={<span>{t("settings.diagnostics.footer")}</span>}>
+              <Show when={props.status.legacyHistory()}>
+                {archive => <ctx.ui.SettingsRow id="diag-history" title={t("diag.archive")} description={t("diag.archive.description", { entries: archive().entries, series: archive().series })}><span /></ctx.ui.SettingsRow>}
+              </Show>
               <ctx.ui.SettingsRow id="diag-link" title={t("diag.server")} description={t(`diag.link.${props.status.link()}`)}>
                 <span class="osb-diag">{props.status.snapshotAt() !== undefined ? t("diag.read", { age: age(props.status.now() - props.status.snapshotAt()!) }) : t("na")}</span>
               </ctx.ui.SettingsRow>

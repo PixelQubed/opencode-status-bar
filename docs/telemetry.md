@@ -17,20 +17,14 @@ shown as 0 % or 100 % when it is not known.
   (derived, such as a reset time worked out from a provider's documented schedule), *configured* (a limit someone
   set, such as a Console budget) and *estimated*. A figure older than the stale limit, or whose window has reset since,
   is shown as *stale*; one whose window has reset since it was seen is *expired* (1.1.1): its share is unknown, not full.
-- **Accounts.** The account is the OpenCode connection a figure was read with (`ctx.integration.connection.active`),
-  or the Console workspace for OpenCode's own route, or (1.1.1) a coding-agent CLI's own account (`cli:<id>`, with a
-  digest of the account the CLI names, never the identifier itself). Only the current account's figures
-  are shown; the others are kept, so switching back shows them at once. A change of credential (`credential.switched`,
-  `credential.updated`, `integration.updated`, `provider.updated`) re-reads the sources it affects immediately.
+- **Accounts.** An endpoint resolves the exact connection captured when its request started. Switching or updating the connection invalidates outstanding work, including a switch away and back. Go and Console readings carry their workspace and, when known, its member connection. A CLI identifies its own account. A passive hook that omits its dispatch-time account remains explicitly unverified. Open a provider's allowance detail to select among independently reported scopes.
+- **Times.** `providerObservedAt` records a provider timestamp where available. `retrievedAt` records a known source retrieval. The compatibility field `observedAt` is the time of the evidence used for freshness. Developer diagnostics show when this window last read telemetry separately. A successful new read can confirm an unchanged amount. Reopening the view cannot extend an observation or its allowance reset.
 - **Scheduling.** One scheduler for every source that has to ask: one request at a time, each source no more often
   than its own interval (with jitter), exponential backoff after a failure up to one hour, a provider's
   `retry-after` always honoured, a slow 30-minute recheck for a source that does not apply, and a pause when no window
   has asked for figures for 15 minutes. A manual refresh (the button in a provider's detail) asks only the open provider's own sources, and each at most once a minute; a provider whose figures come only with model responses has nothing to ask, so the bar reads its figures again.
 - **Isolation.** A failing source changes only its own health; the others carry on.
-- **Storage.** `telemetry.v2` in the plugin's own storage: figures only, at most 200 provider-account entries, 64
-  figures each, kept 14 days. The 0.1.x stores (`allowances.v1`, `active.v1`, and the window's own `usage` cache) are
-  migrated once.
-- **Release.** Disposing the plugin aborts the event subscription, clears every timer and saves once.
+- **Storage.** Each canonical OpenCode location writes its own `telemetry.v3.<location digest>` in Status Bar’s storage. Writes are serialised. Verified histories use the provider, account and window, with separate clocks for each source. The prior `telemetry.v2`, `allowances.v1` and GUI usage cache remain available for review. Their records have insufficient attribution for a verified graph. Diagnostics shows the earlier store’s record and series counts. The existing time and size limits apply to newly collected figures.
 
 ## Passive sources (always on, no request)
 

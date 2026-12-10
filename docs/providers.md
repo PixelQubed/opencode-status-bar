@@ -67,15 +67,7 @@ means the source exists but fails the authentication requirements, so the teleme
 
 ## Accounts and switching
 
-- OpenCode keeps several credentials per integration and reports a switch with `credential.switched` and changes with
-  `credential.updated` and `integration.updated` (S). `integration.connection.active(id)` returns the active
-  connection's id, label and method, never its secret (S). Status Bar keys every figure by integration and connection
-  id, so two accounts' figures are never merged, and switching back shows the earlier account's last figures with
-  their age.
-- OpenCode's usage route names the Console workspace (id and name), which is used as that source's account.
-- The Claude Agent provider can rotate between several Claude config directories, but records neither the directory
-  nor the account on the step (S): figures from it are attributed to the provider, with a note when more than one
-  directory is configured.
+Endpoint calls use the connection captured at dispatch. A credential switch cancels superseded reads. Console provides the workspace identity and Status Bar scopes member readings to the selected credential. A CLI can use a different account. An HTTP header, WebSocket frame or Claude Agent step without a verified dispatch identity is shown as an unverified source observation. Status Bar excludes those observations from account graphs. [Account and storage model](telemetry.md)
 
 ## Events and APIs available to a plugin (S)
 

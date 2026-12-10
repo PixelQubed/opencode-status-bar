@@ -44,7 +44,7 @@ function setup(options: Options = {}) {
     providers: async () => providers,
     integrations: async () => Object.entries(options.counts ?? { openrouter: 1, deepseek: 1, anthropic: 1 }).map(([id, connections]) => ({ id, connections })),
     active: async id => connections[id],
-    secret: async id => (connections[id] ? (KEYS[id] ? { type: "key", secret: KEYS[id] } : { type: "oauth" }) : undefined),
+    secret: async (id, captured) => (captured.type === "credential" && captured.method !== "key" ? { type: "oauth" } : KEYS[id] ? { type: "key", secret: KEYS[id] } : undefined),
     fetch: async (url, init) => {
       calls.push({ url, init })
       if (options.respond) return options.respond(url)
@@ -146,57 +146,69 @@ describe("telemetry service", () => {
     expect(provider(service, "deepseek")[0]!.balances).toHaveLength(1)
   })
 
-  test("passive figures are recorded under the account in use; switching account changes what is current", async () => {
+  test("passive figures stay unattributed and an account switch drops the previous observations", async () => {
     const { clock, service, connections } = setup({ counts: { anthropic: 2, openrouter: 1, deepseek: 1 } })
     await service.start()
     service.observeResponse("anthropic", [["anthropic-ratelimit-unified-5h-utilization", "0.3"], ["anthropic-ratelimit-unified-5h-status", "allowed"]], 200, "claude")
     await settle()
-    expect(provider(service, "anthropic").map(p => [p.account.key, p.current])).toEqual([["credential:an-1", true]])
+    const firstKey = provider(service, "anthropic")[0]!.account.key
+    expect(firstKey).toMatch(/^unbound:/)
     connections.anthropic = { type: "credential", id: "an-2", label: "Second", method: "oauth" }
     await service.accountsChanged("anthropic")
-    expect(provider(service, "anthropic").map(p => [p.account.key, p.current])).toEqual([["credential:an-1", false]])
+    expect(provider(service, "anthropic")).toEqual([])
     clock.set(start + 1000)
     service.observeResponse("anthropic", [["anthropic-ratelimit-unified-5h-utilization", "0.9"]], 200, "claude")
     await settle()
-    expect(provider(service, "anthropic").map(p => [p.account.key, p.current]).sort()).toEqual([["credential:an-1", false], ["credential:an-2", true]])
+    const next = provider(service, "anthropic")[0]!
+    expect(next.account.key).toMatch(/^unbound:/)
+    expect(next.account.key).not.toBe(firstKey)
+    expect(next.windows[0]?.usedPercent).toBe(90)
   })
 
-  test("figures stored by 0.1.x load once, unattributed, and show only where there is one connection", async () => {
+  test("figures stored by 0.1.x remain recoverable without promoting them to any current account", async () => {
     const legacy = [{ providerID: "anthropic", windows: [{ id: "anthropic-unified:5h", kind: "five-hour", observedAt: start, source: "response-headers", usedPercent: 4, fields: [] }], updatedAt: start }]
     const single = setup({ storage: { [LEGACY_STORE_KEY]: legacy, [LEGACY_SETTINGS_KEY]: { enabled: true, codexPath: "C:\\tools\\codex.exe" } } })
     await single.service.start()
-    expect(provider(single.service, "anthropic").map(p => [p.account.key, p.current])).toEqual([["unattributed", true]])
+    expect(provider(single.service, "anthropic")).toEqual([])
+    expect(single.service.state().legacyHistory).toEqual({ source: LEGACY_STORE_KEY, entries: 1, series: 0 })
     // 0.1.x opted in to local reads here: CLI reads are on.
     expect(single.service.state().settings).toEqual({ endpoints: true, cli: true, cliOff: [] })
-    await single.clock.advance(5_000)
-    expect((single.storage[STORE_KEY] as { version: number }).version).toBe(2)
+    await single.service.dispose()
+    expect((single.storage[STORE_KEY] as { version: number }).version).toBe(3)
+    expect(single.storage[LEGACY_STORE_KEY]).toEqual(legacy)
     const two = setup({ storage: { [LEGACY_STORE_KEY]: legacy }, counts: { anthropic: 2 } })
     await two.service.start()
-    expect(provider(two.service, "anthropic").map(p => p.current)).toEqual([false])
+    expect(provider(two.service, "anthropic")).toEqual([])
   })
 
   test("OpenCode's usage reading is kept per Console workspace, and a removed budget disappears", async () => {
-    const { service } = setup()
+    const { clock, service } = setup({ connections: { opencode: { type: "credential", id: "console-a", method: "oauth" } } })
     await service.start()
+    const scope = { generation: service.state().nativeGeneration, freshness: "refreshed" }
     const limits = (budgets: number) => ({ workspace: { id: "wrk_1", name: "Team" }, go: { rolling: { percent: 20, limited: false, resetsAt: start + 3_600_000 } }, budgets: Array.from({ length: budgets }, (_, i) => ({ id: `b${i}`, limit: 100, spent: 10, resetsAt: start + 86_400_000 })) })
-    expect(service.report({ kind: "opencode-usage", observedAt: start, limits: limits(2) })).toBe(true)
+    expect(service.report({ kind: "opencode-usage", ...scope, observedAt: start, limits: limits(2) })).toBe(true)
     let entry = provider(service, "opencode")[0]!
-    expect(entry.account).toMatchObject({ key: "workspace:wrk_1", label: "Team" })
+    expect(entry.account).toMatchObject({ key: "workspace:wrk_1:credential:console-a", label: "Team" })
     expect(entry.windows.map(w => w.id).sort()).toEqual(["opencode-budget:b0", "opencode-budget:b1", "opencode-go:rolling"])
-    service.report({ kind: "opencode-usage", observedAt: start + 1, limits: limits(1) })
+    clock.set(start + 1)
+    service.report({ kind: "opencode-usage", ...scope, observedAt: start + 1, limits: limits(1) })
     entry = provider(service, "opencode")[0]!
     expect(entry.windows.map(w => w.id).sort()).toEqual(["opencode-budget:b0", "opencode-go:rolling"])
-    expect(service.report({ kind: "opencode-usage", limits: null })).toBe(true)
+    clock.set(start + 2)
+    expect(service.report({ kind: "opencode-usage", ...scope, observedAt: start + 2, limits: null })).toBe(true)
+    expect(provider(service, "opencode")[0]?.current).toBe(false)
     expect(service.state().sources.find(s => s.id === "opencode-usage")).toMatchObject({ state: "none", reason: "not-signed-in" })
     expect(service.report({ kind: "nonsense" })).toBe(false)
   })
 
   test("the Antigravity cooldown appears while it lasts and goes when it ends", async () => {
-    const { service } = setup()
+    const { clock, service } = setup()
     await service.start()
-    service.report({ kind: "acp-cooldown", observedAt: start, state: { cooldownUntil: start + 60_000, lastError: "quota" } })
+    const scope = { generation: service.state().nativeGeneration, sessionID: "ses_one" }
+    service.report({ kind: "acp-cooldown", ...scope, observedAt: start, state: { cooldownUntil: start + 60_000, lastError: "quota" } })
     expect(provider(service, "antigravity-acp")[0]!.windows[0]).toMatchObject({ id: "antigravity:cooldown", limited: true })
-    service.report({ kind: "acp-cooldown", observedAt: start + 1, state: { cooldownUntil: null } })
+    clock.set(start + 1)
+    service.report({ kind: "acp-cooldown", ...scope, observedAt: start + 1, state: { cooldownUntil: null } })
     expect(provider(service, "antigravity-acp")).toEqual([])
   })
 
@@ -206,10 +218,10 @@ describe("telemetry service", () => {
     service.observeStep({ sessionID: "s", native: { rateLimit: { status: "allowed", rateLimitType: "five_hour", utilization: 0.25, resetsAt: Math.floor(start / 1000) + 600 } } })
     service.observeRetry("claude-agent", { status: 429, message: "rate limited" }, 20_000, "opus")
     await settle()
-    const entry = provider(service, "claude-agent")[0]!
-    expect(entry.account.key).toBe("default")
-    expect(entry.windows[0]).toMatchObject({ usedPercent: 25, source: "session-event" })
-    expect(entry.throttle).toMatchObject({ status: 429, retryAfterMs: 20_000 })
+    const entries = provider(service, "claude-agent")
+    expect(entries.every(entry => entry.account.unverified === true)).toBe(true)
+    expect(entries.find(entry => entry.windows.length)?.windows[0]).toMatchObject({ usedPercent: 25, source: "session-event" })
+    expect(entries.find(entry => entry.throttle)?.throttle).toMatchObject({ status: 429, retryAfterMs: 20_000 })
     expect(calls).toEqual([])
   })
 
@@ -235,12 +247,13 @@ describe("telemetry service", () => {
 
   test("1.0's local tool figures are dropped; its saved switch becomes the CLI switch, an 'off' kept as an opt-out", async () => {
     const tool = { version: 2, entries: [{ providerID: "openai", account: { key: "tool:codex" }, windows: [{ id: "openai-codex:primary", kind: "five-hour", observedAt: start, source: "local-tool", usedPercent: 27, fields: [] }], balances: [], updatedAt: start }] }
-    const on = setup({ storage: { [STORE_KEY]: tool, [SETTINGS_KEY]: { endpoints: true, tools: true, codexPath: "C:\codex.exe" } } })
+    const on = setup({ storage: { "telemetry.v2": tool, [SETTINGS_KEY]: { endpoints: true, tools: true, codexPath: "C:\codex.exe" } } })
     await on.service.start()
     expect(provider(on.service, "openai")).toEqual([])
     expect(on.service.state().settings).toEqual({ endpoints: true, cli: true, cliOff: [] })
-    await on.clock.advance(5_000)
+    await on.service.dispose()
     expect((on.storage[STORE_KEY] as { entries: unknown[] }).entries).toEqual([])
+    expect(on.storage["telemetry.v2"]).toEqual(tool)
     expect(migrateSettings({ endpoints: true, tools: false }, undefined)).toMatchObject({ cli: false })
     expect(migrateSettings({ endpoints: false }, undefined)).toMatchObject({ endpoints: false, cli: true })
     expect(migrateSettings(undefined, { enabled: false })).toMatchObject({ cli: false })
@@ -376,7 +389,10 @@ describe("telemetry service", () => {
   test("a 0.1.x window still gets its snapshot; windows are told of changes at most once a second", async () => {
     const { clock, service, emitted } = setup()
     await service.start()
-    for (let i = 0; i < 5; i++) service.observeResponse("openai", [["x-codex-primary-used-percent", String(10 + i)]], 200, "gpt")
+    for (let i = 0; i < 5; i++) {
+      clock.set(start + i)
+      service.observeResponse("openai", [["x-codex-primary-used-percent", String(10 + i)]], 200, "gpt")
+    }
     await settle()
     await clock.advance(1_000)
     expect(emitted.length).toBe(1)
@@ -392,7 +408,7 @@ describe("telemetry service", () => {
     await settle()
     await service.dispose()
     expect(clock.pending()).toEqual([])
-    expect((storage[STORE_KEY] as { entries: unknown[] }).entries).toHaveLength(1)
+    expect((storage[STORE_KEY] as { entries: unknown[] }).entries).toEqual([])
   })
 })
 
@@ -471,7 +487,7 @@ describe("manual refresh and history", () => {
     expect(service.state().sources.some(s => s.providerID === "anthropic" && s.tier === "endpoint")).toBe(false)
   })
 
-  test("history of the current account's windows, from the observations already recorded", async () => {
+  test("an unverified passive observer has no history even when both readings carry a valid window", async () => {
     const { clock, service } = setup()
     await service.start()
     const reset = String(Math.floor((start + 4 * 3_600_000) / 1000))
@@ -480,10 +496,10 @@ describe("manual refresh and history", () => {
     clock.set(start + 3_600_000)
     service.observeResponse("anthropic", [["anthropic-ratelimit-unified-5h-utilization", "0.35"], ["anthropic-ratelimit-unified-5h-reset", reset]], 200, "claude")
     await settle()
-    const h = service.history("anthropic")
-    const [id] = Object.keys(h)
-    expect(id).toBeDefined()
-    expect(h[id!]!.samples.map(s => s.used)).toEqual([20, 35])
+    const latest = provider(service, "anthropic")[0]!
+    expect(latest.windows[0]?.usedPercent).toBe(35)
+    expect(service.history("anthropic")).toEqual({})
+    expect(service.history("anthropic", latest.account.key)).toEqual({})
     expect(service.history("openai")).toEqual({})
   })
 })

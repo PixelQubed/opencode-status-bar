@@ -11,7 +11,7 @@
  * share used divided by the time elapsed. It is a straight line to the reset, capped at 100 %. Where the period's start
  * is not known (no window length), the pace is taken from the samples themselves, once they span long enough.
  */
-import type { AllowanceWindow, WindowKind } from "./allowance"
+import { evidenceTime, type AllowanceWindow, type WindowKind } from "./allowance"
 
 export interface Sample {
   readonly at: number
@@ -63,7 +63,7 @@ export function carryPeriods(
 }
 
 /** What of a window decides whether a period is still its own. */
-type Observed = Pick<AllowanceWindow, "id" | "resetsAt"> & Partial<Pick<AllowanceWindow, "observedAt" | "usedPercent">>
+type Observed = Pick<AllowanceWindow, "id" | "resetsAt"> & Partial<Pick<AllowanceWindow, "observedAt" | "providerObservedAt" | "usedPercent">>
 
 /**
  * Whether an observation of a window begins a new period after `p`: it was made at or after the period's reset, or the
@@ -72,13 +72,14 @@ type Observed = Pick<AllowanceWindow, "id" | "resetsAt"> & Partial<Pick<Allowanc
  */
 export function startsNewPeriod(p: Pick<Period, "resetsAt" | "samples">, w: Omit<Observed, "id">): boolean {
   if (w.resetsAt === undefined) return false
+  const at = evidenceTime(w)
   const last = p.samples.at(-1)
   const used = w.usedPercent === undefined ? undefined : Math.min(100, Math.max(0, w.usedPercent))
-  return (w.observedAt !== undefined && w.observedAt >= p.resetsAt) || (w.resetsAt - p.resetsAt > SAME_RESET_MS && last !== undefined && used !== undefined && used < last.used)
+  return (at !== undefined && at >= p.resetsAt) || (w.resetsAt - p.resetsAt > SAME_RESET_MS && last !== undefined && used !== undefined && used < last.used)
 }
 
 /** Whether a period is still a window's current one: not over by `now`, and not ended by the window's latest figures. */
-export const periodFits = (p: Pick<Period, "resetsAt" | "samples">, w: Omit<Observed, "id">, now: number): boolean => w.resetsAt !== undefined && p.resetsAt > now && !startsNewPeriod(p, w)
+export const periodFits = (p: Pick<Period, "resetsAt" | "samples">, w: Omit<Observed, "id">, now: number): boolean => w.resetsAt !== undefined && w.resetsAt > now && p.resetsAt > now && !startsNewPeriod(p, w)
 
 /** Whether a window can have history: a share, a reset time, and a period longer than a few minutes. */
 export function charted(w: AllowanceWindow): boolean {
@@ -106,8 +107,12 @@ export class UsageHistory {
     if (!charted(w)) return false
     const used = Math.min(100, Math.max(0, w.usedPercent!))
     const resetsAt = w.resetsAt!
+    const at = evidenceTime(w)
+    if (!finite(at) || !finite(resetsAt) || !finite(w.usedPercent) || resetsAt <= at) return false
     const length = lengthOf(w)
     let p = this.periods.get(key)
+    const previous = p?.samples.at(-1)
+    if (previous && at <= previous.at) return false
     const reset = p !== undefined && startsNewPeriod(p, w)
     if (!p || reset) {
       if (!p && this.periods.size >= MAX_PERIODS) this.evict()
@@ -120,12 +125,16 @@ export class UsageHistory {
     }
     const s = p.samples
     const prev = s.at(-1)
-    if (prev && w.observedAt <= prev.at) return reset
     // A run of equal values keeps its first and last sample: move the last one on.
-    if (prev && prev.used === used && s.length >= 2 && s[s.length - 2]!.used === used) s[s.length - 1] = { at: w.observedAt, used }
-    else s.push({ at: w.observedAt, used })
+    if (prev && prev.used === used && s.length >= 2 && s[s.length - 2]!.used === used) s[s.length - 1] = { at, used }
+    else s.push({ at, used })
     if (s.length > MAX_SAMPLES) thin(s)
     return true
+  }
+
+  /** Discards the series when the current figure was withdrawn or its source or scope changed. */
+  forget(key: string) {
+    this.periods.delete(key)
   }
 
   /** The current period of a key, if it has not reset by `now`. */

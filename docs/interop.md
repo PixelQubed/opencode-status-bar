@@ -43,6 +43,8 @@ names and no settings. Every figure has a `source` and a `basis` (`observed`, `r
 `estimated`) and an `observedAt`; decide staleness yourself from that time and `resetsAt`. A balance is an amount in
 its `currency`, never a percentage. Reading keeps Status Bar's sources awake, so prefer the `changed` event to polling.
 
+A source-local account may carry `unverified: true`. The optional `providerObservedAt` and `retrievedAt` fields distinguish a provider timestamp from the source's retrieval time. Unknown timestamps are omitted. Reading a cached snapshot preserves its observation time. Consumers should retain each provider/account/window tuple independently.
+
 ### Publishing
 
 ```ts

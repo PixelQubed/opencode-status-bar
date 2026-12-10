@@ -1,5 +1,23 @@
 # Qualification
 
+## Telemetry integrity, 10 December 2026
+
+The production comparison is `v1.1.1` at `5f31207`. Research commit `c36ae11` contains the original failing service/store replay. The candidate's binding, store and scope suites reproduce the account switch and repeated-cache cases with fictional accounts. They also exercise A→B→A, delayed responses, independent locations, immutable legacy records, unknown principals and reset boundaries. Phase 1 passed 385 tests with TypeScript and the GUI build.
+
+On the existing machine, an immutable, read-only SQLite checkpoint of the two previous plugin keys found five v2 entries, three graph series with eight samples, and three unattributed entries. The earlier v1 key contained three unattributed entries. The check excluded the WAL and did not read credential tables or retain account identifiers or amounts. Those counts cannot identify a particular misassigned sample. The new store keeps both original keys available for deliberate review.
+
+The [headless qualification](../test/qualification/telemetry-host.py) loads the actual plugin into the installed Desktop 2.5.1 service on loopback with an empty profile, offline package installation, absent CLI paths and zero sessions. Two synthetic accounts published by one contributor share a display label and window ID. The release returned one ambiguous graph. The candidate returned no unscoped graph and returned both correct scoped graphs. Both services exited zero.
+
+| One signed-out service run on Windows | Release | Phase 1 candidate |
+| --- | ---: | ---: |
+| Startup through first state reply | 826 ms | 1,012 ms |
+| Median of 30 telemetry RPC reads | 1.05 ms | 1.30 ms |
+| 95th percentile | 11.66 ms | 11.94 ms |
+| Service CPU over four idle seconds | 46.9 ms | 0.0 ms |
+| Peak service working set | 296.1 MiB | 299.3 MiB |
+
+These are single samples of the whole service, including host startup. They do not measure provider latency or establish a performance trend. The service fixture makes no inference request.
+
 ## Isolated profile
 
 `scripts/isolated-desktop.ps1` runs the installed Desktop against `<repo>\.qualification` (git-ignored):

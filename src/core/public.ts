@@ -36,6 +36,8 @@ export interface PublicWindow {
   readonly status?: string
   readonly model?: string
   readonly observedAt: number
+  readonly providerObservedAt?: number
+  readonly retrievedAt?: number
   readonly source: SourceKind
   readonly basis: Basis
 }
@@ -47,6 +49,8 @@ export interface PublicBalance {
   readonly currency: string
   readonly exhausted?: boolean
   readonly observedAt: number
+  readonly providerObservedAt?: number
+  readonly retrievedAt?: number
   readonly source: SourceKind
   readonly basis: Basis
 }
@@ -57,8 +61,10 @@ export interface PublicProvider {
     /** Stable and opaque: tells accounts apart without revealing a connection id. */
     readonly id: string
     readonly label?: string
-    /** The account OpenCode uses now. */
+    /** Current for this source. A CLI's selection is independent of OpenCode's. */
     readonly current: boolean
+    /** The source did not identify a principal to which other readings can safely be joined. */
+    readonly unverified?: boolean
   }
   readonly windows: readonly PublicWindow[]
   readonly balances: readonly PublicBalance[]
@@ -107,7 +113,7 @@ export function toPublic(state: TelemetryState): PublicTelemetry {
     revision: state.revision,
     providers: state.providers.map(p => ({
       providerID: p.providerID,
-      account: { id: opaque(`${p.providerID}\u0001${p.account.key}`), label: accountLabel(p.account), current: p.current },
+      account: { id: opaque(`${p.providerID}\u0001${p.account.key}`), label: accountLabel(p.account), current: p.current, unverified: p.account.unverified },
       windows: p.windows.map(w => ({
         id: w.id,
         kind: w.kind,
@@ -123,10 +129,12 @@ export function toPublic(state: TelemetryState): PublicTelemetry {
         status: w.status !== undefined && STATUS_WORDS.has(w.status) ? w.status : undefined,
         model: w.model,
         observedAt: w.observedAt,
+        providerObservedAt: w.providerObservedAt,
+        retrievedAt: w.retrievedAt,
         source: w.source,
         basis: basisOf(w) as Basis,
       })),
-      balances: p.balances.map(b => ({ id: b.id, amount: b.amount, currency: b.currency, exhausted: b.exhausted, observedAt: b.observedAt, source: b.source, basis: b.basis })),
+      balances: p.balances.map(b => ({ id: b.id, amount: b.amount, currency: b.currency, exhausted: b.exhausted, observedAt: b.observedAt, providerObservedAt: b.providerObservedAt, retrievedAt: b.retrievedAt, source: b.source, basis: b.basis })),
       throttle: p.throttle ? { at: p.throttle.at, retryAfterMs: p.throttle.retryAfterMs } : undefined,
       updatedAt: p.updatedAt,
       contributor: p.contributor,

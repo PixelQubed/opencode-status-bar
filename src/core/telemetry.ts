@@ -12,6 +12,8 @@ import { epochMs, percent, type AllowanceWindow, type Balance, type Basis, type 
  * (`contrib:<id>`), `default` for a provider with no integration, or `unattributed` for figures stored by 0.1.x.
  */
 export interface AccountRef {
+  /** Source-local observation whose provider principal has not been established. */
+  readonly unverified?: boolean
   readonly integrationID?: string
   readonly key: string
   /** OpenCode's own label for the connection, or the workspace's name. */
@@ -94,10 +96,30 @@ export interface SourceSettings {
   readonly bridge?: string
 }
 
+/** A bar cell selects one entitlement. Its detail can open each of the other current scopes independently. */
+export function accountGroups(rows: readonly ProviderTelemetry[], sessionID?: string) {
+  const groups = new Map<string, { current: ProviderTelemetry[]; others: number }>()
+  for (const row of rows) {
+    if (row.account.key.startsWith("session:") && row.account.key !== "session:" + sessionID) continue
+    let group = groups.get(row.providerID)
+    if (!group) groups.set(row.providerID, group = { current: [], others: 0 })
+    if (row.current) group.current.push(row)
+    else group.others++
+  }
+  // Prefer the routed workspace or authenticated provider over optional contributed figures.
+  const rank = (p: ProviderTelemetry) => p.account.unverified ? 4 : p.contributor ? 3 : p.account.key.startsWith("workspace:") ? 0 : p.account.key === UNATTRIBUTED ? 2 : 1
+  for (const group of groups.values()) group.current.sort((a, b) => rank(a) - rank(b) || a.account.key.localeCompare(b.account.key))
+  return groups
+}
+
 /** What the service serves the window (`state`); version 2. */
 export interface TelemetryState {
   readonly version: 2
   readonly revision: number
+  /** The server instance and selection at which a native usage read may be started. */
+  readonly nativeGeneration?: string
+  /** Older files remain recoverable. Their account attribution cannot be verified retrospectively. */
+  readonly legacyHistory?: { readonly source: "telemetry.v2" | "allowances.v1"; readonly entries: number; readonly series: number }
   readonly capture: boolean
   readonly providers: readonly ProviderTelemetry[]
   readonly sources: readonly SourceHealth[]
@@ -198,7 +220,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\
 
 export function parseWindow(value: unknown): AllowanceWindow | undefined {
   if (!isObj(value)) return undefined
-  if (typeof value.id !== "string" || typeof value.kind !== "string" || typeof value.observedAt !== "number" || typeof value.source !== "string") return undefined
+  if (typeof value.id !== "string" || typeof value.kind !== "string" || typeof value.observedAt !== "number" || !Number.isFinite(value.observedAt) || typeof value.source !== "string") return undefined
   const optNum = (key: string) => (typeof value[key] === "number" && Number.isFinite(value[key]) ? (value[key] as number) : undefined)
   return {
     id: value.id.slice(0, 120),
@@ -213,6 +235,8 @@ export function parseWindow(value: unknown): AllowanceWindow | undefined {
     limited: value.limited === true ? true : undefined,
     status: text(value.status, 180),
     observedAt: value.observedAt,
+    providerObservedAt: optNum("providerObservedAt"),
+    retrievedAt: optNum("retrievedAt"),
     source: value.source as SourceKind,
     fields: Array.isArray(value.fields) ? value.fields.filter((f): f is string => typeof f === "string").slice(0, 12) : [],
     model: text(value.model, 120),
@@ -222,13 +246,15 @@ export function parseWindow(value: unknown): AllowanceWindow | undefined {
 }
 
 export function parseBalance(value: unknown): Balance | undefined {
-  if (!isObj(value) || typeof value.id !== "string" || typeof value.amount !== "number" || !Number.isFinite(value.amount) || typeof value.currency !== "string" || typeof value.observedAt !== "number" || typeof value.source !== "string") return undefined
+  if (!isObj(value) || typeof value.id !== "string" || typeof value.amount !== "number" || !Number.isFinite(value.amount) || typeof value.currency !== "string" || typeof value.observedAt !== "number" || !Number.isFinite(value.observedAt) || typeof value.source !== "string") return undefined
   return {
     id: value.id.slice(0, 120),
     amount: value.amount,
     currency: value.currency.slice(0, 12),
     exhausted: value.exhausted === true ? true : undefined,
     observedAt: value.observedAt,
+    providerObservedAt: finite(value.providerObservedAt),
+    retrievedAt: finite(value.retrievedAt),
     source: value.source as SourceKind,
     basis: BASES.has(value.basis as Basis) ? (value.basis as Basis) : "reported",
     fields: Array.isArray(value.fields) ? value.fields.filter((f): f is string => typeof f === "string").slice(0, 12) : [],
@@ -262,7 +288,7 @@ const STATES = new Set<SourceState>(["ok", "idle", "none", "error", "off"])
 
 function parseAccount(value: unknown): AccountRef {
   if (!isObj(value) || typeof value.key !== "string") return { key: UNATTRIBUTED }
-  return { key: value.key.slice(0, 160), integrationID: text(value.integrationID, 80), label: text(value.label, 80) }
+  return { key: value.key.slice(0, 256), integrationID: text(value.integrationID, 80), label: text(value.label, 80), unverified: value.unverified === true ? true : undefined }
 }
 
 /** The service's state as the window receives it, keeping only well-formed parts; undefined unless version 2. */
@@ -300,8 +326,12 @@ export function parseState(value: unknown): TelemetryState | undefined {
     })
   }
   const settings = isObj(value.settings) ? value.settings : {}
+  const archive = value.legacyHistory
   return {
     version: 2,
+    nativeGeneration: text(value.nativeGeneration, 160),
+    legacyHistory: isObj(archive) && (archive.source === "telemetry.v2" || archive.source === "allowances.v1") && typeof archive.entries === "number" && typeof archive.series === "number"
+      ? { source: archive.source, entries: archive.entries, series: archive.series } : undefined,
     revision: typeof value.revision === "number" ? value.revision : 0,
     capture: value.capture !== false,
     providers,
