@@ -15,9 +15,13 @@ shown as 0 % or 100 % when it is not known.
   never a percentage), recorded per provider **and per account**, with its source, its basis and when it was seen.
 - **Basis.** *Observed* (seen in traffic or an event), *reported* (a provider or OpenCode said so), *calculated*
   (derived, such as a reset time worked out from a provider's documented schedule), *configured* (a limit someone
-  set, such as a Console budget) and *estimated*. A figure older than the stale limit, or whose window has reset since,
-  is shown as *stale*; one whose window has reset since it was seen is *expired* (1.1.1): its share is unknown, not full.
-- **Accounts.** An endpoint resolves the exact connection captured when its request started. Switching or updating the connection invalidates outstanding work, including a switch away and back. Go and Console readings carry their workspace and, when known, its member connection. A CLI identifies its own account. A passive hook that omits its dispatch-time account remains explicitly unverified. Open a provider's allowance detail to select among independently reported scopes.
+  set, such as a Console budget) and *estimated*. A figure older than the stale limit is *stale* while its window is
+  still running. Once the recorded window resets, the figure is *expired* and the current share is unknown.
+- **Accounts.** An endpoint resolves the exact connection captured when its request started. Switching or updating
+  the connection invalidates outstanding work, including a switch away and back. Go and Console readings carry
+  their workspace and, when known, its member connection. CLI sign-ins have independent scopes. Claude Code's status
+  line and the Antigravity CLI report no verified account identifier. A passive hook without a dispatch-time account
+  also remains unverified. Open a provider's allowance detail to select among the scopes currently available.
 - **Times.** `providerObservedAt` records a provider timestamp where available. `retrievedAt` records a known source retrieval. The compatibility field `observedAt` is the time of the evidence used for freshness. Developer diagnostics show when this window last read telemetry separately. A successful new read can confirm an unchanged amount. Reopening the view cannot extend an observation or its allowance reset.
 - **Scheduling.** One scheduler for every source that has to ask: one request at a time, each source no more often
   than its own interval (with jitter), exponential backoff after a failure up to one hour, a provider's
@@ -92,9 +96,17 @@ per CLI found; a CLI that is not installed, too old or signed out is not listed 
 
 A configured bridge with no receipt shows that Status Bar is awaiting an invocation it can confirm. Once a receipt exists, the view distinguishes missing allowance fields, invalid input, a failed sample write, a changed observation and a redisplay. An unrecognised writer, unreadable receipt, missing file or different state directory has a separate diagnosis. Failure to write both the sample and the receipt cannot identify an invocation. A legacy sample's display time cannot qualify it for a verified current observation. The generated command supports an existing downstream status line through `--then`.
 
-The Claude Agent provider owns the only existing SDK process suitable for a provider-side usage read. Its public surface exposes step events. An [upstream proposal and tested Query prototype](../experiments/claude-owner/README.md) covers lookup of a warm, idle owner with a proven account binding. That operation remains an experiment.
+### Claude Agent usage experiment
 
-Rules shared by all three:
+Status Bar receives completed-step events from OpenCode's Claude Agent provider. The optional status line bridge
+receives local samples from standalone Claude Code. An on-demand Claude read is unavailable in the release.
+
+The [upstream proposal and Query prototype](../experiments/claude-owner/README.md) depend on the provider owning an
+idle Claude Agent SDK Query and verifying its account binding. The real SDK 0.3.301 sent its experimental `get_usage`
+control over in-memory streams and received simulated replies. A signed-in process and its provider round trip
+remain unverified. The shipped plugin starts no Claude process.
+
+### Collection rules
 
 - **One scheduler.** CLI reads are scheduler tasks like the provider endpoints: one at a time, each at most every 5
   minutes, backoff after a failure, paused when no window has asked for 15 minutes, a manual refresh at most once a
@@ -104,7 +116,7 @@ Rules shared by all three:
   output cap; the process is stopped once it has answered. No process is kept between reads.
 - **Quiet when it does not apply.** Not installed, too old, signed out or signed in with an API key is a quiet state,
   rechecked every 30 minutes (every minute for the Claude Code bridge's file).
-- **One account per CLI.** A CLI's earlier account's figures are dropped when it reports another.
+- **Account switches.** When a CLI reports a different account, its earlier account's current figures are dropped.
 - **Switches.** On for new installations. Saved switches are kept: a 1.0 `tools: false` or a 0.1.x `enabled: false`
   stays off, because it cannot be told apart from a choice. Switching a CLI off drops its figures.
 

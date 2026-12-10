@@ -271,9 +271,9 @@ the preview is live or demonstration and the view's stored options.
 - A box per provider: whether it is reporting, when it last updated, or why it has no usage, and a switch that shows
   or hides it. Opened, it has its **Display Name** and **Icon** (its own logo by default, any of OpenCode's provider
   logos, its initial or a host icon).
-- **Usage Sources**: **Automatically Retrieve Provider Usage** (on), **Refresh Usage Now**, and the local
-  integrations that apply (the Antigravity plugin's cooldown). The section says how usage is read; an error that needs
-  you, such as the server part not answering, is shown here with what to do.
+- **Usage Sources** includes **Automatically Retrieve Provider Usage**, **Automatically Retrieve CLI Usage** and
+  **Refresh Usage Now**, plus any applicable local sources. Both automatic switches are on for new installations.
+  Each source shows how its usage is read and what to do if it needs attention.
 
 ### Advanced
 
@@ -301,9 +301,13 @@ part gathers it. It can use the following sources.
 - **Passive observation** of what OpenCode already receives:
   - response headers and WebSocket frames of model requests OpenCode makes anyway: Anthropic unified and API rate
     limits, ChatGPT plan windows, OpenAI-style `x-ratelimit-*`, and throttles;
-  - Claude subscription windows from the Claude agent's own session events, which OpenCode records with each step.
-- **Local retrieval**: OpenCode Go meters and Console budgets from OpenCode's own usage route while signed in, and
-  Antigravity cooldowns from the Antigravity ACP plugin's local state while one of its models is routed.
+  - Claude subscription windows from completed OpenCode Claude Agent steps, when the event contains figures.
+- **Local retrieval** uses the selected server's cache and usage route for signed-in OpenCode Go and Console. The
+  cache can preview a workspace while the bar waits for a confirmed reading. Windows and projects share eligible
+  refreshes for the same Console connection. Antigravity ACP provides its own cooldown while a model is routed.
+- **CLI usage** comes from the Codex and Antigravity CLIs' read-only commands, or the optional Claude Code status
+  line bridge. The *Codex CLI* and *Antigravity CLI* entries use the tools' own sign-ins. Codex keeps named pools
+  distinct, and Antigravity can show a remaining count even when a percentage is unavailable.
 - **Authorised usage requests** (Automatically Retrieve Provider Usage, on by default): for OpenRouter, DeepSeek,
   Moonshot, Vercel AI Gateway and OpenCode Go, when OpenCode holds an API key for them, the provider's own documented
   usage or balance address, asked with that key every 5 to 15 minutes. A provider set to a custom address is skipped,
@@ -316,13 +320,24 @@ Status Bar paces active reads with per-source intervals, backoff after
 failures, a provider's `retry-after` always honoured, a pause when no window has looked for 15 minutes, and "Refresh"
 at most once a minute. A failing source affects only itself.
 
-*Codex CLI* and *Antigravity CLI* appear under their own names. Their sign-ins can differ from an OpenCode or ACP connection. A CLI snapshot with an unknown account stays unverified.
+Figures stay with the account and allowance scope that supplied them. Where several scopes are available, choose one
+in the provider's detail view. An unverified reading can show current values. Only readings with a verified identity
+and scope enter account graphs. With Developer Mode on, Diagnostics shows counts of earlier records kept for review.
+[Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
 
-Figures stay with the account that supplied them. When several current sources report a provider, its detail view lets you select the account or allowance scope. An unverified reading has no account history. In Developer mode, Diagnostics shows whether earlier records were retained for review. [Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
+### Claude Agent in OpenCode
+
+Use the Claude Agent in an OpenCode chat to receive usage from its completed steps. A step can report a limit state
+and reset even when it omits a percentage. Where OpenCode omits the account, the figure stays unverified. An on-demand
+Claude read is unavailable in Status Bar.
 
 ### An existing Claude Code status line
 
-Open **Settings → Providers → Claude Code** for the last confirmed invocation, delivery and observation. A prepared writer with no receipt means invocation is unconfirmed. After an invocation, the source reports whether it received numerical windows, redisplayed earlier figures, or failed to write the sample. Existing 1.1.1 writers can be upgraded using the explicit button on that page. An upgrade uses the same Status Bar command and preserves the configured Claude status line.
+For standalone Claude Code, open **Settings → Status bar → Providers → Usage Sources** and use **Show command** on
+**Claude Code Status Line**. Add the command to Claude Code's `statusLine`. Add `--then` followed by your existing
+command if you want to keep it. The source shows the last confirmed invocation, delivery and figure observation.
+It distinguishes an unconfirmed invocation, missing numerical fields, redisplay and failed writes. For a recognised
+1.1.1 writer, choose **Upgrade writer**. Keep using the command already configured in Claude Code.
 
 ## Privacy
 
@@ -339,6 +354,7 @@ Provider keys stay with their server-side integration. Other plugins can read no
   ([decision record](decisions/0002-bar-placement.md)).
 - Tested on Windows. On Linux only the unit tests and the package build run. What was verified, and how, is in
   [qualification.md](qualification.md).
-- ChatGPT and Claude plan reads rely on interfaces their vendors do not publish for plugins; they may change.
+- The older Codex sign-in's response fields and the Claude Agent's step metadata may change. The coverage and limits
+  for each sign-in are in the [provider matrix](providers.md).
 - Not verified on screen: a live session's model, token and context figures (the qualification profile has no model
   credentials).
