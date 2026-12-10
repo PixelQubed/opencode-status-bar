@@ -6,8 +6,8 @@
 [![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
 
 A compact, configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later). It sits under the window content,
-uses OpenCode's own type, theme and provider logos, and shows what you otherwise have to go and look for. Nothing
-makes a model request.
+uses OpenCode's own type, theme and provider logos, and shows what you otherwise have to go and look for. Status Bar
+makes no model requests of its own.
 
 - **Plan allowances** per provider with reset countdowns, or money left where a provider reports a balance.
 - **Detail views with graphs:** each window's period from local history, where the pace leads by the reset, and a
@@ -30,7 +30,8 @@ makes a model request.
 opencode plugin add @pixelqubed/opencode-status-bar
 ```
 
-Restart OpenCode Desktop, then open **Settings → Status bar**. Other routes and the server option:
+Restart OpenCode Desktop. For allowances reported during an agent session, send the agent a message **from OpenCode**
+to establish the usage link. Then check **Settings → Status bar → Providers**.
 [Installation and options](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/install.md).
 
 ## Compatibility and limits

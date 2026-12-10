@@ -13,8 +13,10 @@ From left to right:
   balance.
 - **Context window**, last, after a divider: how full the model's context window is, as a ring and a percentage.
 
-Providers that have not reported anything are left out until they do, so the bar never shows a placeholder for a
-provider it cannot read. Model, tokens, activity and seven more widgets are off by default (see Widgets).
+An allowance appears once its provider reports it. If an agent's gauge is missing on first use, see
+[how to establish the usage link in OpenCode](install.md#first-use).
+
+Model, tokens, activity and seven more widgets are off by default (see Widgets).
 
 ## Allowances: gauges, logos and names
 
