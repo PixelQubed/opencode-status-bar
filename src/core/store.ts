@@ -135,6 +135,8 @@ export class TelemetryStore {
       }
       const keepB = new Set(balances.filter(b => b.source === replace).map(b => b.id))
       for (const [id, b] of entry.balances) if (b.source === replace && !keepB.has(id)) entry.balances.delete(id)
+      // A contribution's own complete snapshot can withdraw its throttle. Other throttle sources report independently.
+      if (replace === "contributed" && account.key.startsWith("contrib:") && !throttle) entry.throttle = undefined
       note(entry, replace, snapshotAt, true)
       changed = true
     }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { migrateSettings, LEGACY_SETTINGS_KEY, LEGACY_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ProviderRecord, type ServiceDeps } from "../src/telemetry/service"
 import { nativeConnectionKey } from "../src/telemetry/native-usage-coordinator"
 import { fakeClock, settle } from "./clock"
+import type { BridgeInspection, BridgeOutcome } from "../src/core/cli"
 
 const start = Date.UTC(2026, 11, 6, 12)
 const KEYS: Record<string, string> = { openrouter: "sk-or-secret-123456", deepseek: "sk-ds-secret-654321", "opencode-go": "go-secret-123456" }
@@ -19,7 +20,7 @@ interface Options {
   /** Installed CLIs (none by default) and how they answer. */
   cli?: Partial<Record<"codex" | "antigravity" | "claude-code", string>>
   answer?: (file: string, args: readonly string[], sent: string[]) => string[]
-  bridgeFile?: () => string | undefined
+  bridge?: ServiceDeps["bridge"]
 }
 
 function setup(options: Options = {}) {
@@ -77,7 +78,7 @@ function setup(options: Options = {}) {
       return out
     },
     hash,
-    bridge: { read: async () => options.bridgeFile?.(), prepare: async () => 'node "/state/claude-statusline-bridge.mjs"' },
+    bridge: options.bridge ?? { read: async () => undefined, prepare: async () => 'node "/state/claude-statusline-bridge.mjs"' },
     version: "1.1.1",
     now: clock.now,
     setTimeout: clock.setTimeout,
@@ -423,22 +424,139 @@ describe("telemetry service", () => {
     await service.dispose()
   })
 
-  test("Claude Code: figures only through the bridge the user added, as fresh as Claude Code's last status line", async () => {
-    let file: string | undefined
-    const { clock, service, runs } = setup({ cli: { "claude-code": "/bin/claude" }, bridgeFile: () => file })
+  test("Claude Code: first setup is explicit and does not open Claude Code", async () => {
+    const { clock, service, runs } = setup({ cli: { "claude-code": "/bin/claude" } })
     await service.start()
     await clock.advance(30_000)
     expect(service.state().sources.find(s => s.id === "cli:claude-code")).toMatchObject({ state: "none", reason: "bridge-off" })
-    const at = start + 10_000
-    file = JSON.stringify({ v: 1, at, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000 }, seven_day: { used_percentage: 42, resets_at: 1796860800 } } })
-    await service.refresh()
-    await clock.advance(2 * 60_000)
-    const cc = provider(service, "cli-claude-code")[0]!
-    expect(cc.windows.map(w => [w.id, w.kind, w.usedPercent, w.observedAt])).toEqual([["claude-code:five_hour", "five-hour", 8, at], ["claude-code:seven_day", "weekly", 42, at]])
-    // Claude Code itself is never run.
-    expect(runs).toEqual([])
     expect(await service.prepareBridge()).toBe('node "/state/claude-statusline-bridge.mjs"')
     expect(service.state().settings.bridge).toBe('node "/state/claude-statusline-bridge.mjs"')
+    expect(service.state().sources.find(s => s.id === "cli:claude-code")?.reason).toBe("bridge-awaiting")
+    expect(runs).toEqual([])
+    await service.dispose()
+  })
+
+  test("Claude Code: upgrade keeps the configured command and only actual measurements change observation times", async () => {
+    const command = 'node "/state/claude-statusline-bridge.mjs"'
+    const resetsAt = Math.floor(start / 1000) + 3_600
+    const weekly = resetsAt + 86_400
+    const limits = { five_hour: { used_percentage: 8, resets_at: resetsAt }, seven_day: { used_percentage: 42, resets_at: weekly } }
+    const sample = { v: 1, at: start + 10_000, version: "2.1.334", rate_limits: limits }
+    let file: BridgeInspection = { text: JSON.stringify(sample), command, diagnostics: { writer: "legacy", sample: "readable", receipt: { state: "missing" } } }
+    const prepared: Array<string | undefined> = []
+    const { clock, service, runs, storage, calls } = setup({
+      cli: { "claude-code": "/bin/claude" },
+      storage: { [SETTINGS_KEY]: { endpoints: false, cli: true, cliOff: ["codex", "antigravity"], bridge: command } },
+      bridge: {
+        read: async () => file.text,
+        inspect: async () => file,
+        prepare: async expected => {
+          prepared.push(expected)
+          file = { ...file, diagnostics: { ...file.diagnostics, writer: "current" } }
+          return command
+        },
+      },
+    })
+    const source = () => service.state().sources.find(s => s.id === "cli:claude-code")
+    const windows = () => provider(service, "cli-claude-code")[0]?.windows.map(window => [window.id, window.usedPercent, window.observedAt])
+    const receipt = (outcome: BridgeOutcome) => ({ state: "readable", value: { v: 2, outcome, invokedAt: clock.now() - 10, deliveredAt: clock.now() } } as const)
+    const reload = async () => {
+      await clock.advance(130_000)
+      await service.refresh()
+      await settle()
+    }
+
+    await service.start()
+    await clock.advance(30_000)
+    expect(source()).toMatchObject({ state: "none", reason: "bridge-legacy" })
+    expect(windows()).toBeUndefined()
+    expect(prepared).toEqual([])
+    expect(await service.prepareBridge()).toBe(command)
+    expect(prepared).toEqual([command])
+    expect(service.state().settings.bridge).toBe(command)
+    expect(source()).toMatchObject({ state: "none", reason: "bridge-awaiting" })
+    expect(windows()).toBeUndefined()
+
+    const at = clock.now() - 100
+    const reading = { ...sample, v: 2, at, selectedAt: at, selected: ["five_hour", "seven_day"], rate_limits: { five_hour: { ...limits.five_hour, observedAt: at }, seven_day: { ...limits.seven_day, observedAt: at } } }
+    file = { ...file, text: JSON.stringify(reading), diagnostics: { ...file.diagnostics, receipt: receipt("windows-written") } }
+    const firstDelivery = clock.now()
+    await reload()
+    const original = [["claude-code:five_hour", 8, at], ["claude-code:seven_day", 42, at]]
+    expect(source()).toMatchObject({ state: "ok", reason: "bridge-observed", bridge: { invokedAt: firstDelivery - 10, deliveredAt: firstDelivery, observedAt: at } })
+    expect(windows()).toEqual(original)
+    expect(provider(service, "cli-claude-code")[0]?.account).toMatchObject({ unverified: true })
+
+    for (const [outcome, reason] of [["no-eligible-windows", "bridge-no-windows"], ["invalid-input", "bridge-invalid-input"], ["write-failed", "bridge-write-failed"], ["redisplayed", "bridge-redisplayed"]] as const) {
+      const invokedAt = clock.now() - 10
+      file = { ...file, diagnostics: { ...file.diagnostics, receipt: receipt(outcome) } }
+      await reload()
+      expect(source()).toMatchObject({ reason, bridge: { invokedAt, observedAt: at } })
+      expect(windows()).toEqual(original)
+    }
+
+    await service.setSources({ cliOff: ["codex", "antigravity", "claude-code"] })
+    expect(windows()).toBeUndefined()
+    await service.setSources({ cliOff: ["codex", "antigravity"] })
+    expect(source()).toMatchObject({ reason: "bridge-redisplayed", bridge: { observedAt: at } })
+    expect(windows()).toEqual(original)
+
+    file = { ...file, diagnostics: { ...file.diagnostics, receipt: { state: "unreadable" } } }
+    await reload()
+    expect(source()).toMatchObject({ reason: "bridge-receipt-unreadable", bridge: { observedAt: at } })
+    expect(source()?.bridge?.invokedAt).toBeUndefined()
+    expect(windows()).toEqual(original)
+
+    const next = clock.now() - 100
+    const retained = { ...reading.rate_limits, five_hour: { ...limits.five_hour, used_percentage: 9, observedAt: next } }
+    file = { ...file, text: JSON.stringify({ ...reading, at: next, selectedAt: next, selected: ["five_hour"], rate_limits: retained }), diagnostics: { ...file.diagnostics, receipt: receipt("windows-written") } }
+    await reload()
+    expect(windows()).toEqual([["claude-code:five_hour", 9, next]])
+    const selectedAt = clock.now() - 100
+    file = { ...file, text: JSON.stringify({ ...reading, at: next, selectedAt, selected: ["seven_day"], rate_limits: retained }), diagnostics: { ...file.diagnostics, receipt: receipt("redisplayed") } }
+    await reload()
+    expect(windows()).toEqual([["claude-code:seven_day", 42, at]])
+    expect(source()).toMatchObject({ bridge: { observedAt: at } })
+    file = { ...file, text: JSON.stringify({ ...reading, at: next, selectedAt: next, selected: ["five_hour"], rate_limits: retained }) }
+    await reload()
+    expect(windows()).toEqual([["claude-code:seven_day", 42, at]])
+    file = { ...file, text: JSON.stringify({ ...reading, at: next, selectedAt: clock.now() - 100, rate_limits: retained }), diagnostics: { ...file.diagnostics, receipt: receipt("redisplayed") } }
+    await reload()
+    expect(windows()).toEqual([["claude-code:five_hour", 9, next], ["claude-code:seven_day", 42, at]])
+    expect(service.history("cli-claude-code", "cli:claude-code")).toEqual({})
+    await service.dispose()
+    expect(JSON.stringify(storage[STORE_KEY] ?? {}).includes("claude-code")).toBe(false)
+    expect(calls).toEqual([])
+    expect(runs).toEqual([])
+  })
+
+  test("Claude Code: a receipt read that finishes after pausing cannot restore the selection", async () => {
+    const command = 'node "/state/claude-statusline-bridge.mjs"'
+    const pending = Promise.withResolvers<BridgeInspection>()
+    let started = false
+    const { service } = setup({
+      storage: { [SETTINGS_KEY]: { endpoints: false, cli: true, cliOff: ["codex", "antigravity", "claude-code"], bridge: command } },
+      bridge: {
+        read: async () => undefined,
+        inspect: () => { started = true; return pending.promise },
+        prepare: async () => command,
+      },
+    })
+    await service.start()
+    const enabling = service.setSources({ cliOff: ["codex", "antigravity"] })
+    await settle()
+    expect(started).toBe(true)
+    await service.setSources({ cliOff: ["codex", "antigravity", "claude-code"] })
+    const rate_limits = { five_hour: { used_percentage: 8, observedAt: start } }
+    pending.resolve({
+      text: JSON.stringify({ v: 2, at: start, selectedAt: start, selected: ["five_hour"], rate_limits }),
+      command,
+      diagnostics: { writer: "current", sample: "readable", receipt: { state: "readable", value: { invokedAt: start, deliveredAt: start, outcome: "windows-written" } } },
+    })
+    await enabling
+    expect(provider(service, "cli-claude-code")).toEqual([])
+    expect(service.state().sources.find(source => source.id === "cli:claude-code")).toMatchObject({ state: "off", reason: "switched-off" })
+    await service.dispose()
   })
 
   test("the CLI switches stop reads and withdraw current figures; switching on reads at once", async () => {
@@ -546,7 +664,7 @@ describe("telemetry contract", () => {
     await service.start()
     expect(service.publish(zai)).toEqual({ accepted: true })
     const entry = provider(service, "zai-coding-plan")[0]!
-    expect(entry).toMatchObject({ current: true, contributor: "Acme Z.ai", account: { key: "contrib:acme-zai:default" } })
+    expect(entry).toMatchObject({ current: true, contributor: "Acme Z.ai", account: { key: "contrib:acme-zai:!", unverified: true } })
     expect(entry.windows[0]).toMatchObject({ id: "acme-zai:5h", source: "contributed", usedPercent: 30 })
     expect(service.state().sources.find(s => s.id === "contrib:acme-zai")).toMatchObject({ tier: "contributed", label: "Acme Z.ai", state: "ok", providerID: "zai-coding-plan" })
     expect(service.telemetry().providers.find(p => p.providerID === "zai-coding-plan")).toMatchObject({ contributor: "Acme Z.ai", account: { current: true } })

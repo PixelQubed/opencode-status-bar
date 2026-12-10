@@ -11,10 +11,28 @@ describe("contributions", () => {
     const r = validateContribution({ ...base, label: "Acme Z.ai", windows: [{ id: "5h", kind: "five-hour", usedPercent: 42.345, resetsAt: 1_765_000_000, basis: "reported" }] }, now)
     expect(r.ok).toBe(true)
     if (!r.ok) return
-    expect(r.value.account).toEqual({ key: "contrib:acme-zai:default", label: undefined })
+    expect(r.value.account).toEqual({ key: "contrib:acme-zai:!", label: undefined, unverified: true })
     expect(r.value.label).toBe("Acme Z.ai")
     expect(r.value.windows[0]).toMatchObject({ id: "acme-zai:5h", kind: "five-hour", usedPercent: 42.3, resetsAt: 1_765_000_000_000, source: "contributed", basis: "reported", observedAt: now })
     expect(r.value.expiresAt).toBe(now + CONTRIBUTION_LIMITS.ttlMs)
+  })
+
+  test("attested and source-local keys are disjoint, including the literal default", () => {
+    const accepted = (account?: unknown) => {
+      const result = validateContribution({ ...base, account, throttle: {} }, now)
+      if (!result.ok) throw new Error(result.reason)
+      return result.value.account
+    }
+    expect(accepted()).toMatchObject({ key: "contrib:acme-zai:!", unverified: true })
+    expect(accepted({ key: "default", label: "Primary" })).toEqual({ key: "contrib:acme-zai:default", label: "Primary" })
+    expect(accepted({ key: "default", label: "This process", unverified: true })).toEqual({ key: "contrib:acme-zai:!default", label: "This process", unverified: true })
+    expect(validateContribution({ ...base, account: { key: "!default" }, throttle: {} }, now)).toEqual({ ok: false, reason: "account" })
+  })
+
+  test("preserves an explicit observation and the time Status Bar received it separately", () => {
+    const observedAt = now - 2000
+    const r = validateContribution({ ...base, observedAt, balances: [{ id: "credit", amount: 1, currency: "usd", basis: "reported" }], throttle: {} }, now)
+    expect(r.ok && r.value).toMatchObject({ observedAt, reportedAt: observedAt, throttle: { at: observedAt }, balances: [{ observedAt, retrievedAt: now }], expiresAt: now + CONTRIBUTION_LIMITS.ttlMs })
   })
 
   test("never invent a figure: a window with no share, amount left or exhausted flag is dropped", () => {

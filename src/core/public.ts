@@ -9,7 +9,7 @@
  *   remaining amount or an exhausted flag is dropped rather than shown as 0 % or 100 %.
  * Neither side depends on the other at runtime; the types are exported as `@pixelqubed/opencode-status-bar/telemetry`.
  */
-import { epochMs, percent, usedFrom, type AllowanceWindow, type Balance, type Basis, type SourceKind, type WindowKind } from "./allowance"
+import { epochMs, percent, usedFrom, type AllowanceWindow, type Balance, type Basis, type SourceKind, type Throttle, type WindowKind } from "./allowance"
 import { basisOf } from "./provenance"
 import type { AccountRef, SourceReason, SourceState, SourceTier, TelemetryState } from "./telemetry"
 
@@ -58,8 +58,10 @@ export interface PublicBalance {
 export interface PublicProvider {
   readonly providerID: string
   readonly account: {
-    /** Stable and opaque: tells accounts apart without revealing a connection id. */
+    /** Compatibility identifier. For retained records, prefer scopeID within the selected server. */
     readonly id: string
+    /** Strong opaque identifier for an attributed account in this server location. Absent for unverified sources. */
+    readonly scopeID?: string
     readonly label?: string
     /** Current for this source. A CLI's selection is independent of OpenCode's. */
     readonly current: boolean
@@ -69,6 +71,7 @@ export interface PublicProvider {
   readonly windows: readonly PublicWindow[]
   readonly balances: readonly PublicBalance[]
   readonly throttle?: { readonly at: number; readonly retryAfterMs?: number }
+  /** Latest evidence accepted for this scope, in epoch milliseconds. */
   readonly updatedAt: number
   /** Set when another plugin published these figures. */
   readonly contributor?: string
@@ -82,6 +85,7 @@ export interface PublicSource {
   readonly state: SourceState
   readonly reason: SourceReason
   readonly at?: number
+  /** For a contributed source, when Status Bar last accepted a publication. */
   readonly okAt?: number
   readonly nextAt?: number
 }
@@ -107,13 +111,17 @@ export function opaque(text: string): string {
 
 const accountLabel = (account: AccountRef) => (account.key.startsWith("contrib:") || account.key.startsWith("workspace:") || account.key.startsWith("credential:") || account.key.startsWith("env:") ? account.label : undefined)
 
-export function toPublic(state: TelemetryState): PublicTelemetry {
+export function toPublic(state: TelemetryState, scopedID?: (provider: string, account: string) => string): PublicTelemetry {
   return {
     contract: TELEMETRY_CONTRACT,
     revision: state.revision,
     providers: state.providers.map(p => ({
       providerID: p.providerID,
-      account: { id: opaque(`${p.providerID}\u0001${p.account.key}`), label: accountLabel(p.account), current: p.current, unverified: p.account.unverified },
+      account: {
+        id: opaque(`${p.providerID}\u0001${p.account.key}`),
+        scopeID: p.account.unverified ? undefined : scopedID?.(p.providerID, p.account.key),
+        label: accountLabel(p.account), current: p.current, unverified: p.account.unverified,
+      },
       windows: p.windows.map(w => ({
         id: w.id,
         kind: w.kind,
@@ -178,12 +186,12 @@ export interface Contribution {
   readonly label?: string
   /** OpenCode's provider id the figures belong to. */
   readonly providerID: string
-  /** The account, in the contributor's own terms; never a secret. Defaults to one account per provider. */
-  readonly account?: { readonly key: string; readonly label?: string }
+  /** An opaque account key attested by the contributor. Omit or set `unverified` for source-local figures. */
+  readonly account?: { readonly key: string; readonly label?: string; readonly unverified?: boolean }
   readonly windows?: readonly ContributedWindow[]
   readonly balances?: readonly ContributedBalance[]
   readonly throttle?: { readonly retryAfterMs?: number }
-  /** When the figures were read, epoch milliseconds; defaults to now. */
+  /** Time of the source observation in epoch milliseconds. Without it, only changed figures acquire a new time. */
   readonly observedAt?: number
   /** How long the figures stay without a new publish; default an hour, at most a day. */
   readonly ttlMs?: number
@@ -207,6 +215,8 @@ export interface Accepted {
   readonly balances: Balance[]
   readonly throttle?: { readonly at: number; readonly retryAfterMs?: number }
   readonly observedAt: number
+  /** Sender's explicit timestamp, before bounded clock-skew handling. Used to reject replays. */
+  readonly reportedAt?: number
   readonly expiresAt: number
 }
 
@@ -218,6 +228,8 @@ export const CONTRIBUTION_LIMITS = {
   /** Providers one contributor may publish for, and contributors at once. */
   providers: 8,
   contributors: 16,
+  /** Live provider/account pairs per contributor. */
+  scopes: 16,
   /** Shortest gap between two publishes for the same provider and account. */
   gapMs: 2_000,
   ttlMs: 60 * 60_000,
@@ -247,7 +259,7 @@ export const cleanText = (v: unknown, max: number): string | undefined => {
   return text === "" ? undefined : text.slice(0, max).trimEnd()
 }
 
-function contributedWindow(raw: unknown, contributor: string, observedAt: number): AllowanceWindow | undefined {
+function contributedWindow(raw: unknown, contributor: string, observedAt: number, retrievedAt: number): AllowanceWindow | undefined {
   if (!isObj(raw) || typeof raw.id !== "string" || !PART_ID.test(raw.id)) return undefined
   const kind = KINDS.has(raw.kind as WindowKind) ? (raw.kind as WindowKind) : undefined
   const basis = BASES.has(raw.basis as Basis) ? (raw.basis as Basis) : undefined
@@ -273,20 +285,21 @@ function contributedWindow(raw: unknown, contributor: string, observedAt: number
     resetsAt: epochMs(num(raw.resetsAt)),
     model: cleanText(raw.model, CONTRIBUTION_LIMITS.model),
     observedAt,
+    retrievedAt,
     source: "contributed",
     basis,
     fields: [],
   }
 }
 
-function contributedBalance(raw: unknown, contributor: string, observedAt: number): Balance | undefined {
+function contributedBalance(raw: unknown, contributor: string, observedAt: number, retrievedAt: number): Balance | undefined {
   if (!isObj(raw) || typeof raw.id !== "string" || !PART_ID.test(raw.id)) return undefined
   const amount = num(raw.amount)
   const basis = BASES.has(raw.basis as Basis) ? (raw.basis as Basis) : undefined
   if (amount === undefined || !basis) return undefined
   const currency = typeof raw.currency === "string" && CURRENCY.test(raw.currency) ? raw.currency.toUpperCase() : raw.currency === "credits" ? "credits" : undefined
   if (!currency) return undefined
-  return { id: `${contributor}:${raw.id}`, amount, currency, exhausted: raw.exhausted === true ? true : undefined, observedAt, source: "contributed", basis, fields: [] }
+  return { id: `${contributor}:${raw.id}`, amount, currency, exhausted: raw.exhausted === true ? true : undefined, observedAt, retrievedAt, source: "contributed", basis, fields: [] }
 }
 
 export function validateContribution(value: unknown, now: number): { ok: true; value: Accepted } | { ok: false; reason: RejectReason } {
@@ -294,11 +307,14 @@ export function validateContribution(value: unknown, now: number): { ok: true; v
   if (typeof value.contributor !== "string" || !CONTRIBUTOR_ID.test(value.contributor)) return { ok: false, reason: "contributor" }
   if (typeof value.providerID !== "string" || !PROVIDER_ID.test(value.providerID)) return { ok: false, reason: "provider" }
   const contributor = value.contributor
-  let accountKey = "default"
+  // No recognised public key starts with `!`, so source-local slots cannot collide with an attested account.
+  let accountKey = "!"
+  let unverified = true
   let accountLabel: string | undefined
   if (value.account !== undefined) {
     if (!isObj(value.account) || typeof value.account.key !== "string" || !ACCOUNT_KEY.test(value.account.key)) return { ok: false, reason: "account" }
-    accountKey = value.account.key
+    unverified = value.account.unverified === true
+    accountKey = unverified ? `!${value.account.key}` : value.account.key
     accountLabel = cleanText(value.account.label, 80)
   }
   const observedAt = value.observedAt === undefined ? now : num(value.observedAt)
@@ -309,8 +325,8 @@ export function validateContribution(value: unknown, now: number): { ok: true; v
   if (rawWindows.length > CONTRIBUTION_LIMITS.windows || rawBalances.length > CONTRIBUTION_LIMITS.balances) return { ok: false, reason: "too-many" }
   const seen = new Set<string>()
   const unique = <T extends { id: string }>(item: T | undefined): item is T => item !== undefined && !seen.has(item.id) && (seen.add(item.id), true)
-  const windows = rawWindows.map(w => contributedWindow(w, contributor, at)).filter(unique)
-  const balances = rawBalances.map(b => contributedBalance(b, contributor, at)).filter(unique)
+  const windows = rawWindows.map(w => contributedWindow(w, contributor, at, now)).filter(unique)
+  const balances = rawBalances.map(b => contributedBalance(b, contributor, at, now)).filter(unique)
   const retry = isObj(value.throttle) ? num(value.throttle.retryAfterMs) : undefined
   const throttle = isObj(value.throttle) ? { at, retryAfterMs: retry !== undefined && retry >= 0 ? Math.min(retry, CONTRIBUTION_LIMITS.maxTtlMs) : undefined } : undefined
   if (windows.length === 0 && balances.length === 0 && !throttle) return { ok: false, reason: "empty" }
@@ -322,14 +338,41 @@ export function validateContribution(value: unknown, now: number): { ok: true; v
       contributor,
       label: cleanText(value.label, CONTRIBUTION_LIMITS.label) ?? contributor,
       providerID: value.providerID,
-      account: { key: `contrib:${contributor}:${accountKey}`, label: accountLabel },
+      account: { key: `contrib:${contributor}:${accountKey}`, label: accountLabel, ...(unverified ? { unverified: true } : {}) },
       windows,
       balances,
       throttle,
       observedAt: at,
+      reportedAt: value.observedAt === undefined ? undefined : observedAt,
       expiresAt: now + ttlMs,
     },
   }
+}
+
+interface ContributionReading {
+  readonly windows: readonly AllowanceWindow[]
+  readonly balances: readonly Balance[]
+  readonly throttle?: Throttle
+}
+
+const evidenceFields = new Set(["observedAt", "providerObservedAt", "retrievedAt"])
+const figureValue = (figure: AllowanceWindow | Balance) => JSON.stringify(figure, (key, field) => evidenceFields.has(key) ? undefined : field)
+
+/** An undated publication keeps the time of each equivalent normalised figure, even when a sibling changes. */
+export function contributionReading(next: Accepted, previous: ContributionReading | undefined): ContributionReading | undefined {
+  const { windows, balances, throttle } = next
+  if (!previous || next.reportedAt !== undefined) return { windows, balances, throttle }
+
+  function equivalent<T extends AllowanceWindow | Balance>(incoming: T, existing: readonly T[]): T {
+    const prior = existing.find(figure => figure.id === incoming.id)
+    return prior && figureValue(prior) === figureValue(incoming) ? prior : incoming
+  }
+  const nextWindows = windows.map(window => equivalent(window, previous.windows))
+  const nextBalances = balances.map(balance => equivalent(balance, previous.balances))
+  const nextThrottle = throttle && previous.throttle && throttle.retryAfterMs === previous.throttle.retryAfterMs ? previous.throttle : throttle
+  const sameWindows = nextWindows.length === previous.windows.length && nextWindows.every(window => previous.windows.includes(window))
+  const sameBalances = nextBalances.length === previous.balances.length && nextBalances.every(balance => previous.balances.includes(balance))
+  return sameWindows && sameBalances && nextThrottle === previous.throttle ? undefined : { windows: nextWindows, balances: nextBalances, throttle: nextThrottle }
 }
 
 export function validateWithdrawal(value: unknown): { ok: true; value: { contributor: string; providerID?: string } } | { ok: false; reason: RejectReason } {

@@ -1,6 +1,7 @@
 // The Providers tab's CLI usage controls: one switch for every CLI, a switch per CLI found, nothing for a CLI that is not
 // installed (Developer mode lists it), and the Claude Code bridge's command shown on request, inside its row at every
 // scale, without writing anything into Claude Code. Switching changes only the server part's switches.
+// The allowance popover shows separate Codex pools and an Antigravity count with no invented share or unit.
 import { load, openTab } from "./lib.mjs"
 
 const rows = `(() => {
@@ -26,11 +27,59 @@ const rows = `(() => {
 })()`
 const click = sel => `(() => { const all = [...document.querySelectorAll('[data-component="settings-row"]')]; const r = all.find(r => r.textContent.includes(${JSON.stringify(sel)})); const b = r?.querySelector('input[role=switch], button'); b?.click(); return !!b })()`
 
+const bridgeStatus = (reason, state = "none", timing = false) => `osb.set({ sources: [{
+  id: "cli:claude-code", tier: "tool", providerID: "cli-claude-code", state: ${JSON.stringify(state)},
+  reason: ${JSON.stringify(reason)}, okAt: osb.time(),
+  ${timing ? `bridge: { invokedAt: osb.time() - 60_000, deliveredAt: osb.time() - 60_000, observedAt: osb.time() - 240_000 },` : ""}
+}] })`
+
+const statusRow = `document.querySelector('[data-setting="source-cli:claude-code"]')`
+const writerButton = `document.querySelector('[data-setting="bridge-writer"] button')`
+
+async function checkConfiguredBridge(page, url, command, failures) {
+  await load(page, url, { width: 1100, height: 900, page: "settings" })
+  await openTab(page, "Providers")
+  await page.eval(`osb.set({ sourceSettings: { endpoints: false, cli: true, cliOff: [], bridge: ${JSON.stringify(command)} } }); ${bridgeStatus("bridge-awaiting")}`)
+  await page.waitFor(`(${statusRow})?.textContent.includes("No invocation receipt")`)
+  const awaiting = await page.eval(`({ text: (${statusRow})?.textContent, setup: document.body.innerText.includes("set this command as statusLine"), hasUpgrade: !!${writerButton} })`)
+  if (awaiting.setup || awaiting.hasUpgrade) failures.push("a configured bridge waiting for the first receipt shows installation or upgrade instructions")
+  const before = await page.eval("osb.sourceCalls().prepareBridge")
+  await page.eval(click("Claude Code Status Line"))
+  await page.waitFor("!!document.querySelector('.osb-bridge-command')")
+  const copy = await page.eval(rows)
+  if (copy.command !== command || await page.eval("osb.sourceCalls().prepareBridge") !== before) failures.push("showing a configured command prepared a writer or changed the command")
+
+  await page.eval(bridgeStatus("bridge-legacy"))
+  await page.waitFor(`(${writerButton})?.textContent.trim() === "Upgrade writer"`)
+  await page.eval(`(${writerButton}).click()`)
+  await page.waitFor(`document.body.innerText.includes("Writer prepared. Keep using the saved command.")`)
+  const upgraded = await page.eval(rows)
+  const calls = await page.eval("osb.sourceCalls().prepareBridge")
+  if (calls !== before + 1 || upgraded.command !== command) failures.push("explicit upgrade did not prepare exactly one writer at the same command")
+
+  const statuses = {}
+  for (const [reason, state, message] of [
+    ["bridge-no-windows", "none", "without eligible plan windows"],
+    ["bridge-receipt-unreadable", "error", "invocation receipt could not be read"],
+    ["bridge-write-failed", "error", "could not save the usage figures"],
+    ["bridge-redisplayed", "ok", "redisplayed an earlier observation"],
+  ]) {
+    await page.eval(bridgeStatus(reason, state, true))
+    await page.waitFor(`(${statusRow})?.textContent.includes(${JSON.stringify(message)})`)
+    const status = await page.eval(`(${statusRow})?.textContent`)
+    statuses[reason] = status
+    if (!status?.includes("Last recorded invocation") || !status?.includes("Last figure observed") || status.includes("Read successfully")) {
+      failures.push(`${reason} should display distinct invocation and observation ages: ${status}`)
+    }
+  }
+  return { awaiting, calls, sameCommand: upgraded.command === command, statuses }
+}
+
 const allowanceCard = '.osb-pop .osb-win:not(.osb-combined)'
 const readCards = `[...document.querySelectorAll(${JSON.stringify(allowanceCard)})].map(card => ({
-  label: card.querySelector('.osb-win-head b')?.textContent.trim(),
-  details: [...card.querySelectorAll('.osb-meta')].map(line => line.textContent.trim()),
-  text: card.textContent.trim(),
+  label: card.querySelector('.osb-win-head b')?.innerText.trim(),
+  details: [...card.querySelectorAll('.osb-meta')].filter(line => line.getClientRects().length).map(line => line.innerText.trim()),
+  text: card.innerText.trim(),
   shareVisual: !!card.querySelector('.osb-meter, .osb-win-gauge, .osb-graph, .osb-spark'),
 }))`
 
@@ -40,8 +89,8 @@ async function showAllowance(page, url, providerID, name, windows) {
     const observedAt = osb.time() - 60_000
     osb.set({ providers: [{
       providerID: ${JSON.stringify(providerID)}, name: ${JSON.stringify(name)}, defaultName: ${JSON.stringify(name)},
-      windows: ${JSON.stringify(windows)}.map(window => ({
-        observedAt, source: "local-tool", basis: "reported", fields: [], ...window,
+      windows: ${JSON.stringify(windows)}.map(reading => ({
+        observedAt, source: "local-tool", basis: "reported", fields: [], ...reading,
       })),
       observedAt, balances: [], accountKey: "", others: 0, active: true, installed: true,
     }] })
@@ -99,6 +148,7 @@ export default {
     const dev = await page.eval(`[...document.querySelectorAll('[data-component="settings-row"]')].some(r => r.textContent.includes("Claude Code") && r.textContent.includes("not installed"))`)
     if (!dev) failures.push("Developer mode does not list a CLI that is not installed")
     results.switching = { off, none, calls }
+    results.configuredBridge = await checkConfiguredBridge(page, ctx.url, results["1100px"].shown.command, failures)
 
     const codex = await showAllowance(page, ctx.url, "cli-codex", "Codex CLI", [
       { id: "codex:standard:primary", kind: "five-hour", scope: "standard:primary", windowSeconds: 18_000, usedPercent: 32 },

@@ -34,6 +34,31 @@ The candidate's [signed-out Codex fixture](../test/qualification/codex-signed-ou
 
 Account A→B→A, contradictory workspace IDs, missing member IDs, named limits, individual budgets and amount-only Antigravity buckets use synthetic replies. The previous release's authorised Codex and Antigravity reads on 9 December establish that signed-in commands returned usage. They did not exercise this candidate's attribution logic with live accounts. The Antigravity command can consult the system keyring, so candidate qualification used the isolated replay. The headless GUI showed separate Priority and Standard pools at the same five-hour duration and a model group with 137 remaining and no percentage gauge. The Phase 3 check passed 405 tests, TypeScript and the GUI build.
 
+### Claude and provider cooperation
+
+The research checkpoint found the existing Claude status-line command, the exact released writer and matching reader/writer roots. No sample was beside the writer. That evidence could not distinguish a missed invocation from an invocation without numerical windows. The candidate recognises that writer. An explicit upgrade in a disposable profile returned the identical command and preserved the sample and synthetic settings byte for byte. A second upgrade kept the writer's modification time. [Legacy writer replay](../test/qualification/bridge-upgrade-replay.mjs)
+
+Desktop's installed 2.5.1 service and four synthetic invocations of the real generated Node writer returned five distinct RPC diagnoses, covering an unconfirmed invocation, missing fields, an observed figure, unchanged redisplay and a failed write. Redisplay preserved the observation time, including through a collection toggle. The unverified bridge had zero account graphs. The fixture started zero Claude processes and zero model sessions. The bridge also excludes windows from an earlier disjoint terminal delivery. On the final working source, the isolated renderer passed CLI (7 s), Settings (4 s) and cleanup (21 s). It showed invocation and delivery at one minute and the figure observed at four minutes. One explicit upgrade returned the same command. Thirty popover cycles and ten full settings cycles added zero tracked DOM nodes, listeners or other resources. [Integrated service fixture](../test/qualification/claude_bridge.py) · [Writer and recovery tests](../test/bridge-integrity.test.ts)
+
+The provider-owner experiment exercised the pinned real Claude Agent SDK 0.3.301 with an in-memory transport on Node 26.15.0. Two concurrent eligible calls shared one control. The wire contained an `initialize` frame and two `get_usage` controls, both with behaviour scanning skipped. A simulated positive reply yielded five-hour and weekly percentages. A simulated unavailable reply yielded no windows. The timed local owner refresh took 0.68 ms in one run. This measures the adapter alone. A signed-in provider round trip, its latency and the entitlement of a real OpenCode-owned process remain unverified pending provider cooperation. [Proposal, source and reproduction](../experiments/claude-owner/README.md)
+
+The full project check passed 436 tests, with 5,645 assertions, TypeScript and the GUI build. The service fixture with the fictional Console and synthetic Claude writer peaked at 410.8 MiB with two OpenCode locations. Thirty telemetry calls had a 0.91 ms median and four idle seconds consumed 0.0 ms of service CPU in that run.
+
+### Packaged candidate
+
+The local npm dry run and tarball contained the same 81 files. The 441,170-byte package excluded the experiments, tests, fixture inputs and development dependencies. SHA-256 was `cfdfca841d764995a4ddc985341decd13606113f8e23db3d9b7c96c357eab371`. It used the existing 1.1.1 manifest solely for local qualification.
+
+An offline install in an empty consumer directory activated the real server entry on both tested hosts. Both independently passed the two-directory Console test, scoped history query and all five bridge diagnoses, with zero model sessions and clean exit.
+
+| Packaged service, Windows | Desktop 2.5.1 service | Minimum 2.4.5 service |
+| --- | ---: | ---: |
+| Median of 30 telemetry RPC reads | 1.07 ms | 1.16 ms |
+| 95th percentile | 10.74 ms | 11.79 ms |
+| Service CPU over four idle seconds | 31.2 ms | 109.4 ms |
+| Peak service working set | 338.7 MiB | 337.5 MiB |
+
+The figures above are whole-service single runs with synthetic provider traffic. The UI checks used isolated Chromium and the host's renderer assets. No signed-in candidate test or live Desktop rollout was performed.
+
 ## Isolated profile
 
 `scripts/isolated-desktop.ps1` runs the installed Desktop against `<repo>\.qualification` (git-ignored):

@@ -17,6 +17,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 
 from native_console import check_native_console
+from claude_bridge import check_bridge
 
 
 def process_metrics(process):
@@ -35,7 +36,7 @@ def process_metrics(process):
     return sum((t.dwHighDateTime << 32) + t.dwLowDateTime for t in times[2:]) / 10000, round(memory.peak / 2**20, 1)
 
 
-def qualify(exe, plugin, baseline):
+def qualify(exe, plugin, baseline, bridge=False):
     with TemporaryDirectory(prefix='status-bar-integrity-') as tmp:
         root = Path(tmp)
         env = {k: v for k, v in os.environ.items() if k.upper() in {'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'PROCESSOR_ARCHITECTURE'}}
@@ -99,6 +100,7 @@ def qualify(exe, plugin, baseline):
             activated_ms = round((time.perf_counter()-start)*1000, 1)
             assert call('/api/experimental/usage/limits')['data'] is None
             native = None if baseline else check_native_console(call, project)
+            bridge_result = check_bridge(rpc, root, env) if bridge else None
             for key, used in [('first',12),('second',82)]:
                 window = {'id':'quota','kind':'weekly','basis':'reported','usedPercent':used,'resetsAt':int(time.time()*1000)+604800000}
                 assert rpc('publish',{'contract':1,'contributor':'fixture','providerID':'example','account':{'key':key,'label':'Same name'},'windows':[window]})['accepted']
@@ -123,7 +125,7 @@ def qualify(exe, plugin, baseline):
             cpu_after, peak = process_metrics(child)
             sessions = call('/api/session')['data']
             assert (sessions['items'] if isinstance(sessions,dict) else sessions)==[]
-            result = {'host':version,'providerSignIn':False,'nativeConsoleFixture':native,'accounts':len(rows),'unscopedGraphs':len(graphs),'scopedGraphsChecked':0 if baseline else 2,
+            result = {'host':version,'providerSignIn':False,'nativeConsoleFixture':native,'claudeBridgeFixture':bridge_result,'accounts':len(rows),'unscopedGraphs':len(graphs),'scopedGraphsChecked':0 if baseline else 2,
                       'sessions':0,'activationMs':activated_ms,'telemetryReads':len(latency),'medianReadMs':round(median(latency),2),
                       'p95ReadMs':round(sorted(latency)[-2],2),'idleSeconds':4,'idleCpuMs':None if cpu_before is None else round(cpu_after-cpu_before,1),'peakWorkingSetMiB':peak}
         finally:
@@ -142,5 +144,6 @@ if __name__ == '__main__':
     parser.add_argument('service', type=Path)
     parser.add_argument('plugin', type=Path)
     parser.add_argument('--baseline', action='store_true', help='Check the reproduced unscoped-history behaviour on 1.1.1')
+    parser.add_argument('--bridge', action='store_true', help='Exercise bridge delivery and diagnostics in the disposable profile')
     args = parser.parse_args()
-    print(json.dumps(qualify(args.service.resolve(strict=True),args.plugin.resolve(strict=True),args.baseline), indent=2))
+    print(json.dumps(qualify(args.service.resolve(strict=True),args.plugin.resolve(strict=True),args.baseline,args.bridge), indent=2))

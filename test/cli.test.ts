@@ -182,7 +182,7 @@ describe("coding-agent CLIs", () => {
     ])
     // An API-key or Bedrock session has no rate_limits: nothing to show.
     expect(parseBridge(JSON.stringify({ v: 1, at, rate_limits: {} })).reason).toBe("no-limit")
-    expect(parseBridge(JSON.stringify({ v: 2, at })).reason).toBe("unreadable")
+    expect(parseBridge(JSON.stringify({ v: 3, at })).reason).toBe("unreadable")
     expect(parseBridge("{").reason).toBe("unreadable")
   })
 
@@ -191,14 +191,16 @@ describe("coding-agent CLIs", () => {
     try {
       const script = join(dir, "bridge.mjs")
       writeFileSync(script, claudeBridgeScript())
-      const input = JSON.stringify({ session_id: "secret-session", transcript_path: "/private/t.jsonl", cwd: "/private", model: { id: "m" }, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000, extra: 1 }, seven_day: { used_percentage: 42, resets_at: 1796860800 } } })
+      const reset = Math.floor(Date.now() / 1_000) + 3_600
+      const week = reset + 86_400
+      const input = JSON.stringify({ session_id: "secret-session", transcript_path: "/private/t.jsonl", cwd: "/private", model: { id: "m" }, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: reset, extra: 1 }, seven_day: { used_percentage: 42, resets_at: week } } })
       const plain = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script], { input, encoding: "utf8" })
       expect(plain.status).toBe(0)
       expect(plain.stdout).toBe("")
       const written = readFileSync(join(dir, BRIDGE_FILE), "utf8")
       expect(written).not.toContain("secret-session")
       expect(written).not.toContain("private")
-      expect(JSON.parse(written)).toMatchObject({ v: 1, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: 1796590000 }, seven_day: { used_percentage: 42 } } })
+      expect(JSON.parse(written)).toMatchObject({ v: 2, version: "2.1.334", rate_limits: { five_hour: { used_percentage: 8, resets_at: reset }, seven_day: { used_percentage: 42 } } })
       expect(JSON.parse(written).rate_limits.five_hour.extra).toBeUndefined()
       const chained = spawnSync(process.execPath.includes("bun") ? "node" : process.execPath, [script, "--then", "node", "-e", "\"process.stdin.on('data',d=>process.stdout.write(JSON.parse(d).model.id))\""], { input, encoding: "utf8" })
       expect(chained.stdout.trim()).toBe("m")

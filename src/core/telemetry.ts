@@ -51,6 +51,20 @@ export type SourceReason =
   | "api-key"
   | "account-mismatch"
   | "bridge-off"
+  | "bridge-awaiting"
+  | "bridge-legacy"
+  | "bridge-state-folder"
+  | "bridge-writer-missing"
+  | "bridge-writer-unreadable"
+  | "bridge-receipt-unreadable"
+  | "bridge-sample-unreadable"
+  | "bridge-no-windows"
+  | "bridge-invalid-input"
+  | "bridge-write-failed"
+  | "bridge-observed"
+  | "bridge-redisplayed"
+  | "bridge-lock-recoverable"
+  | "bridge-lock-unresolved"
   | "failed"
   | "rejected"
 
@@ -71,6 +85,8 @@ export interface SourceHealth {
   readonly okAt?: number
   /** Next scheduled attempt. */
   readonly nextAt?: number
+  /** The bridge's file evidence, separately from the service's polling times. */
+  readonly bridge?: { readonly invokedAt?: number; readonly deliveredAt?: number; readonly observedAt?: number }
 }
 
 export interface ProviderTelemetry {
@@ -313,6 +329,7 @@ export function parseState(value: unknown): TelemetryState | undefined {
   for (const s of Array.isArray(value.sources) ? value.sources : []) {
     if (!isObj(s) || typeof s.id !== "string" || !TIERS.has(s.tier as SourceTier) || !STATES.has(s.state as SourceState)) continue
     const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined)
+    const bridge = s.id === "cli:claude-code" && isObj(s.bridge) ? s.bridge : undefined
     sources.push({
       id: s.id.slice(0, 80),
       tier: s.tier as SourceTier,
@@ -324,6 +341,7 @@ export function parseState(value: unknown): TelemetryState | undefined {
       at: n(s.at),
       okAt: n(s.okAt),
       nextAt: n(s.nextAt),
+      ...(bridge ? { bridge: { invokedAt: n(bridge.invokedAt), deliveredAt: n(bridge.deliveredAt), observedAt: n(bridge.observedAt) } } : {}),
     })
   }
   const settings = isObj(value.settings) ? value.settings : {}

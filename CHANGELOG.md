@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Allowance history follows the exact account and scope. Cache access, provider observation, retrieval and resets use separate clocks. Earlier stores remain available for review.
+- OpenCode Go and Console use the selected server's cache and share eligible native reads across windows and project directories.
+- Codex CLI and Antigravity CLI keep independent allowances. Named Codex pools and Antigravity amount-only buckets retain their reported meaning.
+- Claude Code bridge diagnostics distinguish an unconfirmed invocation, absent usage fields, failed writes and redisplay. An explicit action upgrades a recognised existing writer at the same command path.
+
 ## 1.1.1 (2026-12-09)
 
 A reliability update, with usage from the coding-agent CLIs installed on the machine.

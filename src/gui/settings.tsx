@@ -124,12 +124,25 @@ export function SettingsView(props: {
   // Rows are keyed by provider id, so saving a name does not rebuild the row (and the field) being typed in.
   const providerIds = createMemo(() => providerRows().map(r => r.id), [], { equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]) })
   const rowOf = (id: string) => providerRows().find(r => r.id === id) ?? { id, name: id, windows: 0 }
+  const bridgeTimes = (source: SourceHealth) => {
+    const now = props.status.now()
+    const parts = []
+    const receipt = source.bridge
+    if (receipt?.invokedAt !== undefined) {
+      const together = receipt.deliveredAt !== undefined && Math.abs(receipt.deliveredAt - receipt.invokedAt) < 1_000
+      parts.push(t(together ? "settings.bridge.invokedDelivered" : "settings.bridge.invoked", { age: age(now - receipt.invokedAt) }))
+      if (!together && receipt.deliveredAt !== undefined) parts.push(t("settings.bridge.delivered", { age: age(now - receipt.deliveredAt) }))
+    }
+    if (source.bridge?.observedAt !== undefined) parts.push(t("settings.bridge.observed", { age: age(now - source.bridge.observedAt) }))
+    return parts
+  }
   /** Why a source is in its state, what it last said (already scrubbed by the server part) and when it was read. */
   const sourceLine = (source: SourceHealth) => {
     const parts = [t(`source.reason.${source.reason}`)]
     if (source.detail) parts.push(source.tier === "contributed" ? t(`source.reject.${source.detail}`) : source.detail)
     const now = props.status.now()
-    if (source.okAt !== undefined) parts.push(t("settings.sources.read", { age: age(now - source.okAt) }))
+    if (source.id === "cli:claude-code") parts.push(...bridgeTimes(source))
+    else if (source.okAt !== undefined) parts.push(t("settings.sources.read", { age: age(now - source.okAt) }))
     if (source.nextAt !== undefined && source.nextAt > now && source.state !== "off") parts.push(t("settings.sources.next", { age: age(source.nextAt - now) }))
     return parts.join(" · ")
   }
@@ -242,7 +255,8 @@ export function SettingsView(props: {
   /** A source in plain words: what it last did and when, without the schedule (Developer mode has that). */
   const plainSource = (source: SourceHealth) => {
     const parts = [t(`source.reason.${source.reason}`)]
-    if (source.okAt !== undefined) parts.push(t("settings.provider.updated", { age: age(props.status.now() - source.okAt) }))
+    if (source.id === "cli:claude-code") parts.push(...bridgeTimes(source))
+    else if (source.okAt !== undefined) parts.push(t("settings.provider.updated", { age: age(props.status.now() - source.okAt) }))
     return parts.join(" · ")
   }
   /**
@@ -251,12 +265,39 @@ export function SettingsView(props: {
    */
   const cliSources = () => props.status.sources().filter(s => s.id.startsWith("cli:") && !(s.state === "none" && s.reason === "not-installed"))
   const cliID = (source: SourceHealth) => source.id.slice("cli:".length)
+  const claudeSource = () => cliSources().find(s => s.id === "cli:claude-code")
+  const bridgeAction = () => {
+    switch (claudeSource()?.reason) {
+      case "bridge-legacy": return "settings.bridge.update"
+      case "bridge-writer-missing": return "settings.bridge.restore"
+      case "bridge-lock-recoverable": return "settings.bridge.recover"
+    }
+  }
   const [bridgeCommand, setBridgeCommand] = createSignal<string | undefined>()
   const [bridgeNote, setBridgeNote] = createSignal<string | undefined>()
+  const [bridgeBusy, setBridgeBusy] = createSignal(false)
   const showBridge = async () => {
-    const command = props.status.sourceSettings()?.bridge ?? (await props.status.prepareBridge())
-    setBridgeCommand(command)
-    setBridgeNote(command ? undefined : t("settings.bridge.failed"))
+    if (bridgeBusy()) return
+    const saved = props.status.sourceSettings()?.bridge
+    if (saved) {
+      setBridgeCommand(saved)
+      setBridgeNote(undefined)
+      return
+    }
+    await prepareBridgeWriter(false)
+  }
+  const prepareBridgeWriter = async (showReceipt = true) => {
+    if (bridgeBusy()) return
+    setBridgeBusy(true)
+    try {
+      const command = await props.status.prepareBridge()
+      if (command) setBridgeCommand(command)
+      setBridgeNote(command ? (showReceipt ? t("settings.bridge.prepared") : undefined) : t("settings.bridge.failed"))
+    } catch {
+      setBridgeNote(t("settings.bridge.failed"))
+    } finally {
+      setBridgeBusy(false)
+    }
   }
   const copyBridge = async () => {
     const command = bridgeCommand()
@@ -508,12 +549,12 @@ export function SettingsView(props: {
                       )}
                     </For>
                     {/* Claude Code reports usage only to its status line: the bridge is the user's to add, never written into Claude Code's settings. */}
-                    <Show when={cliSources().some(s => s.id === "cli:claude-code" && s.reason === "bridge-off")}>
-                      <ctx.ui.SettingsRow id="bridge" title={t("settings.bridge")} description={t("settings.bridge.description")}>
+                    <Show when={claudeSource()?.reason === "bridge-off" || bridgeAction() || settings().bridge}>
+                      <ctx.ui.SettingsRow id="bridge" title={t("settings.bridge")} description={t(settings().bridge ? "settings.bridge.configured" : claudeSource()?.reason === "bridge-off" ? "settings.bridge.description" : "settings.bridge.writerOnly")}>
                         <Show
                           when={bridgeCommand()}
                           fallback={
-                            <ctx.ui.Button size="small" variant="neutral" onClick={() => void showBridge()}>
+                            <ctx.ui.Button size="small" variant="neutral" disabled={bridgeBusy()} onClick={() => void showBridge()}>
                               {t("settings.bridge.show")}
                             </ctx.ui.Button>
                           }
@@ -528,6 +569,15 @@ export function SettingsView(props: {
                           )}
                         </Show>
                       </ctx.ui.SettingsRow>
+                      <Show when={bridgeAction()}>
+                        {action => (
+                          <ctx.ui.SettingsRow id="bridge-writer" title={t("settings.bridge.writer")}>
+                            <ctx.ui.Button size="small" variant="neutral" disabled={bridgeBusy()} onClick={() => void prepareBridgeWriter()}>
+                              {t(bridgeBusy() ? "settings.bridge.updating" : action())}
+                            </ctx.ui.Button>
+                          </ctx.ui.SettingsRow>
+                        )}
+                      </Show>
                       <Show when={bridgeNote()}>{note => <p class="osb-meta">{note()}</p>}</Show>
                     </Show>
                   </Show>

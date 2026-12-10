@@ -10,18 +10,19 @@
  * once a second. One source's failure is recorded in its own health entry and affects nothing else. Everything the
  * environment provides is injected, so the service is tested without OpenCode.
  */
-import type { Snapshot, Throttle } from "../core/allowance"
-import { AGY_ENV, AGY_MIN_VERSION, AGY_USAGE_ARGS, AGY_VERSION_ARGS, BRIDGE_INTERVAL_MS, BRIDGE_MAX_BYTES, CLI_IDS, CLI_INTERVAL_MS, CLI_MAX_BYTES, CLI_PROVIDER, CODEX_ARGS, CodexExchange, atLeast, parseAgyUsage, parseBridge, parseVersion, type CliID, type CliReading } from "../core/cli"
+import type { AllowanceWindow, Snapshot, Throttle } from "../core/allowance"
+import { AGY_ENV, AGY_MIN_VERSION, AGY_USAGE_ARGS, AGY_VERSION_ARGS, BRIDGE_INTERVAL_MS, CLI_IDS, CLI_INTERVAL_MS, CLI_MAX_BYTES, CLI_PROVIDER, CODEX_ARGS, CodexExchange, atLeast, parseAgyUsage, parseBridge, parseVersion, type BridgeInspection, type BridgeOutcome, type CliID, type CliReading } from "../core/cli"
 import { ENDPOINTS, ENDPOINT_MAX_BYTES, ENDPOINT_TIMEOUT_MS, sameHost, scrub, type EndpointSource } from "../core/endpoints"
 import { readFrame } from "../core/frames"
 import { headerMap, readHeaders, type HeaderSource } from "../core/headers"
 import type { Period } from "../core/history"
 import { SeenCounter } from "../core/seen"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits, readUsageLimits, type AcpState } from "../core/sources"
+import { createHash } from "node:crypto"
 import { nativeConnectionKey } from "./native-usage-coordinator"
 import { TelemetryStore, type Reading, type StoreEntry } from "../core/store"
 import { DEFAULT_ACCOUNT, fromClaudeNative, throttleFromRetry, type AccountRef, type SourceHealth, type SourceReason, type SourceSettings, type SourceState, type TelemetryState } from "../core/telemetry"
-import { CONTRIBUTION_LIMITS, toPublic, validateContribution, validateWithdrawal, type PublicTelemetry, type RejectReason } from "../core/public"
+import { CONTRIBUTION_LIMITS, contributionReading, toPublic, validateContribution, validateWithdrawal, type PublicTelemetry, type RejectReason } from "../core/public"
 import { Scheduler, type TaskResult } from "./scheduler"
 
 export const STORE_KEY = "telemetry.v3"
@@ -73,8 +74,8 @@ export interface ServiceDeps {
   run(file: string, args: readonly string[], env: Record<string, string | undefined>, io?: { first: readonly string[]; reply(line: string): { send: readonly string[]; done: boolean } }): Promise<string>
   /** A one-way digest of an account identifier, so the identifier itself is never kept. */
   hash(text: string): string
-  /** The Claude Code status line bridge: the file it writes (undefined when absent), and preparing its script. */
-  bridge: { read(): Promise<string | undefined>; prepare(): Promise<string> }
+  /** The Claude Code status line sample and diagnostics, and writer preparation on explicit request. */
+  bridge: { read(): Promise<string | undefined>; inspect?(): Promise<BridgeInspection>; prepare(expectedCommand?: string): Promise<string> }
   /** This plugin's version, sent as the client version to the Codex app-server. */
   readonly version: string
   now(): number
@@ -89,6 +90,29 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const ALLOWED = new Set(ENDPOINTS.map(e => e.url))
 const unbound = (generation: number, source: string): AccountRef => ({ key: `unbound:${generation}:${source}`, unverified: true })
 const unavailable = { state: "none", reason: "not-connected" } as const
+const CLAUDE_BRIDGE = "cli:claude-code"
+const bridgeOutcomes: Record<BridgeOutcome, TaskResult> = {
+  "invalid-input": { state: "error", reason: "bridge-invalid-input" },
+  "no-eligible-windows": { state: "none", reason: "bridge-no-windows" },
+  "windows-written": { state: "ok", reason: "bridge-observed" },
+  redisplayed: { state: "ok", reason: "bridge-redisplayed" },
+  "write-failed": { state: "error", reason: "bridge-write-failed" },
+}
+
+function bridgeResult(inspection: BridgeInspection | undefined, configured: string | undefined, legacySample: boolean, hasSample: boolean, outcome: BridgeOutcome | undefined, installed: () => boolean): TaskResult {
+  const state = inspection?.diagnostics
+  if (configured && inspection && configured !== inspection.command) return { state: "error", reason: "bridge-state-folder" }
+  if (state?.writer === "legacy" || (!state && legacySample)) return { state: "none", reason: "bridge-legacy" }
+  if (state?.writer === "unreadable" || state?.writer === "unrecognised") return { state: "error", reason: "bridge-writer-unreadable" }
+  if (state?.lock) return { state: "error", reason: state.lock === "recoverable" ? "bridge-lock-recoverable" : "bridge-lock-unresolved" }
+  if (state?.writer === "missing" && configured) return { state: "error", reason: "bridge-writer-missing" }
+  if (state?.receipt.state === "unreadable" || (state?.receipt.state === "readable" && !outcome)) return { state: "error", reason: "bridge-receipt-unreadable" }
+  if (outcome === "write-failed" || outcome === "invalid-input" || outcome === "no-eligible-windows") return bridgeOutcomes[outcome]
+  if (state?.sample === "unreadable" || (outcome && !hasSample)) return { state: "error", reason: "bridge-sample-unreadable" }
+  if (outcome) return bridgeOutcomes[outcome]
+  if (configured || state?.writer === "current" || hasSample) return { state: "none", reason: "bridge-awaiting" }
+  return { state: "none", reason: installed() ? "bridge-off" : "not-installed" }
+}
 
 function archiveSummary(v2: unknown, v1: unknown) {
   if (isObj(v2) && v2.version === 2 && Array.isArray(v2.entries)) {
@@ -127,7 +151,7 @@ interface Contributor {
   reason?: RejectReason
   /** Per provider and account (`providerID \u0001 accountKey`): when its figures lapse without a new publish. */
   readonly expires: Map<string, number>
-  readonly lastPublish: Map<string, number>
+  readonly lastPublish: Map<string, { at: number; observedAt: number; reportedAt?: number; figures: number }>
 }
 
 interface Mark {
@@ -171,8 +195,9 @@ export class TelemetryService {
   private readonly latched = new Set<string>()
   /** Each CLI's version per executable build, asked once. */
   private readonly versions = new Map<string, string | undefined>()
-  /** The last Claude Code bridge time recorded, so an unchanged file is not recorded again. */
-  private bridgeAt: number | undefined
+  private bridgeRead = 0
+  private bridgeHealth: Pick<SourceHealth, "state" | "reason" | "bridge"> | undefined
+  private bridgeSelection?: { deliveredAt: number; ids: ReadonlySet<string> }
   /** Endpoints already selected once and their current requests. */
   private readonly attemptedEndpoints = new Map<string, string>()
   private readonly pendingEndpoints = new Map<string, Promise<TaskResult>>()
@@ -383,24 +408,43 @@ export class TelemetryService {
     const result = validateContribution(value, now)
     if (!result.ok) return this.reject(isObj(value) && typeof value.contributor === "string" ? value.contributor : undefined, result.reason, now)
     const c = result.value
+    this.expireContributions(now)
     let entry = this.contributors.get(c.contributor)
+    if (!entry && this.contributors.size >= CONTRIBUTION_LIMITS.contributors) return { accepted: false, reason: "too-many" }
+    const key = `${c.providerID}\u0001${c.account.key}`
+    if (entry && !entry.expires.has(key) && entry.expires.size >= CONTRIBUTION_LIMITS.scopes) return this.reject(c.contributor, "too-many", now)
+    const providers = new Set([...(entry?.expires.keys() ?? [])].map(k => k.split("\u0001")[0]))
+    if (!providers.has(c.providerID) && providers.size >= CONTRIBUTION_LIMITS.providers) return this.reject(c.contributor, "too-many", now)
+    const last = entry?.lastPublish.get(key)
+    if (last && now - last.at < CONTRIBUTION_LIMITS.gapMs) return this.reject(c.contributor, "too-frequent", now)
+    const previous = this.store.find(c.providerID, c.account.key)
+    const count = (row: StoreEntry | undefined) => row ? row.windows.length + row.balances.length + Number(row.throttle !== undefined) : 0
+    // Pruning or eviction can erase the prior values while a scope is still live. Only dated evidence can recover it.
+    if (last && c.reportedAt === undefined && count(previous) < last.figures) return this.reject(c.contributor, "observed-at", now)
+    if (last && c.reportedAt !== undefined && (c.observedAt <= last.observedAt || c.reportedAt <= (last.reportedAt ?? -Infinity))) {
+      return this.reject(c.contributor, "observed-at", now)
+    }
+    const reading = contributionReading(c, previous)
+    if (reading && !this.store.observe(c.providerID, c.account, reading, now, { replace: "contributed", replaceObservedAt: c.observedAt, contributor: c.label, persist: false })) {
+      return this.reject(c.contributor, "observed-at", now)
+    }
     if (!entry) {
-      if (this.contributors.size >= CONTRIBUTION_LIMITS.contributors) return { accepted: false, reason: "too-many" }
       entry = { label: c.label, expires: new Map(), lastPublish: new Map() }
       this.contributors.set(c.contributor, entry)
     }
-    const key = `${c.providerID}\u0001${c.account.key}`
-    const providers = new Set([...entry.expires.keys()].map(k => k.split("\u0001")[0]))
-    if (!providers.has(c.providerID) && providers.size >= CONTRIBUTION_LIMITS.providers) return this.reject(c.contributor, "too-many", now)
-    const last = entry.lastPublish.get(key)
-    if (last !== undefined && now - last < CONTRIBUTION_LIMITS.gapMs) return this.reject(c.contributor, "too-frequent", now)
-    entry.lastPublish.set(key, now)
+    // Publication controls source health and lifetime. Only new evidence updates figures and history.
+    const retained = reading ? this.store.find(c.providerID, c.account.key) : previous
+    entry.lastPublish.set(key, {
+      at: now,
+      observedAt: retained?.updatedAt ?? c.observedAt,
+      reportedAt: c.reportedAt ?? last?.reportedAt,
+      figures: count(retained),
+    })
     entry.expires.set(key, c.expiresAt)
     entry.label = c.label
     entry.at = now
     entry.rejectedAt = entry.reason = undefined
-    const changed = this.store.observe(c.providerID, c.account, { windows: c.windows, balances: c.balances, throttle: c.throttle }, now, { replace: "contributed", contributor: c.label, persist: false })
-    if (!changed) this.changed(false)
+    if (!reading) this.changed(false)
     return { accepted: true }
   }
 
@@ -701,19 +745,53 @@ export class TelemetryService {
   }
 
   private async readBridge(generation: number): Promise<TaskResult> {
-    const text = await this.deps.bridge.read()
-    if (this.disposed || generation !== this.cliGeneration) return unavailable
-    if (text === undefined) return { state: "none", reason: this.deps.binary("claude-code") ? "bridge-off" : "not-installed" }
-    if (text.length > BRIDGE_MAX_BYTES) return { state: "error", reason: "unreadable" }
-    const reading = parseBridge(text)
-    if (reading.at !== undefined && reading.at === this.bridgeAt) return { state: "ok", reason: "ok" }
-    this.bridgeAt = reading.at
-    return this.recordCli("claude-code", reading, generation)
+    const read = ++this.bridgeRead
+    let inspection: BridgeInspection | undefined
+    let reading: ReturnType<typeof parseBridge> | undefined
+    let failed = false
+    try {
+      inspection = await this.deps.bridge.inspect?.()
+      const text = inspection ? inspection.text : await this.deps.bridge.read()
+      if (text !== undefined) reading = parseBridge(text)
+    } catch {
+      failed = true
+    }
+    if (this.disposed || generation !== this.cliGeneration || read !== this.bridgeRead || !this.cliOn("claude-code")) return unavailable
+
+    const now = this.deps.now()
+    const configured = this.settings.bridge
+    const matchesWriter = !inspection || (inspection.diagnostics.writer === "current" && (!configured || inspection.command === configured))
+    const deliveredAt = reading?.selectedAt
+    const usable = matchesWriter && reading?.format === "observed" && reading.reason === "ok" && deliveredAt !== undefined && deliveredAt <= now
+    if (reading && usable && deliveredAt >= (this.bridgeSelection?.deliveredAt ?? 0)) {
+      const { windows } = reading
+      const current = this.currentCli.get("claude-code")
+      this.bridgeSelection = { deliveredAt, ids: new Set(windows.map(window => window.id)) }
+      this.currentCli.set("claude-code", { providerID: CLI_PROVIDER["claude-code"], accountKey: CLAUDE_BRIDGE })
+      const changed = this.store.observe(CLI_PROVIDER["claude-code"], { key: CLAUDE_BRIDGE, unverified: true }, { windows }, now, { persist: false })
+      if (!changed && current?.accountKey !== CLAUDE_BRIDGE) this.changed(false)
+    }
+    const receipt = inspection?.diagnostics.receipt
+    const delivery = receipt?.state === "readable" && receipt.value.deliveredAt <= now ? receipt.value : undefined
+    const windows = this.selectedBridgeWindows(this.store.find(CLI_PROVIDER["claude-code"], CLAUDE_BRIDGE)?.windows ?? [])
+    const observation = windows.length > 0 ? Math.max(...windows.map(window => window.observedAt)) : undefined
+    const result: TaskResult = failed ? { state: "error", reason: "bridge-receipt-unreadable" }
+      : reading?.reason === "unreadable" && !inspection ? { state: "error", reason: "bridge-sample-unreadable" }
+      : bridgeResult(inspection, configured, reading?.format === "legacy", usable, delivery?.outcome, () => this.deps.binary("claude-code") !== undefined)
+    this.bridgeHealth = { ...result, bridge: { invokedAt: delivery?.invokedAt, deliveredAt: delivery?.deliveredAt, observedAt: observation } }
+    return result
+  }
+
+  private selectedBridgeWindows(windows: readonly AllowanceWindow[]) {
+    const selection = this.currentCli.get("claude-code") && this.bridgeSelection
+    return selection ? windows.filter(window => selection.ids.has(window.id)) : []
   }
 
   private retireCliSelection(id: CliID) {
     if (this.currentCli.delete(id)) this.changed(false)
-    this.store.remove(e => e.account.key === `cli:${id}` && e.account.unverified === true)
+    // A paused bridge can reselect the same observed file after it resumes. Keep its volatile clocks without
+    // manufacturing an empty observation that retires the file's unchanged evidence.
+    if (id !== "claude-code") this.store.remove(e => e.account.key === `cli:${id}` && e.account.unverified === true)
   }
 
   /** Keep a CLI under its own provider and independently attributed account. Retain verified prior history. */
@@ -750,11 +828,12 @@ export class TelemetryService {
   async prepareBridge(): Promise<string | undefined> {
     if (this.disposed) return undefined
     try {
-      const command = await this.deps.bridge.prepare()
+      const command = await this.deps.bridge.prepare(this.settings.bridge)
       if (this.disposed) return undefined
       this.settings.bridge = command
       await this.write(SETTINGS_KEY, { ...this.settings })
       if (this.disposed) return undefined
+      if (this.cliOn("claude-code")) await this.readBridge(this.cliGeneration)
       this.changed(false)
       return this.settings.bridge
     } catch {
@@ -782,7 +861,7 @@ export class TelemetryService {
     if (before.cli !== this.settings.cli || before.cliOff.join() !== this.settings.cliOff.join()) this.cliGeneration++
     for (const id of CLI_IDS) if (!this.cliOn(id) && (before.cli && !before.cliOff.includes(id))) {
       this.retireCliSelection(id)
-      if (id === "claude-code") this.bridgeAt = undefined
+      if (id === "claude-code") this.bridgeHealth = undefined
     }
     this.scheduler.update()
     this.changed(false)
@@ -831,7 +910,9 @@ export class TelemetryService {
     }
     for (const id of CLI_IDS) {
       const h = this.scheduler.health(`cli:${id}`)
-      if (h) list.push({ id: `cli:${id}`, tier: "tool", providerID: CLI_PROVIDER[id], ...h })
+      if (h) list.push({ id: `cli:${id}`, tier: "tool", providerID: CLI_PROVIDER[id], ...h,
+        ...(id === "claude-code" && this.cliOn(id) ? this.bridgeHealth : {}),
+      })
     }
     for (const [id, c] of this.contributors) {
       const providers = [...new Set([...c.expires.keys()].map(k => k.split("\u0001")[0]!))]
@@ -853,9 +934,12 @@ export class TelemetryService {
 
   /** Switching retrieval off hides its readings without manufacturing a newer, empty provider observation. */
   private visibleEntries(now: number): StoreEntry[] {
-    const entries = this.store.list(now)
-    if (this.settings.endpoints) return entries
-    return entries.flatMap(entry => {
+    return this.store.list(now).flatMap(entry => {
+      if (entry.providerID === CLI_PROVIDER["claude-code"] && entry.account.key === CLAUDE_BRIDGE) {
+        const windows = this.selectedBridgeWindows(entry.windows)
+        return windows.length ? [{ ...entry, windows, updatedAt: Math.max(...windows.map(window => window.observedAt)) }] : []
+      }
+      if (this.settings.endpoints) return [entry]
       const windows = entry.windows.filter(w => w.source !== "provider-endpoint")
       const balances = entry.balances.filter(b => b.source !== "provider-endpoint")
       if (windows.length === entry.windows.length && balances.length === entry.balances.length) return [entry]
@@ -889,7 +973,8 @@ export class TelemetryService {
 
   /** The read-only snapshot for other plugins: normalised figures only (core/public.ts). */
   telemetry(): PublicTelemetry {
-    return toPublic(this.state())
+    return toPublic(this.state(), (provider, account) => createHash("sha256")
+      .update(JSON.stringify([this.deps.location ?? null, provider, account])).digest("hex"))
   }
 
   /** The 0.1.x format cannot name an account. Only providers with one unambiguous current entry fit it. */

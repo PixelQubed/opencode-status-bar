@@ -318,6 +318,10 @@ at most once a minute. A failing source affects only itself.
 
 Figures stay with the account that supplied them. When several current sources report a provider, its detail view lets you select the account or allowance scope. An unverified reading has no account history. In Developer mode, Diagnostics shows whether earlier records were retained for review. [Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
 
+### An existing Claude Code status line
+
+Open **Settings → Providers → Claude Code** for the last confirmed invocation, delivery and observation. A prepared writer with no receipt means invocation is unconfirmed. After an invocation, the source reports whether it received numerical windows, redisplayed earlier figures, or failed to write the sample. Existing 1.1.1 writers can be upgraded using the explicit button on that page. An upgrade uses the same Status Bar command and preserves the configured Claude status line.
+
 ## Privacy
 
 Status Bar uses OpenCode's authenticated client for native usage and supported provider APIs. It reads model response headers, selected frame fields and session events. For CLI allowances it can start the installed Codex app-server or Antigravity usage command under the server user's existing environment. Git checks use local read-only commands. [Telemetry sources](telemetry.md)
