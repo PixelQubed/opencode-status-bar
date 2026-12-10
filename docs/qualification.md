@@ -1,5 +1,31 @@
 # Qualification
 
+## Telemetry integrity release
+
+The owner accepted the implementation for 1.1.2 on 10 December 2026 after testing it in live OpenCode Desktop 2.5.1. The
+owner confirmed that using the agent in an OpenCode chat established the link for session-reported usage. The release
+prep kept the runtime sources and GUI bundle from that build (`6366b41`). [First use](install.md#first-use)
+
+| Release check | Result |
+| --- | --- |
+| Automated checks | Windows and Linux each passed TypeScript, 436 Bun tests with 5,645 assertions, and the Vite production build. Both reproduced the committed GUI bundle, SHA-256 `131c6fa1a17370b710ec13ec6f9438f272bb439d48c5296676042040b9361a4f`. |
+| Clean Linux build | A disposable Debian x86-64 container cloned the candidate from a Git bundle. Node 24.23.0, npm 11.21.3 and Bun 1.3.14 installed the npm lockfile with lifecycle scripts disabled. The native esbuild transform passed. Linux Desktop rendering was outside this check. |
+| Dependency audits | The npm production and full audits and the Bun audit each reported zero known vulnerabilities on Windows and Linux on 10 December 2026. The npm lockfile changed only the two root package version fields. |
+| Exact package | The Windows and Linux packers produced the same 441,047-byte tarball from `0f69025`. All 81 files matched their committed bytes. The npm dry run matched the inventory, and the six declared exports resolved in an offline consumer. |
+| Fresh Windows installs | The exact tarball loaded in disposable, signed-out OpenCode 2.4.5 and 2.5.1 services. Each returned two separate account graphs. Two directories shared one Go request and one Console budget request to a fictional provider, with zero additional requests on reuse. Four synthetic Claude status line invocations exercised five bridge diagnoses. Each service exited cleanly with zero model sessions. |
+| Upgrade from 1.1.1 | On each Windows host the old package created an actual SQLite history row, source preferences and a legacy bridge. An offline in-place update preserved the row bytes and timestamp. The archived series stayed outside current graphs. Preferences, the bridge command and its sample survived. Repeating the explicit writer upgrade left the upgraded file intact. |
+| Companion and documentation | An in-memory check with Taskbook `d773e92` exercised its optional widget across absence, registration, disable, re-enable, Status Bar reload and disposal. The branding checker verified the README and its linked Markdown. |
+
+The release tarball is `pixelqubed-opencode-status-bar-1.1.2.tgz`. Its SHA-256 is
+`64bcef689d495b36cff32466168dce8a6680608b09856bacd29852def2556d57`. The [release procedure](release.md)
+uses this digest to check the artefact built by GitHub.
+
+The automated provider replies above were synthetic. The provider-side Claude experiment exercised a real SDK with
+in-memory replies. A signed-in, on-demand allowance read from OpenCode's Claude process still requires provider
+cooperation. The optional Windows bridge also requires a safely quotable writer path. An initial fixture path
+containing `!` triggered that check, and both host runs completed in an ordinary disposable directory.
+[Claude experiment](../experiments/claude-owner/README.md)
+
 ## Telemetry integrity, 10 December 2026
 
 The production comparison is `v1.1.1` at `5f31207`. Research commit `c36ae11` contains the original failing service/store replay. The candidate's binding, store and scope suites reproduce the account switch and repeated-cache cases with fictional accounts. They also exercise A→B→A, delayed responses, independent locations, immutable legacy records, unknown principals and reset boundaries. Phase 1 passed 385 tests with TypeScript and the GUI build.
@@ -57,7 +83,8 @@ An offline install in an empty consumer directory activated the real server entr
 | Service CPU over four idle seconds | 31.2 ms | 109.4 ms |
 | Peak service working set | 338.7 MiB | 337.5 MiB |
 
-The figures above are whole-service single runs with synthetic provider traffic. The UI checks used isolated Chromium and the host's renderer assets. No signed-in candidate test or live Desktop rollout was performed.
+The figures above are whole-service single runs with synthetic provider traffic. The UI checks at this stage used
+isolated Chromium and the host's renderer assets. The subsequent owner test is recorded under [version 1.1.2](#telemetry-integrity-release).
 
 ## Isolated profile
 

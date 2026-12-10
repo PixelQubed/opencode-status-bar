@@ -337,7 +337,8 @@ For standalone Claude Code, open **Settings → Status bar → Providers → Usa
 **Claude Code Status Line**. Add the command to Claude Code's `statusLine`. Add `--then` followed by your existing
 command if you want to keep it. The source shows the last confirmed invocation, delivery and figure observation.
 It distinguishes an unconfirmed invocation, missing numerical fields, redisplay and failed writes. For a recognised
-1.1.1 writer, choose **Upgrade writer**. Keep using the command already configured in Claude Code.
+1.1.1 writer, choose **Upgrade writer**. Keep using the command already configured in Claude Code. On Windows the
+writer path must be safe to quote. A path containing `%` or `!` prevents Status Bar from preparing that command.
 
 ## Privacy
 
