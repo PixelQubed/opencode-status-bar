@@ -17,7 +17,8 @@ import { readFrame } from "../core/frames"
 import { headerMap, readHeaders, type HeaderSource } from "../core/headers"
 import type { Period } from "../core/history"
 import { SeenCounter } from "../core/seen"
-import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits, type AcpState, type UsageLimits } from "../core/sources"
+import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, fromAcpState, fromUsageLimits, readUsageLimits, type AcpState } from "../core/sources"
+import { nativeConnectionKey } from "./native-usage-coordinator"
 import { TelemetryStore, type Reading, type StoreEntry } from "../core/store"
 import { DEFAULT_ACCOUNT, fromClaudeNative, throttleFromRetry, type AccountRef, type SourceHealth, type SourceReason, type SourceSettings, type SourceState, type TelemetryState } from "../core/telemetry"
 import { CONTRIBUTION_LIMITS, toPublic, validateContribution, validateWithdrawal, type PublicTelemetry, type RejectReason } from "../core/public"
@@ -45,6 +46,7 @@ export type Connection = { readonly type: "credential"; readonly id: string; rea
 export interface Secret {
   readonly type: string
   readonly secret?: string
+  readonly nativeConsoleKey?: boolean
 }
 
 export interface ServiceDeps {
@@ -146,6 +148,7 @@ export class TelemetryService {
   private disposal: Promise<void> | undefined
   private finishStartupWait?: () => void
   private loaded = false
+  private historyWritable = false
   private readonly storeKey: string
   private legacyHistory?: ReturnType<typeof archiveSummary>
   private providerCache: { at: number; list: readonly ProviderRecord[] } | undefined
@@ -195,11 +198,16 @@ export class TelemetryService {
 
   async start() {
     const [saved, previous, legacy, settings, legacySettings] = await Promise.all([
-      this.load(this.storeKey), this.load(PREVIOUS_STORE_KEY), this.load(LEGACY_STORE_KEY), this.load(SETTINGS_KEY), this.load(LEGACY_SETTINGS_KEY),
+      this.deps.load(this.storeKey).then(value => ({ value }), () => undefined),
+      this.load(PREVIOUS_STORE_KEY), this.load(LEGACY_STORE_KEY), this.load(SETTINGS_KEY), this.load(LEGACY_SETTINGS_KEY),
     ])
     if (this.disposed) return
     this.legacyHistory = archiveSummary(previous, legacy)
-    this.store = new TelemetryStore(isObj(saved) && saved.version === 3 ? saved : undefined)
+    const existing = saved?.value
+    const verifiedFormat = isObj(existing) && existing.version === 3 && Array.isArray(existing.entries)
+    // Host storage is shared. A failed read or newer format cannot authorise replacing existing history on disposal.
+    this.historyWritable = saved !== undefined && (existing == null || verifiedFormat)
+    this.store = new TelemetryStore(verifiedFormat ? existing : undefined)
     this.stopStore = this.store.onChange(() => this.changed(true))
     this.loaded = true
     this.settings = migrateSettings(settings, legacySettings)
@@ -300,13 +308,10 @@ export class TelemetryService {
     if (input.kind === "legacy") return Array.isArray(input.providers)
     if (input.kind !== "opencode-usage" && input.kind !== "acp-cooldown") return false
     if (input.generation !== this.nativeGeneration) return false
-    if (input.kind === "opencode-usage" && input.freshness === "cached") return true
+    if (input.kind === "opencode-usage") return input.freshness === "cached"
     const now = this.deps.now()
     const at = input.observedAt
     if (typeof at !== "number" || !Number.isFinite(at) || at > now || at < now - 86_400_000) return false
-    if (input.kind === "opencode-usage") {
-      return input.freshness === "refreshed" && this.reportNative(input.limits, at, now)
-    }
     const sessionID = input.sessionID
     if (typeof sessionID !== "string" || !/^[\w.-]{1,200}$/.test(sessionID) || !isObj(input.state)) return false
     if (at <= (this.acpAt.get(sessionID) ?? -Infinity)) return false
@@ -322,11 +327,30 @@ export class TelemetryService {
     return true
   }
 
-  private get nativeGeneration() {
+  get nativeGeneration() {
     return `${this.instanceID}:${this.accountGeneration}`
   }
 
-  private reportNative(value: unknown, at: number, now: number): boolean {
+  async reportBoundNative(input: unknown): Promise<boolean> {
+    if (!isObj(input) || this.disposed || input.kind !== "opencode-usage" || input.freshness !== "refreshed"
+      || input.generation !== this.nativeGeneration) return false
+    let connection: Connection | undefined
+    try {
+      // Verify the initiating connection through OpenCode itself. The service's passive cache can lag an account switch.
+      connection = await this.deps.active(OPENCODE_PROVIDER)
+    } catch {
+      return false
+    }
+    if (this.disposed || input.generation !== this.nativeGeneration) return false
+    const key = nativeConnectionKey(connection)
+    if (key ? input.nativeKey !== key : connection !== undefined || input.nativeKey !== undefined || input.limits !== null) return false
+    const now = this.deps.now()
+    const at = input.observedAt
+    if (typeof at !== "number" || !Number.isFinite(at) || at > now || at < now - 86_400_000) return false
+    return this.reportNative(input.limits, at, now, connection)
+  }
+
+  private reportNative(value: unknown, at: number, now: number, connection: Connection | undefined): boolean {
     if (at <= (this.nativeAt ?? -Infinity)) return false
     if (value === null) {
       this.nativeAt = at
@@ -335,19 +359,18 @@ export class TelemetryService {
       this.changed(false)
       return true
     }
-    if (!isObj(value) || (value.budgets !== undefined && (!Array.isArray(value.budgets) || value.budgets.some(budget => !isObj(budget) || typeof budget.id !== "string")))) return false
-    const workspace = value.workspace
-    if (!isObj(workspace) || typeof workspace.id !== "string" || !/^[\w-]{1,80}$/.test(workspace.id)) return false
-    const connection = this.activeCache.get(OPENCODE_PROVIDER)?.conn
-    const identity = connection?.type === "credential" ? accountOf(OPENCODE_PROVIDER, connection) : unbound(this.accountGeneration, "usage")
-    const account = { key: `workspace:${workspace.id}:${identity.key}`, label: typeof workspace.name === "string" ? workspace.name.replace(/[\u0000-\u001f\u007f]+/g, " ").slice(0, 80) : undefined, unverified: identity.unverified }
+    const limits = readUsageLimits(value)
+    const workspace = limits?.workspace
+    if (!workspace || connection?.type !== "credential") return false
+    const identity = accountOf(OPENCODE_PROVIDER, connection)
+    const account = { key: `workspace:${workspace.id}:${identity.key}`, label: workspace.name }
     const previous = this.store.find(OPENCODE_PROVIDER, account.key)
     if (previous?.windows.some(window => window.source === "opencode-usage" && window.observedAt > at)) return false
-    const windows = fromUsageLimits(value as UsageLimits, at).map(window => ({ ...window, retrievedAt: at }))
+    const windows = fromUsageLimits(limits, at, this.deps.hash).map(window => ({ ...window, retrievedAt: at }))
     this.nativeAt = at
     this.currentWorkspace = account.key
     this.mark("opencode-usage", at)
-    if (!this.store.observe(OPENCODE_PROVIDER, account, { windows }, now, { replace: "opencode-usage", replaceObservedAt: at, persist: connection?.type === "credential" })) this.changed(false)
+    if (!this.store.observe(OPENCODE_PROVIDER, account, { windows }, now, { replace: "opencode-usage", replaceObservedAt: at })) this.changed(false)
     return true
   }
 
@@ -572,12 +595,17 @@ export class TelemetryService {
     const conn = await this.connectionOf(integrationID, true)
     if (signal.aborted || !conn) return unavailable
     if (conn.type === "credential" && conn.method !== undefined && conn.method !== "key") return { state: "none", reason: "wrong-credential" }
-    // A Console workspace meter does not prove it covers the separately connected Go inference key.
     let secret = ""
     try {
       const credential = await this.deps.secret(integrationID, conn)
       if (signal.aborted) return unavailable
       if (!credential || credential.type !== "key" || typeof credential.secret !== "string" || credential.secret.length === 0) return { state: "none", reason: "wrong-credential" }
+      // The native route owns the read only when it would use this exact eligible Console key.
+      if (source.id === "opencode-go" && credential.nativeConsoleKey && conn.type === "credential") {
+        const native = await this.connectionOf(OPENCODE_PROVIDER, true)
+        if (signal.aborted) return unavailable
+        if (native?.type === "credential" && native.id === conn.id && native.method === "key") return { state: "none", reason: "native-route" }
+      }
       secret = credential.secret
       if (!ALLOWED.has(source.url) || new URL(source.url).protocol !== "https:") return { state: "error", reason: "failed", detail: "Endpoint not allowed" }
       const response = await this.deps.fetch(source.url, {
@@ -881,7 +909,7 @@ export class TelemetryService {
   }
 
   private scheduleSave() {
-    if (this.disposed || this.saveTimer !== undefined) return
+    if (this.disposed || !this.historyWritable || this.saveTimer !== undefined) return
     this.saveTimer = this.deps.setTimeout(() => {
       this.saveTimer = undefined
       if (!this.disposed) void this.write(this.storeKey, this.store.serialize(this.deps.now()))
@@ -907,7 +935,7 @@ export class TelemetryService {
     if (this.announceTimer !== undefined) this.deps.clearTimeout(this.announceTimer)
     if (this.saveTimer !== undefined) this.deps.clearTimeout(this.saveTimer)
     this.announceTimer = this.saveTimer = undefined
-    this.disposal = this.loaded ? this.write(this.storeKey, this.store.serialize(this.deps.now())) : this.saveQueue
+    this.disposal = this.loaded && this.historyWritable ? this.write(this.storeKey, this.store.serialize(this.deps.now())) : this.saveQueue
     return this.disposal
   }
 }

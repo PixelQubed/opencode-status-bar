@@ -23,6 +23,7 @@ import { ACP_SECONDS, GIT_SECONDS, type Prefs } from "../core/prefs"
 import { lastObserved } from "../core/provenance"
 import { readableName } from "../core/provider-logo"
 import { contextUsage, observedModel, running, treeTotals, type SessionLike, type Tokens } from "../core/session-stats"
+import { createNativeUsage } from "./native-usage"
 import { sharedValue, type Shared } from "../core/shared"
 import { ANTIGRAVITY_PROVIDER, OPENCODE_PROVIDER, family, legacyState, parseSnapshot, type AcpState } from "../core/sources"
 import { accountGroups, parseState, type SourceSettings, type TelemetryState } from "../core/telemetry"
@@ -76,8 +77,6 @@ const safe = <T>(read: () => T): T | undefined => {
   }
 }
 
-const USAGE_MIN_GAP_MS = 5 * 60_000
-const USAGE_INTERVAL_MS = 5 * 60_000
 const RELOAD_MIN_GAP_MS = 30_000
 
 export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnostics) {
@@ -439,53 +438,12 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     { equals: (a, b) => a.directory === b.directory && a.refresh === b.refresh },
   )
 
-  // A cache access has no source timestamp. Only a completed native route read can be reported as fresh.
-  const [usageSynced, setUsageSynced] = createSignal<number | undefined>()
-  const selectedNative = createMemo(() => {
-    const target = route()
-    const generation = state()?.nativeGeneration
-    return target && generation ? { target, generation } : undefined
-  }, undefined, { equals: (a, b) => a?.target === b?.target && a?.generation === b?.generation })
-  const opencodeSignedIn = () => {
-    const target = route()
-    return target && (safe(() => target.server.data.location.integration.list(target.options.location as never)) ?? [])
-      .some(i => i.id === OPENCODE_PROVIDER && i.connections.length > 0)
-  }
-  let usageShared: Shared | undefined
-  let readNative: (() => Promise<void>) | undefined
-  createKeyed(selectedNative, selection => {
-    const { target, generation } = selection
-    const report = async () => {
-      const result = await target.server.client.experimental.usage.limits({ location: target.options.location }, { signal: ctx.signal })
-      if (selectedNative() !== selection || ctx.signal.aborted) return
-      const at = Date.now()
-      const reply = await target.rpc.report({ kind: "opencode-usage", freshness: "refreshed", generation, observedAt: at, limits: json(result.data) }, target.options)
-      if (selectedNative() === selection && (reply as { accepted?: boolean } | undefined)?.accepted) setUsageSynced(at)
-    }
-    setUsageSynced(undefined)
-    createKeyed(() => prefs().usageRefresh === "auto" && opencodeSignedIn() ? true : undefined, () => {
-      const shared = sharedValue({
-        key: "usage:" + target.server.id + ":" + generation,
-        freshMs: USAGE_MIN_GAP_MS, intervalMs: USAGE_INTERVAL_MS,
-        fetch: async () => { await report(); return true },
-        onValue: () => undefined,
-      })
-      usageShared = shared
-      onCleanup(ledger.add("channels", shared.dispose))
-      onCleanup(() => { if (usageShared === shared) usageShared = undefined })
-    })
-    readNative = report
-    onCleanup(() => { readNative = undefined; setUsageSynced(undefined) })
+  const { usageSynced, cachedHint: nativeUsageHint, unavailable: nativeUsageUnavailable, refreshOpencode, refreshOpencodeOnOpen } = createNativeUsage({
+    route,
+    generation: () => state()?.nativeGeneration,
+    policy: () => prefs().usageRefresh,
+    trackInterval: (fn, ms) => ledger.interval(fn, ms),
   })
-  const refreshOpencode = async () => {
-    if (usageShared) usageShared.refresh()
-    else await readNative?.().catch(() => undefined)
-  }
-  const refreshOpencodeOnOpen = () => {
-    if (prefs().usageRefresh !== "open") return
-    const at = usageSynced()
-    if (at === undefined || Date.now() - at >= USAGE_MIN_GAP_MS) void refreshOpencode()
-  }
 
   // The old, unbound GUI cache is retained untouched for historical review.
   // ACP reports describe a single running session. Keep both the transport and its state in that scope.
@@ -662,6 +620,8 @@ export function createStatus(ctx: Context, prefs: Accessor<Prefs>, diag: Diagnos
     routeEpoch,
     legacyHistory: () => state()?.legacyHistory,
     usageSynced,
+    nativeUsageHint,
+    nativeUsageUnavailable,
     reload,
     refreshOpencode,
     refreshOpencodeOnOpen,

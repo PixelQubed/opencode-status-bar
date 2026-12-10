@@ -10,6 +10,7 @@ import { Plugin } from "@opencode/plugin"
 import { createHash } from "node:crypto"
 import { binary, bridge, run, stamp } from "./cli-host"
 import { json } from "./core/json"
+import { registerNativeUsage } from "./native-usage-server"
 import { STATUS_BAR_ID, StatusRpc } from "./rpc"
 import { GitSyncCache, acceptableDirectory, readGitSync } from "./core/git-sync"
 import { TelemetryService, type Connection, type ServiceDeps } from "./telemetry/service"
@@ -54,7 +55,11 @@ export default Plugin.define({
           if (!handle) return undefined
           const value = await ctx.integration.connection.resolve(handle)
           if (!value) return undefined
-          return value.type === "key" ? { type: "key", secret: value.key } : { type: value.type }
+          if (value.type !== "key") return { type: value.type }
+          const origin = typeof value.metadata?.server === "string" ? URL.parse(value.metadata.server)?.origin : "https://opencode.ai"
+          const nativeConsoleKey = typeof value.metadata?.orgID === "string" && value.metadata.orgID.length > 0
+            && (origin === "https://opencode.ai" || origin === "https://console.opencode.ai")
+          return { type: "key", secret: value.key, nativeConsoleKey }
         },
         fetch: (url, init) => fetch(url, init),
         binary,
@@ -98,7 +103,8 @@ export default Plugin.define({
           (accountKey === undefined || (typeof accountKey === "string" && accountKey.length > 0 && accountKey.length <= 400))
           ? json(service.history(providerID, accountKey)) : {}
       },
-      report: async input => ({ accepted: service.report(input) }),
+      report: async input => ({ accepted: isObj(input) && input.kind === "opencode-usage" && input.freshness === "refreshed"
+        ? await service.reportBoundNative(input) : service.report(input) }),
       telemetry: async () => json(service.telemetry()),
       publish: async input => service.publish(input),
       withdraw: async input => service.withdraw(input),
@@ -116,7 +122,8 @@ export default Plugin.define({
     })
     emit = revision => void rpc.events.emit("changed", { revision }).catch(() => undefined)
 
-    const registrations: { dispose(): Promise<void> }[] = [rpc]
+    const nativeUsage = await registerNativeUsage(ctx, () => service.nativeGeneration)
+    const registrations: { dispose(): Promise<void> }[] = [rpc, nativeUsage]
     if (capture) {
       registrations.push(
         await ctx.session.hook("http.response", input => {

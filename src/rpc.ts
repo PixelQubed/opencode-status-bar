@@ -103,6 +103,7 @@ export const StatusRpc = Rpc.define({
           observedAt: { type: "number" },
           freshness: { type: "string", enum: ["cached", "refreshed"] },
           generation: { type: "string", minLength: 1, maxLength: 160 },
+          nativeKey: { type: "string", minLength: 64, maxLength: 64 },
           sessionID: { type: "string", minLength: 1, maxLength: 160 },
           limits: {},
           state: { type: "object" },

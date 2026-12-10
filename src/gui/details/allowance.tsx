@@ -240,6 +240,22 @@ export function createAllowanceViews(scope: DetailScope) {
             />
           </Show>
         </div>
+        <Show when={!demo() && d.provider.providerID === OPENCODE_PROVIDER && !d.provider.windows.length && status.nativeUsageHint()}>
+          {hint => (
+            <div class="osb-note">
+              <p>{t("allowance.cache.workspace", { workspace: hint().workspace })}</p>
+              <For each={hint().meters}>{meter => (
+                <p>{t(`kind.${meter.kind}`)} · {t("allowance.used", { value: new Intl.NumberFormat(locale(), { style: "percent", maximumFractionDigits: 1 }).format(meter.usedPercent / 100) })}</p>
+              )}</For>
+              <For each={hint().budgets}>{budget => (
+                <p>{t("kind.budget")} · {budget.label} · {t("allowance.cache.budget", { spent: money(budget.spent, "usd", locale()), limit: money(budget.limit, "usd", locale()) })}</p>
+              )}</For>
+            </div>
+          )}
+        </Show>
+        <Show when={!demo() && d.provider.providerID === OPENCODE_PROVIDER && status.nativeUsageUnavailable()}>
+          {reason => <p class="osb-note">{t(`allowance.native.${reason()}`)}</p>}
+        </Show>
         <Show
           when={d.provider.windows.length > 0 || d.provider.balances.length > 0}
           fallback={d.provider.providerID === ANTIGRAVITY_PROVIDER ? <p class="osb-note">{t("allowance.acp.none")}</p> : <WhyUnknown provider={d.provider} />}

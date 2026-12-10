@@ -16,6 +16,8 @@ from threading import Thread
 import time
 from urllib.parse import urlencode, urlsplit
 
+from native_console import check_native_console
+
 
 def process_metrics(process):
     if os.name != 'nt':
@@ -68,17 +70,18 @@ def qualify(exe, plugin, baseline):
             url = urlsplit(json.loads(ready.get(timeout=30))['url'])
             assert url.hostname == '127.0.0.1' and url.scheme == 'http'
             headers = {'Authorization': 'Basic '+base64.b64encode(('opencode:'+password).encode()).decode(), 'Content-Type':'application/json'}
-            def call(path, body=None):
+            def call(path, body=None, directory=project, *, wrapped=True):
                 conn = HTTPConnection(url.hostname, url.port, timeout=25)
                 try:
-                    conn.request('GET' if body is None else 'POST', path+'?'+urlencode({'location[directory]':str(project)}),
-                                 None if body is None else json.dumps({'input':body}), headers)
+                    query = '?'+urlencode({'location[directory]':str(directory)}) if directory is not None else ''
+                    payload = None if body is None else json.dumps({'input':body} if wrapped else body)
+                    conn.request('GET' if body is None else 'POST', path+query, payload, headers)
                     response = conn.getresponse()
                     data = response.read()
-                    if response.status != 200:
+                    if not 200 <= response.status < 300:
                         error = json.loads(data)
                         raise RuntimeError(f'{path} returned HTTP {response.status} ({error.get("type")}, {error.get("message","")[:180]})')
-                    return json.loads(data)
+                    return json.loads(data) if data else None
                 finally:
                     conn.close()
             def rpc(method, body=None):
@@ -95,6 +98,7 @@ def qualify(exe, plugin, baseline):
             assert state['version'] == 2
             activated_ms = round((time.perf_counter()-start)*1000, 1)
             assert call('/api/experimental/usage/limits')['data'] is None
+            native = None if baseline else check_native_console(call, project)
             for key, used in [('first',12),('second',82)]:
                 window = {'id':'quota','kind':'weekly','basis':'reported','usedPercent':used,'resetsAt':int(time.time()*1000)+604800000}
                 assert rpc('publish',{'contract':1,'contributor':'fixture','providerID':'example','account':{'key':key,'label':'Same name'},'windows':[window]})['accepted']
@@ -119,7 +123,7 @@ def qualify(exe, plugin, baseline):
             cpu_after, peak = process_metrics(child)
             sessions = call('/api/session')['data']
             assert (sessions['items'] if isinstance(sessions,dict) else sessions)==[]
-            result = {'host':version,'signedIn':False,'accounts':len(rows),'unscopedGraphs':len(graphs),'scopedGraphsChecked':0 if baseline else 2,
+            result = {'host':version,'providerSignIn':False,'nativeConsoleFixture':native,'accounts':len(rows),'unscopedGraphs':len(graphs),'scopedGraphsChecked':0 if baseline else 2,
                       'sessions':0,'activationMs':activated_ms,'telemetryReads':len(latency),'medianReadMs':round(median(latency),2),
                       'p95ReadMs':round(sorted(latency)[-2],2),'idleSeconds':4,'idleCpuMs':None if cpu_before is None else round(cpu_after-cpu_before,1),'peakWorkingSetMiB':peak}
         finally:

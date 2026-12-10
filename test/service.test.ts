@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { migrateSettings, LEGACY_SETTINGS_KEY, LEGACY_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ProviderRecord, type ServiceDeps } from "../src/telemetry/service"
+import { nativeConnectionKey } from "../src/telemetry/native-usage-coordinator"
 import { fakeClock, settle } from "./clock"
 
 const start = Date.UTC(2026, 11, 6, 12)
@@ -12,6 +13,7 @@ interface Options {
   storage?: Record<string, unknown>
   respond?: (url: string) => Response
   capture?: boolean
+  nativeConsoleKey?: boolean
   /** Installed CLIs (none by default) and how they answer. */
   cli?: Partial<Record<"codex" | "antigravity" | "claude-code", string>>
   answer?: (file: string, args: readonly string[], sent: string[]) => string[]
@@ -44,7 +46,7 @@ function setup(options: Options = {}) {
     providers: async () => providers,
     integrations: async () => Object.entries(options.counts ?? { openrouter: 1, deepseek: 1, anthropic: 1 }).map(([id, connections]) => ({ id, connections })),
     active: async id => connections[id],
-    secret: async (id, captured) => (captured.type === "credential" && captured.method !== "key" ? { type: "oauth" } : KEYS[id] ? { type: "key", secret: KEYS[id] } : undefined),
+    secret: async (id, captured) => (captured.type === "credential" && captured.method !== "key" ? { type: "oauth" } : KEYS[id] ? { type: "key", secret: KEYS[id], nativeConsoleKey: options.nativeConsoleKey } : undefined),
     fetch: async (url, init) => {
       calls.push({ url, init })
       if (options.respond) return options.respond(url)
@@ -88,6 +90,23 @@ function setup(options: Options = {}) {
 const provider = (service: TelemetryService, id: string) => service.state().providers.filter(p => p.providerID === id)
 
 describe("telemetry service", () => {
+  test("native owns the matching eligible Go key; independent keys and ineligible Console keys still use the endpoint", async () => {
+    const go = { type: "credential", id: "go-key", method: "key" } as const
+    const providers = [{ id: "opencode-go", integrationID: "opencode-go" }]
+    for (const [opencode, nativeConsoleKey, requests] of [
+      [go, true, 0],
+      [{ ...go, id: "independent-console-key" }, true, 1],
+      [go, false, 1],
+    ] as const) {
+      const { clock, service, calls } = setup({ providers, nativeConsoleKey, connections: { opencode, "opencode-go": go } })
+      await service.start()
+      await clock.advance(30_000)
+      expect(calls.filter(call => call.url.endsWith("/go/v1/usage"))).toHaveLength(requests)
+      if (requests === 0) expect(service.state().sources.find(source => source.id === "endpoint:opencode-go")?.reason).toBe("native-route")
+      await service.dispose()
+    }
+  })
+
   test("works at once after installation: documented endpoints read with the key OpenCode holds, nothing is run", async () => {
     const { clock, service, calls } = setup()
     await service.start()
@@ -182,20 +201,21 @@ describe("telemetry service", () => {
   })
 
   test("OpenCode's usage reading is kept per Console workspace, and a removed budget disappears", async () => {
-    const { clock, service } = setup({ connections: { opencode: { type: "credential", id: "console-a", method: "oauth" } } })
+    const consoleAccount = { type: "credential", id: "console-a", method: "oauth" } as const
+    const { clock, service } = setup({ connections: { opencode: consoleAccount } })
     await service.start()
-    const scope = { generation: service.state().nativeGeneration, freshness: "refreshed" }
+    const scope = { generation: service.state().nativeGeneration, freshness: "refreshed", nativeKey: nativeConnectionKey(consoleAccount) }
     const limits = (budgets: number) => ({ workspace: { id: "wrk_1", name: "Team" }, go: { rolling: { percent: 20, limited: false, resetsAt: start + 3_600_000 } }, budgets: Array.from({ length: budgets }, (_, i) => ({ id: `b${i}`, limit: 100, spent: 10, resetsAt: start + 86_400_000 })) })
-    expect(service.report({ kind: "opencode-usage", ...scope, observedAt: start, limits: limits(2) })).toBe(true)
+    expect(await service.reportBoundNative({ kind: "opencode-usage", ...scope, observedAt: start, limits: limits(2) })).toBe(true)
     let entry = provider(service, "opencode")[0]!
     expect(entry.account).toMatchObject({ key: "workspace:wrk_1:credential:console-a", label: "Team" })
     expect(entry.windows.map(w => w.id).sort()).toEqual(["opencode-budget:b0", "opencode-budget:b1", "opencode-go:rolling"])
     clock.set(start + 1)
-    service.report({ kind: "opencode-usage", ...scope, observedAt: start + 1, limits: limits(1) })
+    await service.reportBoundNative({ kind: "opencode-usage", ...scope, observedAt: start + 1, limits: limits(1) })
     entry = provider(service, "opencode")[0]!
     expect(entry.windows.map(w => w.id).sort()).toEqual(["opencode-budget:b0", "opencode-go:rolling"])
     clock.set(start + 2)
-    expect(service.report({ kind: "opencode-usage", ...scope, observedAt: start + 2, limits: null })).toBe(true)
+    expect(await service.reportBoundNative({ kind: "opencode-usage", ...scope, observedAt: start + 2, limits: null })).toBe(true)
     expect(provider(service, "opencode")[0]?.current).toBe(false)
     expect(service.state().sources.find(s => s.id === "opencode-usage")).toMatchObject({ state: "none", reason: "not-signed-in" })
     expect(service.report({ kind: "nonsense" })).toBe(false)

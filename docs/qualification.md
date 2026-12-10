@@ -18,6 +18,16 @@ The [headless qualification](../test/qualification/telemetry-host.py) loads the 
 
 These are single samples of the whole service, including host startup. They do not measure provider latency or establish a performance trend. The service fixture makes no inference request.
 
+### Native Go and Console
+
+The installed Desktop 2.5.1 service and the minimum supported 2.4.5 service each returned null with an empty profile. The fixture then created a fictional connection in that disposable profile using OpenCode's credential API, backed by a loopback HTTP server. Two project directories had different plugin instances but the same eligible connection. A waiting follower received the first directory's reading. Each directory displayed the three synthetic Go meters and one scoped USD budget with the identical retrieval time. The host issued one Go request and one budget request. Reuse issued zero. The host separately requested its Console configuration during fixture setup. The run started zero model sessions. There was no real provider authentication. [Real-service fixture](../test/qualification/native_console.py)
+
+In a separate [production-entry replay](../test/qualification/native_usage_gui.mjs) on SDK 2.4.5 and 2.5.1, Solid's browser build and the installed SDK exercised cache access, timed revalidation, a route switch, a signed-out cache followed by an eligible sign-in, and two simultaneous windows. Opening a populated cache performed zero direct reads. The scheduled recheck confirmed unchanged usage with a new timestamp. A route change during a read produced zero stale reports.
+
+The packaged-renderer harness passed graphs, CLI settings and account switching. The scope selector displayed two equal account labels. After switching A→B→A, the older B history reply arrived 1.72 s after the newer A reply. All 184 recorded frames retained A's graph. This used a real headless Chromium renderer with a scripted transport. Phase 2 passed the full 394-test check and GUI build.
+
+The two-directory service fixture peaked at 340.4 MiB on 2.5.1 and 344.3 MiB on 2.4.5. Median telemetry RPC time was 0.91 ms and 1.23 ms respectively. Four idle seconds consumed 125.0 ms and 0.0 ms of service CPU respectively. These single runs include both OpenCode locations and the fictional connection.
+
 ## Isolated profile
 
 `scripts/isolated-desktop.ps1` runs the installed Desktop against `<repo>\.qualification` (git-ignored):

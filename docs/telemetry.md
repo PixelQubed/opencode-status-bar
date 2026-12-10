@@ -24,7 +24,7 @@ shown as 0 % or 100 % when it is not known.
   `retry-after` always honoured, a slow 30-minute recheck for a source that does not apply, and a pause when no window
   has asked for figures for 15 minutes. A manual refresh (the button in a provider's detail) asks only the open provider's own sources, and each at most once a minute; a provider whose figures come only with model responses has nothing to ask, so the bar reads its figures again.
 - **Isolation.** A failing source changes only its own health; the others carry on.
-- **Storage.** Each canonical OpenCode location writes its own `telemetry.v3.<location digest>` in Status Bar’s storage. Writes are serialised. Verified histories use the provider, account and window, with separate clocks for each source. The prior `telemetry.v2`, `allowances.v1` and GUI usage cache remain available for review. Their records have insufficient attribution for a verified graph. Diagnostics shows the earlier store’s record and series counts. The existing time and size limits apply to newly collected figures.
+- **Storage.** Each canonical OpenCode location writes its own `telemetry.v3.<location digest>` in Status Bar’s storage. Writes are serialised. When existing storage cannot be read or has an unfamiliar format, that instance keeps new figures in memory and preserves the stored data. Verified histories use the provider, account and window, with separate clocks for each source. The prior `telemetry.v2`, `allowances.v1` and GUI usage cache remain available for review. Their records have insufficient attribution for a verified graph. Diagnostics shows the earlier store’s record and series counts. The existing time and size limits apply to newly collected figures.
 
 ## Passive sources (always on, no request)
 
@@ -37,14 +37,13 @@ shown as 0 % or 100 % when it is not known.
 
 Header and frame capture can be switched off with the server option `capture: false`.
 
-## OpenCode's own route (window side, on by default)
+## OpenCode Go and Console
 
-`location.usage.limits` and `usage.sync` (OpenCode's experimental `/api/experimental/usage/limits`): Go `rolling`,
-`weekly` and `monthly` meters (`percent`, `limited`, `resetsAt` in epoch milliseconds) and Console budgets (spent
-against limit, in US dollars). One window asks every five minutes while OpenCode is signed in to its Console and
-shares the answer with the others (Web Locks leader, BroadcastChannel); Settings can limit this to opening the detail.
-Each reading is reported to the service under the Console workspace it belongs to. A `null` answer means not signed
-in.
+A window first reads the selected server's reactive `location.usage.limits` cache for its canonical directory. A populated cache can show a workspace-labelled preview without contacting a provider. The host supplies neither its observation time nor the member who retrieved it. The preview therefore carries an age and membership notice. Only a bound direct reading can update current account figures or graphs.
+
+When a read is due, the window calls OpenCode's experimental `/api/experimental/usage/limits` through that server's existing authenticated client. The server-default Status Bar instance grants one short-lived permit per Console credential. Concurrent windows and directories receive the same completion time and result. Automatic checks run at five-minute intervals while eligible. Opening a populated cache avoids an immediate automatic request. Opening-only mode and the explicit refresh use the same coordinator. The explicit minimum interval is one minute. A failed or abandoned request backs off or expires.
+
+A native reading can contain rolling, weekly and monthly Go meters and monthly Console budgets denominated in USD. A change to a budget's model or membership policy starts a distinct history series. An explicit signed-out result clears the current native figures. An unread cache supplies no evidence.
 
 ## Antigravity plugin cooldown (window side, on by default)
 

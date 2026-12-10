@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { PREVIOUS_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ServiceDeps } from "../src/telemetry/service"
+import { nativeConnectionKey } from "../src/telemetry/native-usage-coordinator"
 import { fakeClock, settle } from "./clock"
 
 const start = Date.UTC(2026, 11, 10, 12)
@@ -44,8 +45,26 @@ const routerReply = (remaining: number) => Response.json({ data: { limit: 100, l
 const limits = (percent: number) => ({ workspace: { id: "team", name: "Team" }, go: { rolling: { percent, resetsAt: start + 3_600_000 } } })
 const goWindow = "opencode-go:rolling"
 
-function native(service: TelemetryService, observedAt: number, value: ReturnType<typeof limits> | null, freshness = "refreshed", generation = service.state().nativeGeneration) {
-  return service.report({ kind: "opencode-usage", freshness, observedAt, limits: value, generation })
+test("a failed host read or an unfamiliar history format preserves the stored bytes through disposal", async () => {
+  const future = { version: 4, history: ["recoverable fixture"] }
+  for (const fails of [true, false]) {
+    const storage = { [STORE_KEY]: future }
+    const { service, clock } = fixture({ load: async key => {
+      if (key !== STORE_KEY) return undefined
+      if (fails) throw new Error("storage temporarily unavailable")
+      return future
+    } }, storage)
+    await service.start()
+    service.observeResponse("example", new Headers({ "x-ratelimit-limit-requests": "8", "x-ratelimit-remaining-requests": "4" }), 200, undefined)
+    await clock.advance(8_000)
+    await service.dispose()
+    expect(storage[STORE_KEY]).toBe(future)
+  }
+})
+
+async function native(service: TelemetryService, observedAt: number, value: ReturnType<typeof limits> | null, freshness = "refreshed", generation = service.state().nativeGeneration, origin: Connection = a) {
+  const input = { kind: "opencode-usage", freshness, observedAt, limits: value, generation, nativeKey: nativeConnectionKey(origin) }
+  return freshness === "cached" ? service.report(input) : service.reportBoundNative(input)
 }
 
 test("captured connection survives A→B→A without a superseded read resolving or writing", async () => {
@@ -139,23 +158,23 @@ test("native cache receipt cannot age a reading, fresh equal values can, and nul
   const { clock, service } = fixture({ active: async id => id === "opencode" ? a : undefined })
   await service.start()
   const initial = service.state().nativeGeneration
-  expect(native(service, start, limits(10))).toBe(true)
+  expect(await native(service, start, limits(10))).toBe(true)
   clock.set(start + 1_000)
-  expect(native(service, clock.now(), limits(20), "cached")).toBe(true)
-  expect(native(service, start, limits(30))).toBe(false)
+  expect(await native(service, clock.now(), limits(20), "cached")).toBe(true)
+  expect(await native(service, start, limits(30))).toBe(false)
   expect(service.state().providers[0]?.windows[0]).toMatchObject({ observedAt: start, usedPercent: 10 })
-  expect(native(service, clock.now(), limits(10))).toBe(true)
+  expect(await native(service, clock.now(), limits(10))).toBe(true)
   expect(service.state().providers[0]?.windows[0]).toMatchObject({ observedAt: clock.now(), usedPercent: 10 })
-  expect(native(service, start, null)).toBe(false)
+  expect(await native(service, start, null)).toBe(false)
   await service.accountsChanged("opencode")
   clock.set(start + 2_000)
-  expect(native(service, clock.now(), limits(30), "refreshed", initial)).toBe(false)
+  expect(await native(service, clock.now(), limits(30), "refreshed", initial)).toBe(false)
   expect(service.state().providers[0]?.current).toBe(false)
-  expect(native(service, clock.now(), limits(20))).toBe(true)
+  expect(await native(service, clock.now(), limits(20))).toBe(true)
   clock.set(start + 3_000)
-  expect(native(service, clock.now(), null)).toBe(true)
+  expect(await native(service, clock.now(), null)).toBe(true)
   expect(service.state().providers[0]?.current).toBe(false)
-  expect(native(service, start + 2_000, limits(50))).toBe(false)
+  expect(await native(service, start + 2_000, limits(50))).toBe(false)
   expect(service.state().sources.find(source => source.id === "opencode-usage")?.reason).toBe("not-signed-in")
   await service.dispose()
 })
@@ -172,7 +191,7 @@ test("Go native and direct key observations do not suppress another authority or
     fetch: async () => Response.json({ usage: { rolling: { percent: 70, resetsAt: start + 3_600_000 } } }),
   })
   await service.start()
-  expect(native(service, start, limits(20))).toBe(true)
+  expect(await native(service, start, limits(20))).toBe(true)
   await service.refresh()
   const entries = service.state().providers.filter(p => p.providerID === "opencode")
   expect(entries.map(p => [p.account.key, p.current]).sort()).toEqual([["credential:B", true], ["workspace:team:credential:A", true]])
@@ -182,15 +201,50 @@ test("Go native and direct key observations do not suppress another authority or
   await service.dispose()
 })
 
+test("native report verifies the initiating host handle even when the service cache still points at another account", async () => {
+  let selected: Connection | undefined = a
+  let pending: Promise<Connection | undefined> | undefined
+  const { clock, service } = fixture({
+    active: async id => {
+      if (id !== "opencode") return undefined
+      const next = pending
+      pending = undefined
+      return next ?? selected
+    },
+  })
+  await service.start()
+  await settle()
+  const generation = service.state().nativeGeneration
+  selected = b
+  expect(await native(service, start, limits(80), "refreshed", generation, a)).toBe(false)
+  expect(await native(service, start, limits(80), "refreshed", generation, b)).toBe(true)
+  expect(service.state().providers.filter(entry => entry.current).map(entry => entry.account.key)).toEqual(["workspace:team:credential:B"])
+  clock.set(start + 1)
+  expect(await service.reportBoundNative({ kind: "opencode-usage", freshness: "refreshed", generation, observedAt: clock.now(), limits: limits(0) })).toBe(false)
+  selected = undefined
+  expect(await native(service, clock.now(), limits(0), "refreshed", generation, b)).toBe(false)
+
+  selected = b
+  const waiting = deferred<Connection | undefined>()
+  pending = waiting.promise
+  const delayed = native(service, clock.now(), limits(0), "refreshed", generation, b)
+  await service.accountsChanged("opencode")
+  waiting.resolve(b)
+  expect(await delayed).toBe(false)
+  const prior = service.state().providers.find(entry => entry.account.key === "workspace:team:credential:B")
+  expect(prior?.windows.find(window => window.id === goWindow)?.usedPercent).toBe(80)
+  await service.dispose()
+})
+
 test("workspace member history remains separate, and restored rows wait for verified current scope", async () => {
   let selected = a as Connection
   const first = fixture({ active: async id => id === "opencode" ? selected : undefined })
   await first.service.start()
-  native(first.service, first.clock.now(), limits(20))
+  await native(first.service, first.clock.now(), limits(20))
   selected = b
   await first.service.accountsChanged("opencode")
   first.clock.set(start + 1)
-  native(first.service, first.clock.now(), limits(80))
+  await native(first.service, first.clock.now(), limits(80), "refreshed", first.service.state().nativeGeneration, b)
   expect(first.service.history("opencode", "workspace:team:credential:A")[goWindow]?.samples.at(-1)?.used).toBe(20)
   await first.service.dispose()
   const restored = fixture({ active: async id => id === "opencode" ? selected : undefined }, first.storage)
@@ -198,7 +252,7 @@ test("workspace member history remains separate, and restored rows wait for veri
   await restored.service.start()
   expect(restored.service.state().providers.map(p => p.current)).toEqual([false, false])
   expect(restored.service.history("opencode")).toEqual({})
-  native(restored.service, restored.clock.now(), limits(85))
+  await native(restored.service, restored.clock.now(), limits(85), "refreshed", restored.service.state().nativeGeneration, b)
   expect(restored.service.state().providers.filter(p => p.current).map(p => p.account.key)).toEqual(["workspace:team:credential:B"])
   await restored.service.dispose()
 })
@@ -210,8 +264,8 @@ test("distinct location writers keep separate v3 histories and never replace the
   const two = fixture({ location: "C:\\work\\two", active: async id => id === "opencode" ? a : undefined }, storage)
   await Promise.all([one.service.start(), two.service.start()])
   expect(one.service.state().legacyHistory).toEqual({ source: PREVIOUS_STORE_KEY, entries: 1, series: 1 })
-  native(one.service, start, limits(25))
-  native(two.service, start, limits(75))
+  await native(one.service, start, limits(25))
+  await native(two.service, start, limits(75))
   await Promise.all([one.service.dispose(), two.service.dispose()])
   const writes = Object.entries(storage).filter(([key]) => key.startsWith(`${STORE_KEY}.`))
   expect(writes).toHaveLength(2)
@@ -233,9 +287,9 @@ test("disposal waits for an older pending save before writing the final snapshot
     },
   })
   await service.start()
-  native(service, start, limits(11))
+  await native(service, start, limits(11))
   await clock.advance(2_000)
-  native(service, clock.now(), limits(22))
+  await native(service, clock.now(), limits(22))
   const stopping = service.dispose()
   expect(service.dispose()).toBe(stopping)
   await settle()
