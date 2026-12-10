@@ -216,6 +216,9 @@ export function createWindowViews(scope: DetailScope) {
             {t("allowance.remaining", { remaining: n(w().remaining!), limit: n(w().limit!), unit: w().unit ? t(`unit.${w().unit}`) : "" })}
           </span>
         </Show>
+        <Show when={w().remaining !== undefined && w().limit === undefined}>
+          <span class="osb-meta">{t("allowance.amountRemaining", { amount: [n(w().remaining!), w().unit && t(`unit.${w().unit}`)].filter(Boolean).join(" ") })}</span>
+        </Show>
         <Show when={resetText(w(), d.id)}>{text => <span class="osb-meta">{text()}</span>}</Show>
         <Show when={w().source === "acp-cooldown" && w().status}>
           <span class="osb-meta">{w().status}</span>

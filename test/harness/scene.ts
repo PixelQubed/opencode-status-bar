@@ -74,7 +74,7 @@ export interface Scene {
 /** The coding-agent CLIs as found on a machine with Codex and Antigravity signed in and Claude Code installed. */
 export const cliSources = (now: number): SourceHealth[] => [
   { id: "cli:codex", tier: "tool", providerID: "cli-codex", state: "ok", reason: "ok", detail: "v0.174.0", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
-  { id: "cli:antigravity", tier: "tool", providerID: "antigravity-acp", state: "ok", reason: "ok", detail: "v1.5.27", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
+  { id: "cli:antigravity", tier: "tool", providerID: "cli-antigravity", state: "ok", reason: "ok", detail: "v1.5.27", at: now - 2 * MIN, okAt: now - 2 * MIN, nextAt: now + 3 * MIN },
   { id: "cli:claude-code", tier: "tool", providerID: "cli-claude-code", state: "none", reason: "bridge-off", at: now - MIN, nextAt: now + MIN },
 ]
 /** The command the server part prepares for the Claude Code bridge: a long, real-looking path. */

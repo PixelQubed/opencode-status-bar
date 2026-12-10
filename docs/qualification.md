@@ -28,6 +28,12 @@ The packaged-renderer harness passed graphs, CLI settings and account switching.
 
 The two-directory service fixture peaked at 340.4 MiB on 2.5.1 and 344.3 MiB on 2.4.5. Median telemetry RPC time was 0.91 ms and 1.23 ms respectively. Four idle seconds consumed 125.0 ms and 0.0 ms of service CPU respectively. These single runs include both OpenCode locations and the fictional connection.
 
+### Installed CLI and simulated account reads
+
+The candidate's [signed-out Codex fixture](../test/qualification/codex-signed-out.ts) ran the production subprocess exchange against installed Codex 0.174.0 in three disposable profiles. It sent only `initialize`, `initialized` and `account/read`. All three returned signed out. The refusal proxy received zero connections. Elapsed time was 167–176 ms, median 175 ms. The fixture used isolated file authentication and checked clean termination. The proxy counter measures traffic addressed to that proxy.
+
+Account A→B→A, contradictory workspace IDs, missing member IDs, named limits, individual budgets and amount-only Antigravity buckets use synthetic replies. The previous release's authorised Codex and Antigravity reads on 9 December establish that signed-in commands returned usage. They did not exercise this candidate's attribution logic with live accounts. The Antigravity command can consult the system keyring, so candidate qualification used the isolated replay. The headless GUI showed separate Priority and Standard pools at the same five-hour duration and a model group with 137 remaining and no percentage gauge. The Phase 3 check passed 405 tests, TypeScript and the GUI build.
+
 ## Isolated profile
 
 `scripts/isolated-desktop.ps1` runs the installed Desktop against `<repo>\.qualification` (git-ignored):

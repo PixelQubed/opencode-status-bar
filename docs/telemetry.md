@@ -74,7 +74,7 @@ Rules:
   of it and of anything that looks like a bearer token before it reaches Settings.
 - 401 or 403 is reported as refused; 429 waits for the provider's `retry-after`; an empty answer clears the figures
   that source had recorded.
-- Switching the source off in Settings removes its figures.
+- Pausing retrieval hides the current figures and preserves verified account history during its normal retention period.
 
 ## Coding-agent CLIs (server side, on by default, 1.1.1)
 
@@ -85,8 +85,8 @@ per CLI found; a CLI that is not installed, too old or signed out is not listed 
 
 | CLI | Operation (nothing else is sent) | Version gate | Interval and cost | Where its figures go |
 | --- | --- | --- | --- | --- |
-| Codex | `codex app-server` over standard input: `initialize`, then, once its answer names the version, `initialized`, `account/read` (`refreshToken: false`) and `account/rateLimits/read`; the process is stopped as soon as both have answered | 0.48.0, from the `userAgent` the `initialize` answer carries, so no extra process; a method an older build lacks is reported as an old version | Every 5 minutes at most; one process per read, about 1 s (median 954 ms of 5, 2026-12-09) | Its own provider, *Codex CLI*, account `cli:codex:<digest>`, plan type as the account's label. Never shown as OpenCode's OpenAI connection: OpenCode gives a plugin no way to compare the two accounts without reading the credential, and Codex's allowance is not the Sign in with ChatGPT allowance |
-| Antigravity | `agy --version` once per executable build (size and modification time), then `agy usage --json`, with `AGY_CLI_DISABLE_AUTO_UPDATE=true` | 1.5.22, the first release with the subcommand; an answer that is not `command.name: "usage"` with `num_turns: 0` switches the source off until the server restarts | Every 5 minutes at most; about 3 s per read (median 2.8 s of 3) | The `antigravity-acp` provider when it is installed: the same executable (`AGY_BIN`, then `PATH`, then the same install folders as the ACP plugin) and so the same sign-in, which makes these account-wide figures and the plugin's cooldown one allowance. Otherwise its own provider, *Antigravity CLI* |
+| Codex | Starts `codex app-server` and identifies the build. It sends `account/read` with `refreshToken: false`, then `account/rateLimits/read` only for an eligible ChatGPT account. Signed-out and API-key profiles stop at the account reply. | 0.48.0 minimum. On qualified 0.174.0+ builds the lighter read excludes reset-credit detail. | Every five minutes at most per active location. The release's authenticated median was 954 ms over five reads on 9 December 2026. | Always *Codex CLI*. Account history requires the same workspace in the account and limits replies plus a stable member ID. A missing identifier gives an unverified snapshot. A conflict withdraws the current selection. Named limits and individual budgets retain distinct identities. |
+| Antigravity | Runs `agy --version` once per executable build and `agy usage --json` with auto-update disabled. | 1.5.22 minimum. The command must identify itself as `usage` and report zero turns. | Every five minutes at most per active location. The release's authenticated median was 2.8 s over three reads. | Always *Antigravity CLI*. Each model group keeps its own buckets. A reported remaining count can be displayed without a percentage, unit, or reset. The reply has no verified principal. ACP cooldowns remain separate session observations. |
 | Claude Code | Never run. An optional bridge the user adds to Claude Code's `statusLine` keeps `rate_limits` and the version from the status line input and, when it carries a figure, writes them to `claude-code-usage.json` in the plugin's state folder (`$XDG_STATE_HOME` or `~/.local/state`, `opencode-status-bar`); Settings, Providers shows the command and writes the bridge script there. `--then <command>` keeps the user's own status line | None needed: no Claude Code operation is performed; the input is the documented status line schema | The file is checked every minute (one file read); the figures are as old as Claude Code's last status line, and recorded at that time | Its own provider, *Claude Code*: the status line input names no account |
 | Gemini CLI | None: account quota is shown only by the interactive `/stats model` | n/a | n/a | Not offered |
 
@@ -94,7 +94,7 @@ Rules shared by all three:
 
 - **One scheduler.** CLI reads are scheduler tasks like the provider endpoints: one at a time, each at most every 5
   minutes, backoff after a failure, paused when no window has asked for 15 minutes, a manual refresh at most once a
-  minute. The service is one per server, so any number of windows causes one read per CLI.
+  minute. Windows on one server location share that location’s CLI scheduler. Different locations may run independent CLI reads. Native Go and Console use the additional server-default coordinator described above.
 - **Processes.** No shell; an absolute executable resolved from the CLI's environment override or `PATH` (script shims
   such as `.cmd` are never run); a temporary working directory; standard error ignored; a 10 s timeout and a 1 MiB
   output cap; the process is stopped once it has answered. No process is kept between reads.

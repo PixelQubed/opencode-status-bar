@@ -45,6 +45,31 @@ const routerReply = (remaining: number) => Response.json({ data: { limit: 100, l
 const limits = (percent: number) => ({ workspace: { id: "team", name: "Team" }, go: { rolling: { percent, resetsAt: start + 3_600_000 } } })
 const goWindow = "opencode-go:rolling"
 
+test("pausing endpoint retrieval hides the current reading and preserves its account history across restart", async () => {
+  const storage: Record<string, unknown> = { [SETTINGS_KEY]: { endpoints: true, cli: false } }
+  const deps: Partial<ServiceDeps> = {
+    providers: async () => [router], active: async id => id === router.id ? a : undefined,
+    secret: async () => ({ type: "key", secret: "fictional" }), fetch: async () => routerReply(42),
+  }
+  const { service } = fixture(deps, storage)
+  await service.start()
+  await service.refresh()
+  const key = service.state().providers.find(p => p.providerID === router.id)!.account.key
+  const original = service.history(router.id, key)
+  expect(Object.keys(original)).toContain("openrouter:key-limit")
+  await service.setSources({ endpoints: false })
+  expect(service.history(router.id)).toEqual({})
+  expect(service.history(router.id, key)).toEqual(original)
+  await service.dispose()
+  const reopened = fixture(deps, storage).service
+  await reopened.start()
+  expect(reopened.state().providers.some(p => p.providerID === router.id)).toBe(false)
+  expect(reopened.history(router.id, key)).toEqual(original)
+  await reopened.setSources({ endpoints: true })
+  expect(reopened.history(router.id, key)).toEqual(original)
+  await reopened.dispose()
+})
+
 test("a failed host read or an unfamiliar history format preserves the stored bytes through disposal", async () => {
   const future = { version: 4, history: ["recoverable fixture"] }
   for (const fails of [true, false]) {

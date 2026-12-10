@@ -665,11 +665,16 @@ export class TelemetryService {
     try {
       if (id === "claude-code") return await this.readBridge(generation)
       const file = this.deps.binary(id)
-      if (!file) return { state: "none", reason: "not-installed" }
+      if (!file) {
+        this.retireCliSelection(id)
+        return { state: "none", reason: "not-installed" }
+      }
       const reading = id === "codex" ? await this.readCodex(file) : await this.readAgy(file, generation)
       return this.recordCli(id, reading, generation)
     } catch (error) {
+      if (this.disposed || generation !== this.cliGeneration) return unavailable
       const e = error as { killed?: boolean; code?: unknown; message?: string }
+      this.retireCliSelection(id)
       if (e?.killed) return { state: "error", reason: "timeout" }
       if (e?.code === "ENOENT") return { state: "none", reason: "not-installed" }
       return { state: "error", reason: "failed", detail: scrub(typeof e?.code === "number" ? `Exit ${e.code}` : (e?.message ?? "Failed"), []) }
@@ -677,7 +682,7 @@ export class TelemetryService {
   }
 
   private async readCodex(file: string): Promise<CliReading> {
-    const exchange = new CodexExchange({ version: this.deps.version }, this.deps.now())
+    const exchange = new CodexExchange({ version: this.deps.version }, this.deps.now)
     const stdout = await this.deps.run(file, CODEX_ARGS, {}, { first: exchange.first(), reply: line => exchange.reply(line) })
     if (stdout.length > CLI_MAX_BYTES) return { reason: "unreadable", windows: [] }
     return exchange.result()
@@ -706,28 +711,31 @@ export class TelemetryService {
     return this.recordCli("claude-code", reading, generation)
   }
 
-  /**
-   * Keeps a CLI's figures under its own account (`cli:<id>`, with a digest of the CLI's account when it names one).
-   * A CLI's account is shown as an OpenCode provider's only when they are the same sign-in by construction: the
-   * Antigravity CLI is the executable the Antigravity ACP provider runs. Otherwise it is its own provider entry.
-   */
-  private async recordCli(id: CliID, reading: CliReading, generation: number): Promise<TaskResult> {
+  private retireCliSelection(id: CliID) {
+    if (this.currentCli.delete(id)) this.changed(false)
+    this.store.remove(e => e.account.key === `cli:${id}` && e.account.unverified === true)
+  }
+
+  /** Keep a CLI under its own provider and independently attributed account. Retain verified prior history. */
+  private recordCli(id: CliID, reading: CliReading, generation: number): TaskResult {
     if (this.disposed || generation !== this.cliGeneration) return unavailable
     const detail = reading.version ? `v${reading.version}` : undefined
     if (reading.reason === "latched") {
+      this.retireCliSelection(id)
       this.latched.add(id)
       return { state: "error", reason: "latched", detail }
     }
     if (reading.reason === "version" || reading.reason === "not-signed-in" || reading.reason === "api-key" || reading.reason === "no-limit") {
-      if (this.currentCli.delete(id)) this.changed(false)
+      this.retireCliSelection(id)
       return { state: "none", reason: reading.reason, detail }
     }
-    if (reading.reason !== "ok") return { state: "error", reason: reading.reason === "unreadable" ? "unreadable" : "failed", detail }
-    const providerID = id === "antigravity" && (await this.providerList()).some(p => p.id === ANTIGRAVITY_PROVIDER) ? ANTIGRAVITY_PROVIDER : CLI_PROVIDER[id]
-    if (this.disposed || generation !== this.cliGeneration) return unavailable
+    if (reading.reason !== "ok") {
+      this.retireCliSelection(id)
+      return { state: "error", reason: reading.reason === "unreadable" || reading.reason === "account-mismatch" ? reading.reason : "failed", detail }
+    }
+    const providerID = CLI_PROVIDER[id]
     const key = reading.identity ? `cli:${id}:${this.deps.hash(reading.identity)}` : `cli:${id}`
-    // One CLI shows one account: a switch of account in the CLI retires the earlier account's figures.
-    this.store.remove(e => e.account.key.startsWith(`cli:${id}`) && (e.account.key !== key || e.providerID !== providerID))
+    if (reading.identity) this.store.remove(e => e.account.key === `cli:${id}` && e.account.unverified === true)
     const at = reading.windows[0]?.observedAt ?? this.deps.now()
     const current = this.currentCli.get(id)
     this.currentCli.set(id, { providerID, accountKey: key })
@@ -772,17 +780,9 @@ export class TelemetryService {
       this.endpointReads = new AbortController()
     }
     if (before.cli !== this.settings.cli || before.cliOff.join() !== this.settings.cliOff.join()) this.cliGeneration++
-    // A source switched off takes its figures with it.
-    if (before.endpoints && !this.settings.endpoints) {
-      const now = this.deps.now()
-      for (const e of this.store.list(now)) if (e.balances.some(b => b.source === "provider-endpoint") || e.windows.some(w => w.source === "provider-endpoint")) {
-        this.store.observe(e.providerID, e.account, {}, now, { replace: "provider-endpoint", replaceObservedAt: now })
-      }
-    }
     for (const id of CLI_IDS) if (!this.cliOn(id) && (before.cli && !before.cliOff.includes(id))) {
-      this.currentCli.delete(id)
+      this.retireCliSelection(id)
       if (id === "claude-code") this.bridgeAt = undefined
-      this.store.remove(e => e.account.key.startsWith(`cli:${id}`))
     }
     this.scheduler.update()
     this.changed(false)
@@ -798,7 +798,8 @@ export class TelemetryService {
    */
   history(providerID: string, accountKey?: string): Record<string, Period> {
     const now = this.deps.now()
-    const accounts = this.store.list(now).filter(e => e.providerID === providerID && (accountKey === undefined ? this.isCurrent(e) : e.account.key === accountKey))
+    const entries = accountKey === undefined ? this.visibleEntries(now) : this.store.list(now)
+    const accounts = entries.filter(e => e.providerID === providerID && (accountKey === undefined ? this.isCurrent(e) : e.account.key === accountKey))
     return accounts.length === 1 && !accounts[0]!.account.unverified ? this.store.historyOf(providerID, accounts[0]!.account.key, now) : {}
   }
 
@@ -830,7 +831,7 @@ export class TelemetryService {
     }
     for (const id of CLI_IDS) {
       const h = this.scheduler.health(`cli:${id}`)
-      if (h) list.push({ id: `cli:${id}`, tier: "tool", providerID: id === "antigravity" && this.providerCache?.list.some(p => p.id === ANTIGRAVITY_PROVIDER) ? ANTIGRAVITY_PROVIDER : CLI_PROVIDER[id], ...h })
+      if (h) list.push({ id: `cli:${id}`, tier: "tool", providerID: CLI_PROVIDER[id], ...h })
     }
     for (const [id, c] of this.contributors) {
       const providers = [...new Set([...c.expires.keys()].map(k => k.split("\u0001")[0]!))]
@@ -850,6 +851,20 @@ export class TelemetryService {
     return list
   }
 
+  /** Switching retrieval off hides its readings without manufacturing a newer, empty provider observation. */
+  private visibleEntries(now: number): StoreEntry[] {
+    const entries = this.store.list(now)
+    if (this.settings.endpoints) return entries
+    return entries.flatMap(entry => {
+      const windows = entry.windows.filter(w => w.source !== "provider-endpoint")
+      const balances = entry.balances.filter(b => b.source !== "provider-endpoint")
+      if (windows.length === entry.windows.length && balances.length === entry.balances.length) return [entry]
+      if (!windows.length && !balances.length && !entry.throttle) return []
+      const updatedAt = Math.max(entry.throttle?.at ?? 0, ...windows.map(w => w.observedAt), ...balances.map(b => b.observedAt))
+      return [{ ...entry, windows, balances, updatedAt }]
+    })
+  }
+
   /** Everything the window draws. Asking also keeps the scheduler awake. */
   state(): TelemetryState {
     if (!this.disposed) this.scheduler.touch()
@@ -865,7 +880,7 @@ export class TelemetryService {
       nativeGeneration: this.nativeGeneration,
       legacyHistory: this.legacyHistory,
       capture: this.capture,
-      providers: this.store.list(now).map(e => ({ ...e, current: this.isCurrent(e) })),
+      providers: this.visibleEntries(now).map(e => ({ ...e, current: this.isCurrent(e) })),
       sources: this.health(),
       seen: this.seen.list(),
       settings: this.sourceSettings(),

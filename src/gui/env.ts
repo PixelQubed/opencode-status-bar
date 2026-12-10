@@ -69,6 +69,11 @@ export function createEnv(ctx: Context, status: Status, prefs: () => Prefs) {
   const stateOf = (w: AllowanceWindow | undefined, id?: string): AllowanceState => classify(w, opts(id))
   const windowName = (w: AllowanceWindow) => {
     const base = t(`kind.${w.kind}`)
+    if (w.source === "local-tool" && w.id.startsWith("codex:")) {
+      const [, pool, slot] = w.id.split(":")
+      const name = (slot ?? pool) === "individual-budget" ? t("allowance.individualBudget") : base
+      return slot ? `${name} · ${pool}` : name
+    }
     // The provider's wording after the length (`7d_fable` → "Fable", `7d_sonnet_4` → "Sonnet 4"), as a name.
     const extra = w.scope && /_(.+)$/.exec(w.scope)?.[1]
     if (extra) return `${base} · ${extra.replace(/[_-]+/g, " ").replace(/(^|\s)(\p{Ll})/gu, (_, gap: string, c: string) => gap + c.toLocaleUpperCase(locale()))}`

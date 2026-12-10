@@ -49,6 +49,7 @@ export type SourceReason =
   | "version"
   | "latched"
   | "api-key"
+  | "account-mismatch"
   | "bridge-off"
   | "failed"
   | "rejected"

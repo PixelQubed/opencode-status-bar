@@ -26,9 +26,36 @@ const rows = `(() => {
 })()`
 const click = sel => `(() => { const all = [...document.querySelectorAll('[data-component="settings-row"]')]; const r = all.find(r => r.textContent.includes(${JSON.stringify(sel)})); const b = r?.querySelector('input[role=switch], button'); b?.click(); return !!b })()`
 
+const allowanceCard = '.osb-pop .osb-win:not(.osb-combined)'
+const readCards = `[...document.querySelectorAll(${JSON.stringify(allowanceCard)})].map(card => ({
+  label: card.querySelector('.osb-win-head b')?.textContent.trim(),
+  details: [...card.querySelectorAll('.osb-meta')].map(line => line.textContent.trim()),
+  text: card.textContent.trim(),
+  shareVisual: !!card.querySelector('.osb-meter, .osb-win-gauge, .osb-graph, .osb-spark'),
+}))`
+
+async function showAllowance(page, url, providerID, name, windows) {
+  await load(page, url, { width: 1100, height: 900 })
+  await page.eval(`(() => {
+    const observedAt = osb.time() - 60_000
+    osb.set({ providers: [{
+      providerID: ${JSON.stringify(providerID)}, name: ${JSON.stringify(name)}, defaultName: ${JSON.stringify(name)},
+      windows: ${JSON.stringify(windows)}.map(window => ({
+        observedAt, source: "local-tool", basis: "reported", fields: [], ...window,
+      })),
+      observedAt, balances: [], accountKey: "", others: 0, active: true, installed: true,
+    }] })
+  })()`)
+  const trigger = `document.querySelector('button[data-widget="allowance:${providerID}"]')`
+  await page.waitFor(`!!${trigger}`)
+  await page.eval(`${trigger}.click()`)
+  await page.waitFor(`!!document.querySelector(${JSON.stringify(allowanceCard)})`)
+  return page.eval(readCards)
+}
+
 export default {
   name: "cli",
-  description: "CLI usage switches, per-CLI switches and the Claude Code bridge command in the Providers tab",
+  description: "CLI usage controls, the Claude Code bridge command, and Codex and Antigravity allowance details",
   async run(page, ctx) {
     const failures = []
     const results = {}
@@ -72,6 +99,27 @@ export default {
     const dev = await page.eval(`[...document.querySelectorAll('[data-component="settings-row"]')].some(r => r.textContent.includes("Claude Code") && r.textContent.includes("not installed"))`)
     if (!dev) failures.push("Developer mode does not list a CLI that is not installed")
     results.switching = { off, none, calls }
+
+    const codex = await showAllowance(page, ctx.url, "cli-codex", "Codex CLI", [
+      { id: "codex:standard:primary", kind: "five-hour", scope: "standard:primary", windowSeconds: 18_000, usedPercent: 32 },
+      { id: "codex:priority:primary", kind: "five-hour", scope: "priority:primary", windowSeconds: 18_000, usedPercent: 32 },
+    ])
+    const codexLabels = codex.map(card => card.label).sort()
+    if (codexLabels.length !== 2 || codexLabels[0] !== "5-hour · priority" || codexLabels[1] !== "5-hour · standard") {
+      failures.push(`equal-duration Codex pools should both be named, found ${JSON.stringify(codexLabels)}`)
+    }
+
+    const antigravity = await showAllowance(page, ctx.url, "cli-antigravity", "Antigravity CLI", [
+      { id: "antigravity:gemini:weekly", kind: "weekly", scope: "weekly_gemini", windowSeconds: 604_800, remaining: 137 },
+    ])
+    const amount = antigravity.find(card => card.label === "Weekly · Gemini")
+    if (!amount || !amount.details.includes("Reported amount remaining · 137")) {
+      failures.push(`Antigravity should show the Gemini count with no unit, found ${JSON.stringify(antigravity)}`)
+    }
+    if (amount && (amount.shareVisual || amount.text.includes("%"))) {
+      failures.push(`amount-only Antigravity should have no share graphic or percent, found ${JSON.stringify(amount)}`)
+    }
+    results.allowances = { codex, antigravity }
     return { pass: failures.length === 0, results, failures }
   },
 }

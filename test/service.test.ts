@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { migrateSettings, LEGACY_SETTINGS_KEY, LEGACY_STORE_KEY, SETTINGS_KEY, STORE_KEY, TelemetryService, type Connection, type ProviderRecord, type ServiceDeps } from "../src/telemetry/service"
 import { nativeConnectionKey } from "../src/telemetry/native-usage-coordinator"
 import { fakeClock, settle } from "./clock"
 
 const start = Date.UTC(2026, 11, 6, 12)
 const KEYS: Record<string, string> = { openrouter: "sk-or-secret-123456", deepseek: "sk-ds-secret-654321", "opencode-go": "go-secret-123456" }
+const hash = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 16)
 
 interface Options {
   providers?: ProviderRecord[]
@@ -74,7 +76,7 @@ function setup(options: Options = {}) {
       }
       return out
     },
-    hash: text => `h(${text.length})`,
+    hash,
     bridge: { read: async () => options.bridgeFile?.(), prepare: async () => 'node "/state/claude-statusline-bridge.mjs"' },
     version: "1.1.1",
     now: clock.now,
@@ -283,11 +285,13 @@ describe("telemetry service", () => {
   // ---- Coding-agent CLIs --------------------------------------------------------------------------------------------
 
   /** A Codex app-server: answers by request id, with a notification first as the real one sends. */
-  const codexServer = (userAgent = "codex_cli_rs/0.174.0 (Windows 10.0.26200; x86_64)", account: unknown = { type: "chatgpt", email: "me@example.com", planType: "prolite" }) => (_file: string, _args: readonly string[], lines: string[]) => {
+  const codexServer = (userAgent = "codex_cli_rs/0.174.0 (Windows 10.0.26200; x86_64)", account: unknown = { type: "chatgpt", email: "me@example.com", planType: "prolite" }, binding: { userId?: string; workspace?: string; responseAccount?: string; noLimit?: boolean } = {
+    userId: "user-1", workspace: "acct-1", responseAccount: "acct-1",
+  }) => (_file: string, _args: readonly string[], lines: string[]) => {
     const m = JSON.parse(lines[0]!) as { id?: number; method: string }
     if (m.method === "initialize") return ['{"method":"remoteControl/status/changed","params":{"status":"disabled"}}', JSON.stringify({ id: 1, result: { userAgent, codexHome: "/h", platformFamily: "windows", platformOs: "windows" } })]
-    if (m.method === "account/read") return [JSON.stringify({ id: 2, result: { account, requiresOpenaiAuth: false, workspaceRouting: { chatgptAccountId: "acct-1" } } })]
-    if (m.method === "account/rateLimits/read") return [JSON.stringify({ id: 3, result: { rateLimits: { limitId: "codex", planType: "prolite", primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1796590000 }, secondary: { usedPercent: 88, windowDurationMins: 10080, resetsAt: 1796860800 } } } })]
+    if (m.method === "account/read") return [JSON.stringify({ id: 2, result: { account, requiresOpenaiAuth: false, userId: binding.userId, workspaceRouting: { chatgptAccountId: binding.workspace } } })]
+    if (m.method === "account/rateLimits/read") return [JSON.stringify({ id: 3, result: { accountId: binding.responseAccount, rateLimits: binding.noLimit ? {} : { limitId: "codex", planType: "prolite", primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: 1796590000 }, secondary: { usedPercent: 88, windowDurationMins: 10080, resetsAt: 1796860800 } } } })]
     return []
   }
 
@@ -299,7 +303,7 @@ describe("telemetry service", () => {
     expect(sent.map(l => (JSON.parse(l) as { method: string }).method)).toEqual(["initialize", "initialized", "account/read", "account/rateLimits/read"])
     const codex = provider(service, "cli-codex")
     expect(codex).toHaveLength(1)
-    expect(codex[0]!.account).toEqual({ key: "cli:codex:h(6)", label: "Pro Lite" })
+    expect(codex[0]!.account).toEqual({ key: `cli:codex:${hash('["acct-1","user-1"]')}`, label: "Pro Lite" })
     expect(codex[0]!.windows.map(w => [w.id, w.kind, w.usedPercent, w.source])).toEqual([["codex:primary", "five-hour", 12, "local-tool"], ["codex:secondary", "weekly", 88, "local-tool"]])
     // Never shown as the OpenCode OpenAI connection's allowance, and the account identifier is never kept.
     expect(provider(service, "openai")).toEqual([])
@@ -319,13 +323,59 @@ describe("telemetry service", () => {
       await t.clock.advance(30_000)
       expect(t.service.state().sources.find(s => s.id === "cli:codex")).toMatchObject({ state: "none", reason })
       expect(provider(t.service, "cli-codex")).toEqual([])
+      expect(t.sent.map(line => JSON.parse(line).method)).toEqual(["initialize", "initialized", "account/read"])
     }
+  })
+
+  test("Codex switches and empty usable limits retire current figures while preserving separately verified histories", async () => {
+    let binding = { userId: "user-A", workspace: "shared", responseAccount: "shared", noLimit: false }
+    const { clock, service } = setup({ cli: { codex: "/bin/codex" }, answer: (f, a, l) => codexServer(undefined, undefined, binding)(f, a, l) })
+    const current = () => provider(service, "cli-codex").find(row => row.current)
+    await service.start()
+    await clock.advance(30_000)
+    const first = current()!.account.key
+    binding = { ...binding, userId: "user-B" }
+    await clock.advance(61_000)
+    await service.refresh()
+    const second = current()!.account.key
+    expect(second).not.toBe(first)
+    expect(service.history("cli-codex", first)["codex:secondary"]?.samples).toHaveLength(1)
+    expect(service.history("cli-codex", second)["codex:secondary"]?.samples).toHaveLength(1)
+    binding = { ...binding, noLimit: true }
+    await clock.advance(61_000)
+    await service.refresh()
+    expect(current()).toBeUndefined()
+    expect(service.state().sources.find(source => source.id === "cli:codex")?.reason).toBe("no-limit")
+    expect(service.history("cli-codex", second)["codex:secondary"]?.samples).toHaveLength(1)
+    binding = { ...binding, userId: "user-A", noLimit: false }
+    await clock.advance(61_000)
+    await service.refresh()
+    expect(current()?.account.key).toBe(first)
+    expect(service.history("cli-codex", first)["codex:secondary"]?.samples).toHaveLength(2)
+    expect(service.history("cli-codex", second)["codex:secondary"]?.samples).toHaveLength(1)
+    await service.dispose()
+  })
+
+  test("Codex cannot resume durable history when only the plan, label and workspace are known", async () => {
+    let binding: Parameters<typeof codexServer>[2] = { userId: "user-A", workspace: "shared", responseAccount: "shared" }
+    const { clock, service, storage } = setup({ cli: { codex: "/bin/codex" }, answer: (f, a, l) => codexServer(undefined, undefined, binding)(f, a, l) })
+    await service.start()
+    await clock.advance(30_000)
+    const first = provider(service, "cli-codex").find(row => row.current)!.account.key
+    binding = { workspace: "shared", responseAccount: "shared" }
+    await clock.advance(61_000)
+    await service.refresh()
+    expect(provider(service, "cli-codex").find(row => row.current)?.account).toMatchObject({ key: "cli:codex", unverified: true })
+    expect(service.history("cli-codex", "cli:codex")).toEqual({})
+    expect(service.history("cli-codex", first)["codex:secondary"]?.samples).toHaveLength(1)
+    await service.dispose()
+    expect((storage[STORE_KEY] as { entries: { account: { key: string } }[] }).entries.find(e => e.account.key === "cli:codex")).toBeUndefined()
   })
 
   const AGY_USAGE = JSON.stringify({ status: "SUCCESS", num_turns: 0, command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.75, reset_time: "2026-12-13T16:11:44Z" }, { id: "gemini-5h", window: "5h", remaining_fraction: 1 }] }] } } })
   const agy = (usage = AGY_USAGE, version = "1.5.27") => (_file: string, args: readonly string[]) => (args[0] === "--version" ? [version] : [usage])
 
-  test("Antigravity CLI: version asked once per build; figures join the ACP provider, whose executable it is", async () => {
+  test("Antigravity CLI: version asked once per build; sharing the executable leaves CLI and ACP separate", async () => {
     const providers: ProviderRecord[] = [{ id: "antigravity-acp", activation: "auto" }]
     const { clock, service, runs } = setup({ providers, cli: { antigravity: "/bin/agy" }, answer: agy() })
     await service.start()
@@ -333,14 +383,14 @@ describe("telemetry service", () => {
     await clock.advance(6 * 60_000)
     expect(runs.filter(r => r[1] === "--version")).toHaveLength(1)
     expect(runs.filter(r => r[1] === "usage").every(r => r.join(" ") === "/bin/agy usage --json")).toBe(true)
-    const acp = provider(service, "antigravity-acp")
-    expect(acp[0]!.account.key).toBe("cli:antigravity")
-    expect(acp[0]!.windows.map(w => [w.id, w.usedPercent, w.resetsAt === undefined])).toEqual([["antigravity:gemini-weekly", 25, false], ["antigravity:gemini-5h", 0, true]])
-    // Without the ACP provider the same figures are the CLI's own entry.
-    const alone = setup({ providers: [], cli: { antigravity: "/bin/agy" }, answer: agy() })
-    await alone.service.start()
-    await alone.clock.advance(30_000)
-    expect(provider(alone.service, "cli-antigravity")).toHaveLength(1)
+    expect(provider(service, "antigravity-acp")).toEqual([])
+    expect(service.report({ kind: "acp-cooldown", generation: service.state().nativeGeneration, observedAt: clock.now(), sessionID: "ses_scoped", state: { cooldownUntil: clock.now() + 20_000 } })).toBe(true)
+    expect(provider(service, "antigravity-acp")[0]?.account.key).toBe("session:ses_scoped")
+    const [cli] = provider(service, "cli-antigravity")
+    expect(cli?.account).toMatchObject({ key: "cli:antigravity", unverified: true })
+    expect(cli?.windows.map(w => [w.id, w.usedPercent, w.resetsAt === undefined])).toEqual([["antigravity:gemini:gemini-weekly", 25, false], ["antigravity:gemini:gemini-5h", 0, true]])
+    expect(service.history("cli-antigravity", "cli:antigravity")).toEqual({})
+    await service.dispose()
   })
 
   test("Antigravity CLI: too old is quiet; an answer that took a turn latches the source off for the run", async () => {
@@ -357,6 +407,20 @@ describe("telemetry service", () => {
     await turn.service.refresh()
     await turn.clock.advance(2 * 60 * 60_000)
     expect(turn.runs.length).toBe(before)
+  })
+
+  test("Antigravity CLI: an empty account reading withdraws the previous anonymous observation", async () => {
+    let usage = AGY_USAGE
+    const { clock, service } = setup({ cli: { antigravity: "/bin/agy" }, answer: (f, a) => agy(usage)(f, a) })
+    await service.start()
+    await clock.advance(30_000)
+    expect(provider(service, "cli-antigravity").some(row => row.current)).toBe(true)
+    usage = JSON.stringify({ status: "SUCCESS", num_turns: 0, command: { name: "usage", data: { groups: [] } } })
+    await clock.advance(61_000)
+    await service.refresh()
+    expect(provider(service, "cli-antigravity")).toEqual([])
+    expect(service.state().sources.find(source => source.id === "cli:antigravity")?.reason).toBe("no-limit")
+    await service.dispose()
   })
 
   test("Claude Code: figures only through the bridge the user added, as fresh as Claude Code's last status line", async () => {
@@ -377,14 +441,14 @@ describe("telemetry service", () => {
     expect(service.state().settings.bridge).toBe('node "/state/claude-statusline-bridge.mjs"')
   })
 
-  test("the CLI switch and per-CLI switches stop their runs and take their figures; switching on reads at once", async () => {
+  test("the CLI switches stop reads and withdraw current figures; switching on reads at once", async () => {
     const both = { cli: { codex: "/bin/codex", antigravity: "/bin/agy" }, answer: (f: string, a: readonly string[], l: string[]) => (f.endsWith("codex") ? codexServer()(f, a, l) : agy()(f, a)) }
     const { clock, service, runs, storage } = setup(both)
     await service.start()
     await clock.advance(30_000)
     expect(provider(service, "cli-codex")).toHaveLength(1)
     await service.setSources({ cliOff: ["codex"] })
-    expect(provider(service, "cli-codex")).toEqual([])
+    expect(provider(service, "cli-codex").some(row => row.current)).toBe(false)
     expect(provider(service, "cli-antigravity")).toHaveLength(1)
     expect(storage[SETTINGS_KEY]).toEqual({ endpoints: true, cli: true, cliOff: ["codex"] })
     await service.setSources({ cli: false })
@@ -394,7 +458,49 @@ describe("telemetry service", () => {
     expect(runs.length).toBe(before)
     await service.setSources({ cli: true, cliOff: [] })
     expect(runs.length).toBeGreaterThan(before)
-    expect(provider(service, "cli-codex")).toHaveLength(1)
+    expect(provider(service, "cli-codex").some(row => row.current)).toBe(true)
+  })
+
+  test("disabling CLI collection and restarting preserves verified inactive history until the same scope is read again", async () => {
+    const setupCodex = { cli: { codex: "/bin/codex" }, answer: codexServer() }
+    const first = setup(setupCodex)
+    await first.service.start()
+    await first.clock.advance(30_000)
+    const firstKey = provider(first.service, "cli-codex").find(row => row.current)!.account.key
+    await first.service.setSources({ cliOff: ["codex"] })
+    expect(provider(first.service, "cli-codex").some(row => row.current)).toBe(false)
+    expect(first.service.history("cli-codex", firstKey)["codex:secondary"]?.samples).toHaveLength(1)
+    await first.service.dispose()
+
+    const restored = setup({ ...setupCodex, storage: first.storage })
+    restored.clock.set(start + 61_000)
+    await restored.service.start()
+    expect(provider(restored.service, "cli-codex").some(row => row.current)).toBe(false)
+    expect(restored.service.history("cli-codex")).toEqual({})
+    expect(restored.service.history("cli-codex", firstKey)["codex:secondary"]?.samples).toHaveLength(1)
+    await restored.service.setSources({ cliOff: [] })
+    expect(provider(restored.service, "cli-codex").find(row => row.current)?.account.key).toBe(firstKey)
+    expect(restored.service.history("cli-codex", firstKey)["codex:secondary"]?.samples).toHaveLength(2)
+    await restored.service.dispose()
+  })
+
+  test("losing the Codex executable or signing out withdraws current figures and leaves previously verified history", async () => {
+    for (const reason of ["not-installed", "not-signed-in"] as const) {
+      const cli: Options["cli"] = { codex: "/bin/codex" }
+      let account: unknown = { type: "chatgpt", planType: "pro" }
+      const { clock, service } = setup({ cli, answer: (file, args, lines) => codexServer(undefined, account)(file, args, lines) })
+      await service.start()
+      await clock.advance(30_000)
+      const firstKey = provider(service, "cli-codex").find(row => row.current)!.account.key
+      if (reason === "not-installed") cli.codex = undefined
+      else account = null
+      await clock.advance(61_000)
+      await service.refresh()
+      expect(provider(service, "cli-codex").some(row => row.current)).toBe(false)
+      expect(service.state().sources.find(source => source.id === "cli:codex")?.reason).toBe(reason)
+      expect(service.history("cli-codex", firstKey)["codex:secondary"]?.samples).toHaveLength(1)
+      await service.dispose()
+    }
   })
 
   test("several windows asking at once cause one run per CLI", async () => {

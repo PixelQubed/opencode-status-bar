@@ -294,7 +294,7 @@ become Size, Padding and Font in Overrides, unlocked.
 
 Install the plugin and it shows whatever reliable usage information your existing OpenCode setup can provide: no
 extra accounts, no extra sign-ins, no extra keys and no model requests. One telemetry service in the plugin's server
-part gathers it. There are three kinds of source, and model inference is never one of them:
+part gathers it. It can use the following sources.
 
 - **Passive observation** of what OpenCode already receives:
   - response headers and WebSocket frames of model requests OpenCode makes anyway: Anthropic unified and API rate
@@ -310,22 +310,19 @@ part gathers it. There are three kinds of source, and model inference is never o
 **Other plugins** can publish figures through the telemetry contract: they are labelled with the plugin's name, never
 replace an observed figure, and lapse unless republished.
 
-One scheduler paces every source that has to ask: one request at a time, per-source intervals, backoff after
+Status Bar paces active reads with per-source intervals, backoff after
 failures, a provider's `retry-after` always honoured, a pause when no window has looked for 15 minutes, and "Refresh"
 at most once a minute. A failing source affects only itself.
+
+*Codex CLI* and *Antigravity CLI* appear under their own names. Their sign-ins can differ from an OpenCode or ACP connection. A CLI snapshot with an unknown account stays unverified.
 
 Figures stay with the account that supplied them. When several current sources report a provider, its detail view lets you select the account or allowance scope. An unverified reading has no account history. In Developer mode, Diagnostics shows whether earlier records were retained for review. [Telemetry and storage](telemetry.md) · [Provider compatibility](providers.md)
 
 ## Privacy
 
-The plugin sends nothing anywhere except the usage requests above, each to the provider whose key OpenCode already
-holds. It runs no program of its own except, when the branch widget is asked for commits ahead and behind, two
-read-only local Git commands. It has no analytics, no update check of its own and no remote configuration. It reads
-response headers and rate-limit frames, never response bodies, prompts or replies. It uses a provider key only in the
-server part, for that provider's own usage address, and never stores, logs, exports or shows it, Developer mode
-included. What other plugins can read through the telemetry contract is normalised figures only: no credential,
-account id, provider response text or settings. Its stored state (preferences, the figures it has seen and their
-recent history) stays in OpenCode's own storage on your machine.
+Status Bar uses OpenCode's authenticated client for native usage and supported provider APIs. It reads model response headers, selected frame fields and session events. For CLI allowances it can start the installed Codex app-server or Antigravity usage command under the server user's existing environment. Git checks use local read-only commands. [Telemetry sources](telemetry.md)
+
+Provider keys stay with their server-side integration. Other plugins can read normalised figures and opaque account keys. Preferences and recent history live in the selected server's OpenCode storage. For a remote server, its CLI installations, authentication and plugin state determine the available figures.
 
 ## Compatibility and limits
 
