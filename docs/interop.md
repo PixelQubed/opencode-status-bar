@@ -150,7 +150,8 @@ Types are available, optionally, from `@pixelqubed/opencode-status-bar/contract`
 
 ### Safeguards
 
-- Ids must match `^[a-z0-9][a-z0-9._:-]{0,47}$`; built-in ids, `overflow`, `allowance` and `allowance:*` are reserved.
+- Ids must match `^[a-z0-9][a-z0-9._:-]{0,47}$`. Built-in ids, `overflow` and `allowance` are reserved.
+  The prefixes `allowance:`, `divider:` and `spacer:` belong to the layout. Registration reports the reserved prefix.
 - At most 16 contributions; strings are clamped (label 40, text 28, tip 160, row value 120, note 240) and control
   characters flattened; at most 12 rows and 3 actions.
 - Every call into a contribution is guarded. A throw, or a render error caught by a boundary, is counted; three in a row

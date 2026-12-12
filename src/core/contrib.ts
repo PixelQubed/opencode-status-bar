@@ -75,6 +75,7 @@ export type Registration = { readonly ok: true; readonly id: string } | { readon
 
 export const LIMITS = { contributions: 16, label: 40, description: 160, text: 28, tip: 160, rowLabel: 60, rowValue: 120, rows: 12, note: 240, actions: 3, action: 28, title: 60, owner: 40 } as const
 export const FAULT_AFTER = 3
+const RESERVED_PREFIXES = ["allowance:", "divider:", "spacer:"] as const
 const RESERVED = new Set<string>([...WIDGETS, "overflow", "allowance"])
 
 const clamp = (value: unknown, max: number): string => {
@@ -94,7 +95,9 @@ export class ContribRegistry {
     if (!widget || typeof widget !== "object") return { ok: false, reason: "not an object" }
     const id = widget.id
     if (typeof id !== "string" || !CONTRIBUTED_ID.test(id)) return { ok: false, reason: "invalid id" }
-    if (RESERVED.has(id) || id.startsWith("allowance:") || id.startsWith("divider:")) return { ok: false, reason: "reserved id" }
+    if (RESERVED.has(id)) return { ok: false, reason: "reserved id" }
+    const prefix = RESERVED_PREFIXES.find(prefix => id.startsWith(prefix))
+    if (prefix) return { ok: false, reason: `reserved id prefix ${prefix}` }
     if (typeof widget.label !== "string" || clamp(widget.label, LIMITS.label) === "") return { ok: false, reason: "missing label" }
     if (typeof widget.text !== "function") return { ok: false, reason: "missing text()" }
     if (!this.entries.has(id) && this.entries.size >= LIMITS.contributions) return { ok: false, reason: "too many contributions" }

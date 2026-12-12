@@ -37,6 +37,7 @@ send a message to establish the usage link. Then check **Settings → Status bar
 - **Claude usage** comes from OpenCode session events or the optional Claude Code status line bridge.
   On-demand Claude usage is unavailable.
 - **Sign in with ChatGPT** shows a reached limit only. The older Codex sign-in relies on response fields that may change.
+- **Companion widgets** need unique IDs. The layout reserves `divider:` and `spacer:` for separators and spaces.
 - **Host limits.** The Desktop plugin API is experimental. Linux checks cover unit tests and the package build.
 - **Not verified on screen:** a live session's model, token and context figures.
 

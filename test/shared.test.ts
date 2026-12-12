@@ -184,6 +184,45 @@ describe("shared value", () => {
     s.dispose()
   })
 
+  test("the leader's wait adds no lasting listener: fifty cycles hold at most one abort listener", async () => {
+    const w = world()
+    const held = new Map<EventTarget, Set<unknown>>()
+    const add = AbortSignal.prototype.addEventListener
+    const remove = AbortSignal.prototype.removeEventListener
+    AbortSignal.prototype.addEventListener = function (this: AbortSignal, type: string, listener: unknown, ...rest: unknown[]) {
+      if (type === "abort") held.set(this, (held.get(this) ?? new Set()).add(listener))
+      return (add as (...a: unknown[]) => void).call(this, type, listener, ...rest)
+    } as typeof add
+    AbortSignal.prototype.removeEventListener = function (this: AbortSignal, type: string, listener: unknown, ...rest: unknown[]) {
+      if (type === "abort") held.get(this)?.delete(listener)
+      return (remove as (...a: unknown[]) => void).call(this, type, listener, ...rest)
+    } as typeof remove
+    try {
+      let signal: AbortSignal | undefined
+      const s = sharedValue(
+        {
+          key: "cycles",
+          freshMs: 1_000,
+          intervalMs: 30_000,
+          fetch: async given => {
+            signal = given
+            return 1
+          },
+          onValue: () => undefined,
+        },
+        { ...w.env, locks: undefined },
+      )
+      await w.settle()
+      for (let i = 0; i < 50; i++) await w.advance(30_000)
+      expect(signal).toBeDefined()
+      expect(held.get(signal!)?.size ?? 0).toBeLessThanOrEqual(1)
+      s.dispose()
+    } finally {
+      AbortSignal.prototype.addEventListener = add
+      AbortSignal.prototype.removeEventListener = remove
+    }
+  })
+
   test("dispose leaves no timers, and works without Web Locks", async () => {
     const w = world()
     const fetches = { n: 0 }
