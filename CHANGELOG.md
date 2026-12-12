@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Shared polling releases each completed wait’s abort listener, preventing a build-up during long sessions.
+- Reject widget IDs beginning with `divider:` or `spacer:` so the layout cannot mistake them for spacing controls.
+
 ## 1.1.2 (2026-12-10)
 
 - Allowance history follows the verified account and scope. Switching accounts discards late readings from the old connection. Opening a view leaves the figure's age and reset time intact. Earlier stores remain available for review outside current graphs.

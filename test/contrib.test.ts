@@ -19,6 +19,16 @@ describe("registration", () => {
     expect(r.register({ id: "acme.x", label: "X" })).toMatchObject({ ok: false, reason: "missing text()" })
     expect(r.list()).toHaveLength(0)
   })
+  test("the layout's divider and spacer prefixes are reserved, with a reason that names the prefix", () => {
+    const r = new ContribRegistry()
+    expect(r.register(widget({ id: "spacer:x" }))).toEqual({ ok: false, reason: "reserved id prefix spacer:" })
+    expect(r.register(widget({ id: "spacer:1" }))).toEqual({ ok: false, reason: "reserved id prefix spacer:" })
+    expect(r.register(widget({ id: "divider:x" }))).toEqual({ ok: false, reason: "reserved id prefix divider:" })
+    expect(r.register(widget({ id: "allowance:x" }))).toEqual({ ok: false, reason: "reserved id prefix allowance:" })
+    expect(r.list()).toHaveLength(0)
+    // Only the prefix is reserved: an id that merely contains the word is accepted.
+    expect(r.register(widget({ id: "acme.spacer:x" }))).toEqual({ ok: true, id: "acme.spacer:x" })
+  })
   test("registering again replaces and notifies; the count is limited", () => {
     const r = new ContribRegistry()
     let notified = 0

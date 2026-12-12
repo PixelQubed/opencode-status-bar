@@ -109,8 +109,10 @@ export function sharedValue<T>(options: SharedOptions<T>, env: Env = browserEnv(
         const wait = failures > 0 ? BACKOFF_MS[Math.min(failures - 1, BACKOFF_MS.length - 1)]! : options.intervalMs
         await new Promise<void>(resolve => {
           let handle: unknown
+          // Whichever ends the wait (the interval, a refresh or disposal) also removes this cycle's abort listener.
           const done = () => {
             if (handle !== undefined) env.clearTimeout(handle)
+            abort.signal.removeEventListener("abort", done)
             wake = undefined
             resolve()
           }
