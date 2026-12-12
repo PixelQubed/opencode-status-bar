@@ -5,13 +5,13 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3B3350?style=flat-square)](https://github.com/PixelQubed/opencode-status-bar/blob/main/LICENSE)
 [![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
 
-A configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later). It uses OpenCode's theme and sits at the
-bottom of the window. Tested on Windows Desktop.
+A configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later) and the **Windows TUI** (2.5.1).
+Both use OpenCode's theme and share the server's telemetry.
 
 - **Plan allowances** with reset countdowns, or a balance where the provider reports one.
 - **Detail views** with usage history, pace projections and a live layout preview in settings.
 - **Session and Git** widgets show context window use, branch and changes.
-- **Fourteen widgets** and nine gauge styles. Arrange widgets, dividers and spacers by dragging or with the keyboard.
+- **Desktop** has fourteen widgets and nine gauge styles. Arrange them by dragging or with the keyboard.
 - **Widget options** set the layout, font and size. The bar adapts to narrow windows.
 
 ![The status bar under an OpenCode window, with a provider's allowance detail open: five-hour and weekly use, reset times and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/hero.png)
@@ -24,7 +24,8 @@ bottom of the window. Tested on Windows Desktop.
 opencode plugin add @pixelqubed/opencode-status-bar
 ```
 
-Restart OpenCode Desktop. For allowances reported during a session, choose the agent in an **OpenCode chat** and
+Restart OpenCode. In the terminal, enter `/status-bar` for [details and layout](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md#terminal).
+On Desktop, for allowances reported during a session, choose the agent in an **OpenCode chat** and
 send a message to establish the usage link. Then check **Settings → Status bar → Providers**.
 [Installation and options](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/install.md).
 

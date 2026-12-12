@@ -1,0 +1,353 @@
+import { classify, classifyBalance, evidenceTime, headline, ordered, type AllowanceState, type AllowanceWindow } from "../core/allowance"
+import { readAt, timeAt, type Timeline } from "../core/chart"
+import { age, compact, countdown, money, pct, usd, whole } from "../core/format"
+import type { Period } from "../core/history"
+import { DEFAULT_PREFS } from "../core/prefs"
+import { optionOf } from "../core/widget-options"
+import { readableName } from "../core/provider-logo"
+import { basisOf } from "../core/provenance"
+import { total, type ContextUsage, type Tokens } from "../core/session-stats"
+import { accountGroups, type ProviderTelemetry, type TelemetryState } from "../core/telemetry"
+
+export const ids = ["allowance", "context", "model", "activity", "branch", "tokens", "cost", "server"] as const
+export type WidgetID = (typeof ids)[number]
+export const titles: Record<WidgetID, string> = {
+  allowance: "Provider Allowances",
+  context: "Context Window",
+  model: "Model",
+  activity: "Session Activity",
+  branch: "Git Branch",
+  tokens: "Session Tokens",
+  cost: "Session Cost",
+  server: "Telemetry Status",
+}
+
+export interface View {
+  state?: TelemetryState
+  now: number
+  sessionID?: string
+  model?: string
+  providerID?: string
+  variant?: string
+  agent?: string
+  activity?: string
+  branch?: string
+  context?: ContextUsage
+  tokens?: Tokens
+  cost?: number
+  ascii: boolean
+  unavailable: boolean
+}
+
+type Tone = "warning" | "error" | "success" | "textMuted"
+interface Segment { text: string; tone?: Tone }
+interface Chip { labels: readonly string[]; tone?: Tone }
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+const missing = "Unavailable"
+const staleAfterMs = DEFAULT_PREFS.staleMinutes * 60_000
+const warnAt = Number(optionOf(DEFAULT_PREFS, "allowance", "warnAt"))
+const contextWarnAt = Number(optionOf(DEFAULT_PREFS, "context", "warnAt"))
+const contextAlertAt = Number(optionOf(DEFAULT_PREFS, "context", "alertAt"))
+const fieldWidth = 80
+
+export function cleanText(text: string, ascii: boolean): string {
+  const clean = Bun.stripANSI(text)
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[\p{Bidi_Control}\u00ad\u200b\u2060\ufeff]/gu, "")
+    .replace(/\p{Cs}/gu, "\ufffd")
+    .trim()
+    .replace(/^\p{M}+/u, "")
+  if (!ascii) return clean
+  const plain = clean.normalize("NFKD").replace(/\p{M}/gu, "")
+  return Array.from(graphemes.segment(plain), ({ segment }) => /^[\x20-\x7e]+$/.test(segment) ? segment : "?").join("")
+}
+
+export const cellWidth = (text: string): number => Bun.stringWidth(text)
+
+/** Trim only at complete graphemes. The omission mark is part of the cell budget. */
+export function fitText(text: string, width: number, ascii: boolean): string {
+  const budget = Math.floor(width)
+  if (!Number.isFinite(budget) || budget <= 0) return ""
+  const clean = cleanText(text, ascii)
+  if (cellWidth(clean) <= budget) return clean
+  const mark = ascii ? ".".repeat(Math.min(3, budget)) : "…"
+  let left = budget - cellWidth(mark)
+  let head = ""
+  for (const { segment } of graphemes.segment(clean)) {
+    const cells = cellWidth(segment)
+    if (cells > left) break
+    head += segment
+    left -= cells
+  }
+  return head.trimEnd() + mark
+}
+
+const finite = (value: number | undefined): value is number => value !== undefined && Number.isFinite(value)
+const label = (view: View, value: string | undefined, width = fieldWidth) => value === undefined ? "" : fitText(value, width, view.ascii)
+const titleCase = (text: string) => text.replace(/(^|[\s-])(\p{Ll})/gu, (_, gap: string, letter: string) => gap + letter.toUpperCase())
+const split = (view: View, ...parts: string[]) => parts.filter(Boolean).join(view.ascii ? " | " : " · ")
+const options = (view: View) => ({ now: view.now, staleAfterMs, warnAt })
+export const providerName = (view: View, id: string, width = fieldWidth) =>
+  label(view, Object.hasOwn(Object.prototype, id.trim().toLowerCase()) ? id : readableName(id), width) || "Provider"
+
+const stateLabels: Record<AllowanceState, string> = {
+  unknown: missing, expired: "Awaiting Post-Reset Reading", stale: "Stale", exhausted: "Exhausted", warning: "Near Limit", ok: "",
+}
+const stateTone: Record<AllowanceState, Tone | undefined> = {
+  unknown: "textMuted", expired: "textMuted", stale: "warning", exhausted: "error", warning: "warning", ok: undefined,
+}
+const windowTitles = new Map([
+  ["five-hour", "5-Hour"], ["daily", "Daily"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["rolling", "Rolling"],
+  ["minute", "Per Minute"], ["cooldown", "Quota Cooldown"], ["budget", "Budget"],
+])
+export const windowTitle = (w: AllowanceWindow) => windowTitles.get(w.kind) ?? "Allowance"
+const unitLabels = new Map([["requests", "Requests"], ["tokens", "Tokens"], ["input-tokens", "Input Tokens"], ["output-tokens", "Output Tokens"]])
+const sourceLabels = new Map([
+  ["response-headers", "Response Headers"], ["socket-frame", "Model Socket"], ["session-event", "Session Events"],
+  ["opencode-usage", "OpenCode Usage"], ["acp-cooldown", "Antigravity Cooldown"], ["provider-endpoint", "Provider Endpoint"],
+  ["provider-usage", "Provider Usage"], ["local-tool", "Local Tool"], ["contributed", "Plugin Contribution"],
+])
+
+function hasFigures(provider: ProviderTelemetry): boolean {
+  return provider.windows.length > 0 || provider.balances.length > 0 || !!provider.throttle
+}
+
+/** Current accounts only, including session-scoped readings only for the visible session. */
+export function currentProviders(view: View): readonly ProviderTelemetry[] {
+  if (view.unavailable || !view.state) return []
+  const groups = accountGroups(view.state.providers, view.sessionID)
+  const selected = view.providerID ? groups.get(view.providerID)?.current ?? [] : []
+  const rest = Array.from(groups, ([id, group]) => id === view.providerID ? [] : group.current).flat()
+  return [...selected, ...rest].filter(p => hasFigures(p) && (!p.account.key.startsWith("session:") || !!view.sessionID))
+}
+
+function estimate(view: View, basis: string, figure: string): string {
+  return basis === "estimated" ? `${view.ascii ? "~" : "≈"}${figure}` : figure
+}
+
+function windowState(view: View, window: AllowanceWindow): AllowanceState {
+  const state = classify(window, options(view))
+  // Amount-only reports are still readings. They never imply a percentage without a limit.
+  if (state === "unknown" && finite(window.remaining) && (evidenceTime(window) ?? Infinity) <= view.now) return "ok"
+  return state
+}
+
+function amountLeft(window: AllowanceWindow, full = false): string {
+  if (!finite(window.remaining)) return ""
+  const unit = window.unit ? unitLabels.get(window.unit) : undefined
+  const scalar = full ? whole : compact
+  const left = window.unit === "usd" ? usd(window.remaining) : scalar(window.remaining)
+  return full && unit ? `${left} ${unit} Left` : `${left} Left`
+}
+
+function windowValue(view: View, window: AllowanceWindow, state: AllowanceState, full = false): string {
+  if (state === "expired") return full ? stateLabels.expired : "Reset"
+  if (state === "unknown" && (evidenceTime(window) ?? Infinity) > view.now) return missing
+  const value = finite(window.usedPercent) ? `${pct(window.usedPercent)}${full ? " Used" : ""}` : amountLeft(window, full)
+  if (value) return estimate(view, basisOf(window), value)
+  if (state === "exhausted") return stateLabels.exhausted
+  if (window.kind === "cooldown") return "Cooldown"
+  return missing
+}
+
+function gauge(value: number, cells: number, ascii: boolean): string {
+  const bars = ascii ? "#" : "█"
+  const track = ascii ? "-" : "░"
+  const units = Math.round(Math.max(0, Math.min(100, value)) * cells * 8 / 100)
+  if (ascii) {
+    const filled = Math.round(units / 8)
+    return bars.repeat(filled) + track.repeat(cells - filled)
+  }
+  const filled = Math.floor(units / 8)
+  const part = "▏▎▍▌▋▊▉"[units % 8 - 1] ?? ""
+  return bars.repeat(filled) + part + track.repeat(cells - filled - part.length)
+}
+
+function resetIn(view: View, window: AllowanceWindow): string {
+  return finite(window.resetsAt) && window.resetsAt > view.now ? countdown(window.resetsAt - view.now) : ""
+}
+
+function balanceValue(view: View, amount: number, currency: string, basis: string): string {
+  const code = /^[a-z]{3}$/i.test(currency) ? currency.toUpperCase() : label(view, currency, 12)
+  const value = view.ascii && code !== "USD" ? `${usd(amount).replace("$", "")} ${code}`.trim() : money(amount, code)
+  return estimate(view, basis, value)
+}
+
+function throttleText(view: View, provider: ProviderTelemetry): string {
+  const throttle = provider.throttle
+  if (!throttle || !finite(throttle.at) || throttle.at > view.now) return ""
+  const retry = throttle.at + (throttle.retryAfterMs ?? 0) - view.now
+  if (retry > 0) return `Retry in ${countdown(retry)}`
+  if (view.now - throttle.at > staleAfterMs) return ""
+  return throttle.planLimit ? "Plan Limit Reached" : "Rate Limit Observed"
+}
+
+function allowanceChip(view: View): Chip | undefined {
+  const candidates = currentProviders(view).map(provider => ({ provider, window: headline(provider.windows, options(view)), balance: provider.balances[0] }))
+  // A finished window can explain the last reading in details without hiding another provider's current figure.
+  const choice = candidates.find(({ window, balance }) => {
+    const state = window ? windowState(view, window) : classifyBalance(balance, options(view))
+    return state === "ok" || state === "warning" || state === "exhausted"
+  }) ?? candidates[0]
+  if (!choice) return undefined
+  const { provider, window, balance } = choice
+  const name = providerName(view, provider.providerID, 14)
+  const unverified = provider.account.unverified ? "Unverified" : ""
+  if (window) {
+    const state = windowState(view, window)
+    const value = windowValue(view, window, state)
+    const status = state === "stale" || (state === "exhausted" && value !== stateLabels.exhausted && (window.usedPercent ?? 0) < 100)
+      ? stateLabels[state]
+      : ""
+    const reset = state !== "stale" ? resetIn(view, window) : ""
+    const meter = (state === "ok" || state === "warning" || state === "exhausted") && finite(window.usedPercent) ? gauge(window.usedPercent, 6, view.ascii) : ""
+    const summary = [value, status, unverified].filter(Boolean).join(" ")
+    return { labels: [[name, meter, summary, reset && `Resets in ${reset}`].filter(Boolean).join(" "), `${name} ${summary}`, `Usage ${summary}`], tone: stateTone[state] }
+  }
+  if (balance) {
+    const state = classifyBalance(balance, options(view))
+    const value = state === "unknown" ? missing : balanceValue(view, balance.amount, balance.currency, balance.basis)
+    const status = stateLabels[state] === value ? "" : stateLabels[state]
+    const summary = [value, status, unverified].filter(Boolean).join(" ")
+    return { labels: [`${name} Balance ${summary}`, `Balance ${summary}`], tone: stateTone[state] }
+  }
+  const throttle = throttleText(view, provider)
+  if (!throttle) return undefined
+  return { labels: [[name, throttle, unverified].filter(Boolean).join(" "), [throttle, unverified].filter(Boolean).join(" ")], tone: "warning" }
+}
+
+function chip(view: View, id: WidgetID): Chip | undefined {
+  switch (id) {
+    case "allowance": return allowanceChip(view)
+    case "context": {
+      if (!view.context || !finite(view.context.used)) return undefined
+      const { used, limit, percent } = view.context
+      if (!finite(percent)) return { labels: [`Context ${compact(used)} Tokens`, `Ctx ${compact(used)}`] }
+      const counts = finite(limit) ? `${compact(used)}/${compact(limit)}` : ""
+      const figure = pct(percent)
+      return { labels: [["Context", gauge(percent, 6, view.ascii), figure, counts].filter(Boolean).join(" "), `Context ${figure}`, `Ctx ${figure}`], tone: percent >= contextAlertAt ? "error" : percent >= contextWarnAt ? "warning" : undefined }
+    }
+    case "model": {
+      const model = label(view, view.model, 32)
+      if (!model) return undefined
+      const variant = label(view, view.variant, 14)
+      return { labels: [split(view, model, variant), model, label(view, model, 14)] }
+    }
+    case "activity": {
+      const status = titleCase(label(view, view.activity, 18))
+      const agent = label(view, view.agent, 16)
+      if (!status && !agent) return undefined
+      const tone = status === "Running" ? "success" : status.toLowerCase().startsWith("waiting") ? "warning" : "textMuted"
+      return { labels: [split(view, status, agent), status || agent], tone }
+    }
+    case "branch": {
+      const branch = label(view, view.branch, 22)
+      return branch ? { labels: [`Git ${branch}`, `Git ${label(view, branch, 12)}`], tone: "textMuted" } : undefined
+    }
+    case "tokens": {
+      const value = view.tokens && total(view.tokens)
+      return finite(value) ? { labels: [`${compact(value)} Tokens`, `${compact(value)} Tok`] } : undefined
+    }
+    case "cost": return finite(view.cost) ? { labels: [`Cost ${usd(view.cost)}`, usd(view.cost)] } : undefined
+    case "server": return view.unavailable ? { labels: ["Telemetry Unavailable"], tone: "warning" }
+      : !view.state ? { labels: ["Telemetry Pending"], tone: "textMuted" }
+      : undefined
+  }
+}
+
+export function row(view: View, order: readonly WidgetID[], width: number): Segment[] {
+  if (!Number.isFinite(width) || width < 1) return []
+  const separator = view.ascii ? " | " : " · "
+  const gap = cellWidth(separator)
+  let left = Math.floor(width)
+  const chosen: { variants: { text: string; cells: number }[]; index: number; tone?: Tone }[] = []
+  for (const id of new Set(order)) {
+    const item = chip(view, id)
+    if (!item) continue
+    const variants = item.labels.map(text => ({ text, cells: cellWidth(text) })).sort((a, b) => b.cells - a.cells)
+    const index = variants.length - 1
+    const cost = variants[index]!.cells + (chosen.length ? gap : 0)
+    if (cost > left) continue
+    chosen.push({ variants, index, tone: item.tone })
+    left -= cost
+  }
+  if (!chosen.length) {
+    const first = order.map(id => chip(view, id)).find(item => item !== undefined)
+    if (first) return [{ text: fitText(first.labels.at(-1)!, width, view.ascii), tone: first.tone }]
+    return order.includes("server") ? [{ text: fitText("/status-bar", width, view.ascii), tone: "textMuted" }] : []
+  }
+  // Spend spare columns in order after fitting complete compact labels.
+  const output: Segment[] = []
+  for (const item of chosen) {
+    const base = item.variants[item.index]!
+    const best = item.variants.find(v => v.cells <= base.cells + left) ?? base
+    left -= best.cells - base.cells
+    if (output.length) output.push({ text: separator, tone: "textMuted" })
+    output.push({ text: best.text, tone: item.tone })
+  }
+  return output
+}
+
+function allowanceDetails(view: View): string[] {
+  if (view.unavailable) return ["Telemetry Unavailable"]
+  if (!view.state) return ["Waiting for Telemetry"]
+  const providers = currentProviders(view)
+  if (!providers.length) return ["No Provider Allowance Reported"]
+  const lines: string[] = []
+  for (const p of providers) {
+    if (lines.length) lines.push("")
+    lines.push(split(view, providerName(view, p.providerID), label(view, p.account.label), p.account.unverified ? "Unverified Account" : ""))
+    for (const w of ordered(p.windows)) {
+      const state = windowState(view, w)
+      const extra = w.scope && /_(.+)$/.exec(w.scope)?.[1]
+      const description = split(view, windowTitle(w), extra ? titleCase(label(view, extra.replace(/[_-]+/g, " "), 25)) : "")
+      const figure = windowValue(view, w, state, true)
+      const reset = resetIn(view, w)
+      const meter = (state === "ok" || state === "warning" || state === "exhausted") && finite(w.usedPercent) ? gauge(w.usedPercent, 10, view.ascii) : ""
+      const status = stateLabels[state] === figure ? "" : stateLabels[state]
+      lines.push(split(view, description, [meter, figure].filter(Boolean).join(" "), status, reset ? `Resets in ${reset}` : ""))
+      const at = evidenceTime(w)
+      const observed = finite(at) && at <= view.now ? `Observed ${age(view.now - at)} Ago` : ""
+      lines.push(`  ${split(view, titleCase(basisOf(w)), sourceLabels.get(w.source) ?? "", observed)}`)
+    }
+    for (const b of p.balances) {
+      const state = classifyBalance(b, options(view))
+      const value = state === "unknown" ? "" : balanceValue(view, b.amount, b.currency, b.basis)
+      lines.push(split(view, "Balance", value, stateLabels[state], titleCase(b.basis), sourceLabels.get(b.source) ?? ""))
+    }
+    const throttled = throttleText(view, p)
+    if (throttled) lines.push(throttled)
+  }
+  return lines
+}
+
+export function details(view: View, id: WidgetID): string[] {
+  const fact = (name: string, value: string | undefined) => split(view, name, label(view, value) || missing)
+  const count = (name: string, value: number | undefined) => fact(name, finite(value) ? whole(value) : undefined)
+  switch (id) {
+    case "allowance": return allowanceDetails(view)
+    case "context": return view.context ? [count("Tokens in Context", view.context.used), count("Context Limit", view.context.limit), fact("Used", finite(view.context.percent) ? pct(view.context.percent) : undefined)] : ["No Context Reading Yet"]
+    case "model": return [fact("Model", view.model), fact("Provider", view.providerID ? providerName(view, view.providerID) : undefined), ...(view.variant ? [fact("Reasoning Variant", view.variant)] : [])]
+    case "activity": return [fact("Activity", view.activity ? titleCase(view.activity) : undefined), ...(view.agent ? [fact("Agent", view.agent)] : [])]
+    case "branch": return [fact("Git Branch", view.branch)]
+    case "tokens": return view.tokens ? [count("Total Tokens", total(view.tokens)), count("Input", view.tokens.input), count("Output", view.tokens.output), count("Reasoning", view.tokens.reasoning), count("Cache Read", view.tokens.cache.read), count("Cache Write", view.tokens.cache.write)] : ["No Session Token Reading Yet"]
+    case "cost": return [fact("Recorded Session Cost", finite(view.cost) ? usd(view.cost) : undefined)]
+    case "server": return view.unavailable ? ["Telemetry Unavailable"] : !view.state ? ["Waiting for Telemetry"] : ["Telemetry Connected", view.state.capture ? "Response Capture On" : "Response Capture Off", `${view.state.sources.filter(s => s.state === "error").length} Sources Reporting Errors`]
+  }
+}
+
+/** Use absolute percentage levels over the observed span, holding the last observation between sample times. */
+export function sparkline(period: Period, width: number, ascii: boolean): string {
+  if (!Number.isFinite(width) || width < 1) return ""
+  const samples = period.samples.filter(s => finite(s.at) && finite(s.used) && s.at < period.resetsAt)
+  const first = samples[0], last = samples.at(-1)
+  if (!first || !last) return ""
+  const levels = ascii ? "._-~=+*#" : "▁▂▃▄▅▆▇█"
+  const columns = Math.min(Math.floor(width), samples.length)
+  const time: Timeline = { start: first.at, end: last.at, now: last.at, samples, startKnown: false }
+  return Array.from({ length: columns }, (_, index) => {
+    const value = index === columns - 1 ? last.used : readAt(time, timeAt(time, index / (columns - 1))).used ?? first.used
+    return levels[Math.round(Math.max(0, Math.min(100, value)) * (levels.length - 1) / 100)]!
+  }).join("")
+}

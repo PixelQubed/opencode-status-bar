@@ -2,7 +2,35 @@
 
 The figures in the screenshots are demonstration values published by a test plugin in an isolated profile with no model credentials.
 
-## What the bar shows by default
+## Terminal
+
+The terminal row sits below the Home footer and above the session prompt. Click the row, choose **Status Bar**
+in the command palette or enter `/status-bar`. Search by typing, move with the arrow keys, press Enter to open
+and Escape to dismiss. A custom shortcut can target `status-bar.open`. The command stays available when the
+composer is hidden or all the widgets are off.
+
+The row makes room for compact labels first, then adds gauges and reset times. It prioritises a current reading
+for the active provider when available. Open **Provider Allowances** for other providers, accounts, windows,
+freshness and sources. **Usage History** charts the selected window from oldest to newest, using two or more
+recorded readings in its current period. Reopen a detail to see a newer snapshot.
+
+**Widget Layout** changes the order and visibility of Provider Allowances, Context Window, Model, Session Activity,
+Git Branch, Session Tokens, Session Cost and Telemetry Status. All start enabled. Items without a reading can drop
+out. A connected service stays quiet. **Restore Default Layout** leaves the other terminal preferences unchanged.
+**ASCII Mode** replaces block gauges and unsupported characters. **Developer Mode** adds read-only diagnostics.
+Both start off. OpenCode saves these choices in the terminal client's `terminal-layout` store for `status-bar`.
+
+The terminal uses the latest observed model when available and the current session's recorded tokens and cost.
+The branch and session values come from OpenCode's cache. **Reconnect to Telemetry** retries a failed snapshot
+read. The terminal never starts provider reads. Desktop-only usage and cooldown reports can be missing when
+Desktop is closed. The [server's existing capture and source settings](telemetry.md) still apply. The terminal
+does not change those settings or load Desktop widgets.
+
+For an attached service, the client must be able to resolve the terminal package locally and the service needs
+the matching server part for allowances. A remote filesystem path may be unavailable on this computer. Independent
+servers have separate readings. Use the same service and project for a shared view.
+
+## What the Desktop bar shows by default
 
 From left to right:
 

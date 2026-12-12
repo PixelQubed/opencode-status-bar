@@ -1,5 +1,29 @@
 # Qualification
 
+## Terminal reference candidate
+
+On 12 December 2026, the Windows candidate based on `db0f515` passed the checks below. Its source manifest
+still reads 1.1.2 before release stamping. The local archive has SHA-256
+`b2f1530630e47150538b5bcfb0fc2f573c5e02f0e561504e9d2bee4073d76ee5`. Identify this build by digest.
+
+| Check | Observation |
+| --- | --- |
+| Clean npm lockfile install, `bun run check` | TypeScript, 445 tests with 6,091 assertions and the Vite build passed. Production and full npm audits reported zero vulnerabilities. The GUI bundle still matched SHA-256 `0eaba18e5c0cc64d1abb7568ed73acd3d6802bf6c06227976dcfe5dc18cac4a6`. All 87 packed files matched the source and an offline consumer installation. |
+| Windows OpenCode 2.5.1, signed out, ConPTY | The normal package loaded the server and terminal. A second plugin contributed a synthetic weekly allowance. Home and the session composer displayed 37%, the detail showed the account, and withdrawal cleared it. Keyboard selection opened a two-sample 13% to 37% chart and hid and restored Session Cost. The prompt and quota survived resizing from 150 × 38 to 100 × 38, 70 × 22 and back. |
+| Persistence and colour | The capture included foreground colour and Unicode gauges. After toggling ASCII Mode and restarting with `NO_COLOR=1` and no `COLORTERM`, the visible gauge read `##---- 37%`. This checks legibility, without asserting that the host suppresses all colour sequences. Unit tests cover grapheme clipping and cell budgets. |
+| Attached service and Desktop | A separate authenticated loopback service passed the Home, session, detail, resize and removal checks. With Desktop and a terminal attached to the same service and project, the allowance appeared in both and cleared in both. Desktop retained one bar. The optional Taskbook widget could be switched off and on. The test clients exited and the owned listeners closed. |
+| Retrieval | A separate signed-out `test/qualification/telemetry-host.py` run observed one Go request and one budget request across two directories, zero extra requests on reuse and two account-scoped histories. The terminal uses snapshot, change and on-demand history RPC only. |
+
+To repeat, run the normal build and tests, pack the package, install it offline and use a new private profile
+for each host. Follow the [terminal controls](guide.md#terminal) from Home and a disposable session. Exercise
+both a local host and `--server` with a matching server package, then compare the same project in Desktop.
+Use synthetic contributions and wait at least two seconds between readings. Verify focus after Escape, missing
+readings after withdrawal, persistence after restarting and service shutdown.
+
+These checks cover Windows 2.5.1 on one machine. Earlier terminal versions, other operating systems, physical
+mouse and font behaviour, a separate network host, signed-in provider responses and paid chat remain unverified.
+The Desktop minimum and previous release results below have separate evidence.
+
 ## Telemetry integrity release
 
 The owner accepted the implementation for 1.1.2 on 10 December 2026 after testing it in live OpenCode Desktop 2.5.1. The
