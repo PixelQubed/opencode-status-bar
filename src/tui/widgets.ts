@@ -44,7 +44,7 @@ export interface View {
 }
 
 type Tone = "warning" | "error" | "success" | "textMuted"
-interface Segment { text: string; tone?: Tone }
+interface Segment { text: string; tone?: Tone; id?: WidgetID }
 interface Chip { labels: readonly string[]; tone?: Tone }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
@@ -131,14 +131,14 @@ function estimate(view: View, basis: string, figure: string): string {
   return basis === "estimated" ? `${view.ascii ? "~" : "≈"}${figure}` : figure
 }
 
-function windowState(view: View, window: AllowanceWindow): AllowanceState {
+export function windowState(view: View, window: AllowanceWindow): AllowanceState {
   const state = classify(window, options(view))
   // Amount-only reports are still readings. They never imply a percentage without a limit.
   if (state === "unknown" && finite(window.remaining) && (evidenceTime(window) ?? Infinity) <= view.now) return "ok"
   return state
 }
 
-function amountLeft(window: AllowanceWindow, full = false): string {
+export function amountLeft(window: AllowanceWindow, full = false): string {
   if (!finite(window.remaining)) return ""
   const unit = window.unit ? unitLabels.get(window.unit) : undefined
   const scalar = full ? whole : compact
@@ -156,7 +156,7 @@ function windowValue(view: View, window: AllowanceWindow, state: AllowanceState,
   return missing
 }
 
-function gauge(value: number, cells: number, ascii: boolean): string {
+export function gauge(value: number, cells: number, ascii: boolean): string {
   const bars = ascii ? "#" : "█"
   const track = ascii ? "-" : "░"
   const units = Math.round(Math.max(0, Math.min(100, value)) * cells * 8 / 100)
@@ -173,13 +173,13 @@ function resetIn(view: View, window: AllowanceWindow): string {
   return finite(window.resetsAt) && window.resetsAt > view.now ? countdown(window.resetsAt - view.now) : ""
 }
 
-function balanceValue(view: View, amount: number, currency: string, basis: string): string {
+export function balanceValue(view: View, amount: number, currency: string, basis: string): string {
   const code = /^[a-z]{3}$/i.test(currency) ? currency.toUpperCase() : label(view, currency, 12)
   const value = view.ascii && code !== "USD" ? `${usd(amount).replace("$", "")} ${code}`.trim() : money(amount, code)
   return estimate(view, basis, value)
 }
 
-function throttleText(view: View, provider: ProviderTelemetry): string {
+export function throttleText(view: View, provider: ProviderTelemetry): string {
   const throttle = provider.throttle
   if (!throttle || !finite(throttle.at) || throttle.at > view.now) return ""
   const retry = throttle.at + (throttle.retryAfterMs ?? 0) - view.now
@@ -188,7 +188,7 @@ function throttleText(view: View, provider: ProviderTelemetry): string {
   return throttle.planLimit ? "Plan Limit Reached" : "Rate Limit Observed"
 }
 
-function allowanceChip(view: View): Chip | undefined {
+export function displayedAllowance(view: View) {
   const candidates = currentProviders(view)
     .filter(p => view.prefs?.allowanceScope !== "active" || p.providerID === view.providerID)
     .map(provider => ({ provider, window: headline(provider.windows, options(view)), balance: provider.balances[0] }))
@@ -197,6 +197,11 @@ function allowanceChip(view: View): Chip | undefined {
     const state = window ? windowState(view, window) : classifyBalance(balance, options(view))
     return state === "ok" || state === "warning" || state === "exhausted"
   }) ?? candidates[0]
+  return choice
+}
+
+function allowanceChip(view: View): Chip | undefined {
+  const choice = displayedAllowance(view)
   if (!choice) return undefined
   const { provider, window, balance } = choice
   const name = providerName(view, provider.providerID, 14)
@@ -304,7 +309,7 @@ export function groups(view: View, widgets: readonly Place[], width: number,
     const side = widgets.find(w => w.id === "server")!.side
     const text = fitText("/status-bar", available, view.ascii)
     const size = cellWidth(text)
-    return [{ side, start: origin(side, available, size), width: size, parts: [{ text, tone: "textMuted" }] }]
+    return [{ side, start: origin(side, available, size), width: size, parts: [{ id: "server", text, tone: "textMuted" }] }]
   }
   const sizes = (reserve: boolean) => {
     const span = { start: 0, centre: 0, end: 0 }
@@ -356,7 +361,7 @@ export function groups(view: View, widgets: readonly Place[], width: number,
         const variant = step.cell.variants[step.cell.index]!
         const text = fitText(variant.text, available, view.ascii)
         const size = cellWidth(text)
-        return [{ side: step.cell.side, start: origin(step.cell.side, available, size), width: size, parts: [{ text, tone: step.cell.tone }] }]
+        return [{ side: step.cell.side, start: origin(step.cell.side, available, size), width: size, parts: [{ id: step.cell.id, text, tone: step.cell.tone }] }]
       }
     }
     step.cell.index++
@@ -368,7 +373,7 @@ export function groups(view: View, widgets: readonly Place[], width: number,
       const variant = cell.variants[cell.index]
       if (!variant || cell.side !== side) continue
       if (parts.length) parts.push({ text: separator, tone: "textMuted" })
-      parts.push({ text: variant.text, tone: cell.tone })
+      parts.push({ id: cell.id, text: variant.text, tone: cell.tone })
     }
     return { side, start: origin(side, available, span[side]), width: span[side], parts }
   })

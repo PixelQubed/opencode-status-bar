@@ -4,21 +4,27 @@ The figures in the screenshots are demonstration values published by a test plug
 
 ## Terminal
 
-The terminal row sits below the Home footer and above the session prompt. Click the row, choose **Status Bar**
-in the command palette or enter `/status-bar`. Search by typing, move with the arrow keys, press Enter to open
-and Escape to dismiss. A custom shortcut can target `status-bar.open`. The command stays available when the
-composer is hidden or all the widgets are off.
+The footer spans the window below the composer and sidebar. Click a reading to open its live details.
+Click another to switch. Click the same widget, click outside or press Esc to dismiss.
+Use `/status-details` to choose a widget by keyboard, including one hidden for lack of space.
+Scroll with the wheel, arrows or Page Up and Page Down. Press S or click **Settings** to edit that widget.
 
-The row makes room for compact labels first, then adds gauges and reset times. It prioritises a current reading
-for the active provider when available. Open **Provider Allowances** for other providers, accounts, windows,
-freshness and sources. **Usage History** charts the selected window from oldest to newest, using two or more
-recorded readings in its current period. Reopen a detail to see a newer snapshot.
+**Provider Allowances** shows the provider, windows, remaining share, reset times and sources where available.
+Tab switches accounts. History uses recorded readings in the current period. A projection requires sufficient
+suitable samples. **Context Window** shows capacity and the latest step. **Session Tokens** and **Session Cost**
+use the session totals. **Model** distinguishes the last observed model from a different current selection.
+**Session Activity**, **Git Branch** and **Telemetry Status** use the client's available workspace data.
 
-**Widget Layout** changes the order and visibility of Provider Allowances, Context Window, Model, Session Activity,
-Git Branch, Session Tokens, Session Cost and Telemetry Status. All start enabled. Items without a reading can drop
-out. A connected service stays quiet. **Restore Default Layout** leaves the other terminal preferences unchanged.
-**ASCII Mode** replaces block gauges and unsupported characters. **Developer Mode** adds read-only diagnostics.
-Both start off. OpenCode saves these choices in the terminal client's `terminal-layout` store for `status-bar`.
+Open **Status Bar** in the command palette or enter `/status-bar` for settings, even with every widget hidden.
+The command ID is `status-bar.open`. A compatible Configurator opens the relevant section. Without it, choose
+**Widget Layout** to show, hide, move or configure individual widgets. Settings save in the same client-local
+`terminal-layout` store for `status-bar`. Moving to another anchor appends to that group. Hidden widgets keep
+their positions. **Restore Default Layout** leaves appearance unchanged. A widget reset keeps its position
+and visibility.
+
+Model and Session Cost start hidden. Telemetry Status stays quiet while connected. The three groups shorten
+labels or omit widgets as space runs out. **ASCII Mode** uses plain text for gauges and readings.
+**Developer Mode** adds safe diagnostic information. Both start off.
 
 The terminal uses the latest observed model when available and the current session's recorded tokens and cost.
 The branch and session values come from OpenCode's cache. **Reconnect to Telemetry** retries a failed snapshot

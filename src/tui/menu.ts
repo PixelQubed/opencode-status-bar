@@ -1,9 +1,10 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { countdown, pct } from "../core/format"
 import { parsePeriods, periodFits } from "../core/history"
-import { SIDES, STALE_CHOICES, type Side } from "../core/prefs"
-import { KEEPS, optionOf, resetOptions, setOption, type OptionValue } from "../core/widget-options"
-import { arrange, layout, sideName, widgetPrefs, type Change, type Layout } from "./layout"
+import { SIDES, type Side } from "../core/prefs"
+import { statusPage, widgetSection } from "./preferences"
+import type { Field, Section } from "./settings"
+import { arrange, layout, sideName, type Change, type Layout } from "./layout"
 import { currentProviders, details, fitText, providerName, sparkline, titles, windowTitle, type View, type WidgetID } from "./widgets"
 
 interface Menu {
@@ -33,108 +34,34 @@ function selector({ ctx, active }: Menu) {
   }
 }
 
-// The terminal owns only the choices it can display. Keep option values,
-// validation and sparse overrides compatible with the Desktop widgets.
-const label = (v: OptionValue) => typeof v === "boolean" ? flag(v) : String(v).replace(/^./, c => c.toUpperCase())
-
-async function choose<T extends OptionValue>(menu: Menu, title: string, current: T, choices: readonly T[], names?: string[]) {
-  const value = await selector(menu)({
-    title, current, options: choices.map((value, i) => ({ value, title: names?.[i] ?? label(value) })),
-  })
-  if (menu.active()) return value
-}
-
-async function configure(menu: Menu, widget: WidgetID) {
-  const id = widget === "activity" ? "sessions" : widget
-  const value = menu.prefs()
-  const prefs = widgetPrefs(value)
-  const controls: { key: string; title: string; choices: readonly OptionValue[] }[] = [
-    { key: "keep", title: "Narrow Terminal Priority", choices: KEEPS },
-  ]
-  if (widget !== "server") controls.push({
-    key: "presentation", title: "Presentation",
-    choices: widget === "allowance" ? ["compact", "standard", "detailed"] : ["compact", "standard"],
-  })
-  const compact = optionOf(prefs, id, "presentation") === "compact"
-  if (widget === "allowance" || widget === "context") {
-    if (!compact) controls.push({ key: "gauge", title: "Show Gauge", choices: [true, false] })
-    controls.push({ key: "warnAt", title: "Warn at Usage (%)", choices: [50, 60, 70, 75, 80, 85, 90] })
-  }
-  if (widget === "allowance") {
-    controls.push({ key: "display", title: "Allowance Figure", choices: ["used", "left"] })
-    if (!compact) controls.push({ key: "reset", title: "Reset Countdown", choices: [true, false] })
-  }
-  if (!compact && widget === "model") controls.push({ key: "variant", title: "Reasoning Variant", choices: [true, false] })
-  if (!compact && widget === "activity") controls.push({ key: "agent", title: "Agent Name", choices: [true, false] })
-  const read = (key: string) => key === "gauge" ? optionOf(prefs, id, key) !== "none" : optionOf(prefs, id, key)!
+const valueOf = (f: Field) => f.options?.find(o => o.value === f.value)?.label ?? String(f.value ?? "")
+async function editSection(menu: Menu, section: Section, fields: readonly Field[], reset?: string) {
   const key = await selector(menu)({
-    title: titles[widget],
-    options: [
-      ...controls.map(c => ({ title: c.title, value: c.key, footer: label(read(c.key)) })),
-      ...(widget === "allowance" ? [
-        { title: "Providers in Row", value: "scope", footer: label(value.allowanceScope) },
-        { title: "Mark Stale After", value: "stale", footer: value.staleMinutes + " min" },
-      ] : []),
-      { title: "Restore Widget Defaults", value: "defaults" },
+    title: section.title, options: [
+      ...fields.map(f => ({ title: f.title, value: f.id, footer: valueOf(f) })),
+      ...(reset ? [{ title: reset, value: "defaults" }] : []),
     ],
   })
   if (!key || !menu.active()) return
-  if (key === "defaults") return menu.save(draft => {
-    draft.widgetOptions = resetOptions(draft.widgetOptions, id)
-    if (widget === "allowance") {
-      draft.staleMinutes = layout().staleMinutes
-      draft.allowanceScope = layout().allowanceScope
-    }
+  if (key === "defaults") return section.reset?.()
+  const field = fields.find(f => f.id === key)
+  if (!field?.options) return field?.run?.()
+  const value = await selector(menu)({
+    title: field.title, current: field.value,
+    options: field.options.map(o => ({ title: o.label, value: o.value })),
   })
-  if (key === "scope") {
-    const scope = await choose(menu, "Providers in Row", value.allowanceScope, ["active", "all"] as const,
-      ["Selected model provider only", "Prefer selected, then other providers"])
-    if (scope) await menu.save(draft => { draft.allowanceScope = scope })
-    return
-  }
-  if (key === "stale") {
-    const minutes = await choose(menu, "Mark Stale After (minutes)", value.staleMinutes, STALE_CHOICES)
-    if (minutes) await menu.save(draft => { draft.staleMinutes = minutes })
-    return
-  }
-  const control = controls.find(c => c.key === key)!
-  const choice = await choose(menu, control.title, read(key), control.choices)
-  if (choice === undefined) return
-  await menu.save(draft => {
-    draft.widgetOptions = setOption(draft.widgetOptions, id, key, key === "gauge" ? (choice ? "bar" : "none") : choice)
-  })
+  if (value !== undefined && menu.active()) await field.set?.(value)
 }
 
-async function appearance(menu: Menu) {
-  const value = menu.prefs()
-  const placement = { app: "All routes", chat: "Home and sessions", session: "Sessions only" }
-  const key = await selector(menu)({
-    title: "Appearance",
-    options: [
-      { title: "Edge Padding", value: "padding", footer: label(value.padding) },
-      { title: "Widget Spacing", value: "spacing", footer: label(value.spacing) },
-      { title: "Separator", value: "separator", footer: label(value.separator) },
-      { title: "Gauge Width", value: "gauge", footer: value.gaugeCells + " cells" },
-      { title: "Bottom Row", value: "placement", footer: placement[value.placement] },
-    ],
-  })
-  if (!menu.active()) return
-  if (key === "placement") {
-    const next = await choose(menu, "Bottom Row", value.placement, ["app", "chat", "session"] as const, Object.values(placement))
-    if (next) await menu.save(draft => { draft.placement = next })
-  } else if (key === "padding") {
-    const next = await choose(menu, "Edge Padding (cells)", value.padding, ["auto", 0, 1, 2, 3, 4] as const)
-    if (next !== undefined) await menu.save(draft => { draft.padding = next })
-  } else if (key === "spacing") {
-    const next = await choose(menu, "Widget Spacing", value.spacing, ["tight", "normal", "relaxed"] as const)
-    if (next) await menu.save(draft => { draft.spacing = next })
-  } else if (key === "separator") {
-    const next = await choose(menu, "Separator", value.separator, ["dot", "line", "space"] as const)
-    if (next) await menu.save(draft => { draft.separator = next })
-  } else if (key === "gauge") {
-    const next = await choose(menu, "Gauge Width (cells)", value.gaugeCells, [4, 6, 8, 10])
-    if (next) await menu.save(draft => { draft.gaugeCells = next })
-  }
+export function configure(menu: Menu, widget: WidgetID, direct = false) {
+  const section = widgetSection(menu.prefs, menu.save, widget)
+  const fields = direct ? section.fields : section.fields.filter(f => !["visible","side","earlier","later"].includes(f.id))
+  return editSection(menu, section, fields, "Restore Widget Defaults")
+}
+
+function appearance(menu: Menu) {
+  const section = statusPage(menu.prefs, menu.save).sections()[0]!
+  return editSection(menu, section, section.fields.slice(0, 5))
 }
 
 async function editLayout(menu: Menu) {

@@ -5,9 +5,12 @@ import { STATUS_BAR_ID, StatusRpc } from "../rpc"
 import type { TelemetryState } from "../core/telemetry"
 import { observe } from "./feed"
 import { layout, updateLayout, widgetPrefs, type Layout, type StoredLayout } from "./layout"
-import { openMenu } from "./menu"
+import { configure, openMenu } from "./menu"
 import { sessionView } from "./session"
-import { groups, type View } from "./widgets"
+import { contribute } from "./settings"
+import { statusPage } from "./preferences"
+import { Popup } from "./popup"
+import { cellWidth, groups, titles, type View, type WidgetID } from "./widgets"
 
 function luminance(colour: Plugin.Context["theme"]["text"]["base"]) {
   const [r, g, b] = colour.toInts()
@@ -20,7 +23,11 @@ export default Plugin.define({
   setup(ctx) {
     const barPlugin = createRoot(dispose => {
       const [stored, persist] = ctx.storage.store<StoredLayout>("terminal-layout", { initial: {} })
-      const save = (change: (draft: Layout) => void) => persist(draft => updateLayout(draft, change))
+      let closed = false
+      const save = async (change: (draft: Layout) => void) => {
+        if (closed) throw new Error("Status Bar is no longer active")
+        await persist(draft => updateLayout(draft, change))
+      }
       const prefs = createMemo(() => layout(stored))
       const shared = createMemo(() => widgetPrefs(prefs()))
       const order = createMemo(() => prefs().widgets.filter(w => w.on).map(w => w.id))
@@ -42,7 +49,6 @@ export default Plugin.define({
       }, undefined, { equals: (a, b) => a?.client === b.client && a.directory === b.directory && a.workspaceID === b.workspaceID })
       let feed: ReturnType<typeof observe> | undefined
       let pending: AbortController | undefined
-      let closed = false
       createEffect(() => {
         const { client, ...location } = target()
         const rpc = client.rpc(StatusRpc)
@@ -64,14 +70,40 @@ export default Plugin.define({
         onCleanup(() => { subscription.dispose(); pending?.abort() })
       })
 
-      async function open() {
+      const link = contribute(ctx.renderer, statusPage(prefs, save, () => {
+        const summary = state()
+        return "OpenCode " + ctx.app.version + (summary
+          ? " · Schema " + summary.version + " · Revision " + summary.revision + " · " +
+            summary.sources.filter(s => s.state === "ok").length + " of " + summary.sources.length + " sources reporting"
+          : " · Telemetry unavailable")
+      }, () => unavailable() ? () => feed?.retry() : undefined))
+      onCleanup(link.dispose)
+      const [selected, select] = createSignal<WidgetID>()
+      // The router can retain its proxy across navigations. Track the route fields themselves.
+      createEffect(() => {
+        target()
+        ctx.ui.router.current().type
+        route()
+        select(undefined)
+      })
+      const close = () => { select(undefined) }
+      async function open(widget?: WidgetID, pick = false) {
         if (closed || pending) return
+        close()
+        if (!pick && link.open(widget ?? "appearance")) return
         const request = pending = new AbortController()
         const scope = target()
         const sessionID = route()
         const active = () => !request.signal.aborted && scope === target() && sessionID === route()
         try {
-          await openMenu({
+          if (pick) {
+            const id = await ctx.ui.dialog.select({
+              title: "Widget Details", options: prefs().widgets.map(w => ({ value: w.id, title: titles[w.id] })),
+            })
+            if (active() && id) select(id)
+            return
+          }
+          const menu: Parameters<typeof openMenu>[0] = {
             ctx, prefs, save, active, view: () => ({ ...view(), now: Date.now() }),
             retry: () => feed?.retry(),
             history: (providerID, accountKey) => {
@@ -79,7 +111,9 @@ export default Plugin.define({
               const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)])
               return client.rpc(StatusRpc).history({ providerID, accountKey }, { location, signal })
             },
-          })
+          }
+          if (widget) await configure(menu, widget, true)
+          else await openMenu(menu)
         } catch {
           if (active()) ctx.ui.toast.show({ title: "Status Bar", message: "Could not complete the action. Try again.", variant: "error" })
         } finally {
@@ -89,7 +123,8 @@ export default Plugin.define({
       function bar() {
         const [width, setWidth] = createSignal(0)
         const [hover, setHover] = createSignal(false)
-        const [pressed, setPressed] = createSignal(false)
+        const [pressed, setPressed] = createSignal<WidgetID>()
+        const [hot, setHot] = createSignal<WidgetID>()
         const shown = createMemo(() => {
           const page = ctx.ui.router.current().type
           return order().length > 0 && (prefs().placement === "app" || page === "session" ||
@@ -109,7 +144,8 @@ export default Plugin.define({
           return !hover() && ratio >= 4.5 ? ctx.theme.text.muted : ctx.theme.text.base
         })
         createEffect(() => {
-          if (!shown() || !order().includes("allowance") || !state()?.providers.length) return
+          if (!(shown() && order().includes("allowance") || selected() === "allowance") || !state()?.providers.length) return
+          setNow(Date.now())
           const clock = setInterval(() => setNow(Date.now()), 1000)
           onCleanup(() => clearInterval(clock))
         })
@@ -124,36 +160,48 @@ export default Plugin.define({
           equals: (a, b) => a.length === b.length && a.every((g, i) => {
             const other = b[i]!
             return g.start === other.start && g.side === other.side && g.width === other.width &&
-              g.parts.length === other.parts.length && g.parts.every((p, j) => p.text === other.parts[j]?.text && p.tone === other.parts[j]?.tone)
+              g.parts.length === other.parts.length && g.parts.every((p, j) => p.id === other.parts[j]?.id && p.text === other.parts[j]?.text && p.tone === other.parts[j]?.tone)
           }),
         })
-        return <Show when={shown()}>
+        // Use the exact measured cells from the accepted layout. Gaps and padding have no target.
+        const targets = createMemo(() => placed().flatMap(group => {
+          let x = inset() + group.start
+          return group.parts.flatMap(part => {
+            const cells = cellWidth(part.text)
+            const hit = { id: part.id, x, width: cells }
+            x += cells
+            return part.id ? [hit] : []
+          })
+        }))
+        let origin = 0
+        const hit = (x: number) => targets().find(t => t.x <= x - origin && x - origin < t.x + t.width)?.id
+        return <>
+        <Show when={shown()}>
           <box id="status-bar.terminal" width="100%" height={1} flexShrink={0} overflow="hidden"
             flexDirection="row" paddingLeft={inset()} paddingRight={inset()} backgroundColor={surface()}
-            onSizeChange={function () { setWidth(this.width) }}
-            onMouseOver={() => setHover(true)}
-            onMouseOut={() => { setHover(false); setPressed(false) }}
-            onMouseDrag={() => setPressed(false)}
-            onMouseDown={event => {
-              if (event.button !== 0) return
-              event.stopPropagation()
-              event.preventDefault()
-              setPressed(true)
+            onSizeChange={function () { origin = this.x; setWidth(this.width) }}
+            onMouseOver={e => { setHover(true); setHot(hit(e.x)) }}
+            onMouseMove={e => setHot(hit(e.x))}
+            onMouseOut={() => { setHover(false); setHot(undefined); setPressed(undefined) }}
+            onMouseDrag={() => setPressed(undefined)}
+            onMouseDown={e => {
+              if (e.button !== 0) return
+              origin = e.currentTarget?.x ?? origin
+              e.stopPropagation(); e.preventDefault()
+              setPressed(hit(e.x))
             }}
-            onMouseUp={event => {
-              // OpenTUI hit-tests up independently. Mounting a dialog on down
-              // would put its dismissible backdrop under this same release.
-              if (event.button !== 0 || !pressed()) return
-              event.stopPropagation()
-              event.preventDefault()
-              setPressed(false)
-              if (!event.isDragging) void open()
+            onMouseUp={e => {
+              if (e.button !== 0) return
+              e.stopPropagation(); e.preventDefault()
+              const id = pressed()
+              setPressed(undefined)
+              if (!e.isDragging && id === hit(e.x)) select(id === selected() ? undefined : id)
             }}>
             <For each={placed()}>{group =>
               <text id={"status-bar." + group.side} width={group.width} flexShrink={0} wrapMode="none" selectable={false}
                 marginLeft={group.margin}>
                 <For each={group.parts}>{part =>
-                <span style={{ fg: pressed() ? ctx.theme.text.action.primary.pressed
+                <span style={{ fg: part.id && [hot(), pressed(), selected()].includes(part.id) ? ctx.theme.text.action.primary.base
                   : !part.tone ? ctx.theme.text.base : part.tone === "textMuted"
                   ? secondary() : ctx.theme.text.feedback[part.tone].base }}>{part.text}</span>
                 }</For>
@@ -161,6 +209,23 @@ export default Plugin.define({
             }</For>
           </box>
         </Show>
+        <Show when={selected()} keyed>{id => {
+          const expanded = createMemo(() => sessionView(ctx, route(), true))
+          return <Popup ctx={ctx} id={id} close={close} settings={() => void open(id)}
+            anchor={() => {
+              const room = shown() ? width() : ctx.renderer.terminalWidth
+              const point = shown() && targets().find(t => t.id === id)
+              return point ? { ...point, room } : { room, x: Math.floor(room / 2), width: 0 }
+            }}
+            view={() => ({ ...view(), ...expanded() })}
+            history={(providerID, accountKey, signal) => {
+              const { client, ...location } = target()
+              return client.rpc(StatusRpc).history({ providerID, accountKey }, {
+                location, signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+              })
+            }} />
+        }}</Show>
+        </>
       }
       const unmount = ctx.ui.slot({ append: "app", render: bar })
       onCleanup(() => { closed = true; pending?.abort(); unmount() })
@@ -172,7 +237,10 @@ export default Plugin.define({
       // Slash completion has its own input mode. No default global shortcut.
       ctx.keymap.layer(() => ({ mode: "global", commands: [{
         id: "status-bar.open", title: "Status Bar", group: "Status Bar", palette: true,
-        description: "View usage and configure terminal widgets", slash: { name: "status-bar" }, run: barPlugin.open,
+        description: "View usage and configure terminal widgets", slash: { name: "status-bar" }, run: () => barPlugin.open(),
+      }, {
+        id: "status-bar.details", title: "Status Bar Widget Details", group: "Status Bar", palette: true,
+        slash: { name: "status-details" }, run: () => barPlugin.open(undefined, true),
       }] }))
     } catch (error) {
       barPlugin.dispose()
