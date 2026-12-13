@@ -70,13 +70,15 @@ export default Plugin.define({
         onCleanup(() => { subscription.dispose(); pending?.abort() })
       })
 
-      const link = contribute(ctx.renderer, statusPage(prefs, save, () => {
+      const page = statusPage(prefs, save, () => {
         const summary = state()
         return "OpenCode " + ctx.app.version + (summary
           ? " · Schema " + summary.version + " · Revision " + summary.revision + " · " +
             summary.sources.filter(s => s.state === "ok").length + " of " + summary.sources.length + " sources reporting"
           : " · Telemetry unavailable")
-      }, () => unavailable() ? () => feed?.retry() : undefined))
+      }, () => unavailable() ? () => feed?.retry() : undefined)
+      page.renderPreview = navigate => bar(navigate)
+      const link = contribute(ctx.renderer, page)
       onCleanup(link.dispose)
       const [selected, select] = createSignal<WidgetID>()
       // The router can retain its proxy across navigations. Track the route fields themselves.
@@ -120,7 +122,8 @@ export default Plugin.define({
           pending = undefined
         }
       }
-      function bar() {
+      function bar(preview?: (id: WidgetID) => void) {
+        const prefix = preview ? "status-bar.preview." : "status-bar."
         const [width, setWidth] = createSignal(0)
         const [hover, setHover] = createSignal(false)
         const [pressed, setPressed] = createSignal<WidgetID>()
@@ -144,7 +147,7 @@ export default Plugin.define({
           return !hover() && ratio >= 4.5 ? ctx.theme.text.muted : ctx.theme.text.base
         })
         createEffect(() => {
-          if (!(shown() && order().includes("allowance") || selected() === "allowance") || !state()?.providers.length) return
+          if (preview || !(shown() && order().includes("allowance") || selected() === "allowance") || !state()?.providers.length) return
           setNow(Date.now())
           const clock = setInterval(() => setNow(Date.now()), 1000)
           onCleanup(() => clearInterval(clock))
@@ -176,8 +179,11 @@ export default Plugin.define({
         let origin = 0
         const hit = (x: number) => targets().find(t => t.x <= x - origin && x - origin < t.x + t.width)?.id
         return <>
+        <Show when={preview && !shown()}>
+          <text fg={ctx.theme.text.muted}>{order().length ? "  Hidden on this screen by Placement" : "  All widgets hidden"}</text>
+        </Show>
         <Show when={shown()}>
-          <box id="status-bar.terminal" width="100%" height={1} flexShrink={0} overflow="hidden"
+          <box id={prefix + "terminal"} width="100%" height={1} flexShrink={0} overflow="hidden"
             flexDirection="row" paddingLeft={inset()} paddingRight={inset()} backgroundColor={surface()}
             onSizeChange={function () { origin = this.x; setWidth(this.width) }}
             onMouseOver={e => { setHover(true); setHot(hit(e.x)) }}
@@ -195,10 +201,12 @@ export default Plugin.define({
               e.stopPropagation(); e.preventDefault()
               const id = pressed()
               setPressed(undefined)
-              if (!e.isDragging && id === hit(e.x)) select(id === selected() ? undefined : id)
+              if (!id || e.isDragging || id !== hit(e.x)) return
+              if (preview) preview(id)
+              else select(id === selected() ? undefined : id)
             }}>
             <For each={placed()}>{group =>
-              <text id={"status-bar." + group.side} width={group.width} flexShrink={0} wrapMode="none" selectable={false}
+              <text id={prefix + group.side} width={group.width} flexShrink={0} wrapMode="none" selectable={false}
                 marginLeft={group.margin}>
                 <For each={group.parts}>{part =>
                 <span style={{ fg: part.id && [hot(), pressed(), selected()].includes(part.id) ? ctx.theme.text.action.primary.base
@@ -209,7 +217,7 @@ export default Plugin.define({
             }</For>
           </box>
         </Show>
-        <Show when={selected()} keyed>{id => {
+        <Show when={preview ? undefined : selected()} keyed>{id => {
           const expanded = createMemo(() => sessionView(ctx, route(), true))
           return <Popup ctx={ctx} id={id} close={close} settings={() => void open(id)}
             anchor={() => {
@@ -227,7 +235,7 @@ export default Plugin.define({
         }}</Show>
         </>
       }
-      const unmount = ctx.ui.slot({ append: "app", render: bar })
+      const unmount = ctx.ui.slot({ append: "app", render: () => bar() })
       onCleanup(() => { closed = true; pending?.abort(); unmount() })
       return { open, dispose }
     })

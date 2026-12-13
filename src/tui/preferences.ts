@@ -95,7 +95,7 @@ export function statusPage(read: () => Layout, save: Save, diagnostics?: () => s
       return choice(key, title, help, options, prefs[key], defaults[key],
         v => save(d => { d[key] = v as Layout[K] }), labels)
     }
-    return [{ id: "appearance", title: "Appearance", preview: "Changes save immediately. The application footer shows your layout.",
+    return [{ id: "appearance", title: "Appearance", preview: "Layout and visibility changes apply immediately.",
       fields: [
         field("padding", "Edge Padding", "Space on each edge in terminal cells.", ["auto", 0, 1, 2, 3, 4]),
         field("spacing", "Widget Spacing", "Space around separators within each group.", ["tight", "normal", "relaxed"]),

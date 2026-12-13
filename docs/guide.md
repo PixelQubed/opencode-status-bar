@@ -16,7 +16,10 @@ use the session totals. **Model** distinguishes the last observed model from a d
 **Session Activity**, **Git Branch** and **Telemetry Status** use the client's available workspace data.
 
 Open **Status Bar** in the command palette or enter `/status-bar` for settings, even with every widget hidden.
-The command ID is `status-bar.open`. A compatible Configurator opens the relevant section. Without it, choose
+The command ID is `status-bar.open`. In Configurator, the **Status Bar** tab shows a full-width live
+preview above the shortcut row. It shares the current screen's readings and follows changes to layout,
+visibility and terminal size. Click a preview widget to open its section or use the left and right arrows.
+Hidden widgets remain available through the section tabs. Without Configurator, choose
 **Widget Layout** to show, hide, move or configure individual widgets. Settings save in the same client-local
 `terminal-layout` store for `status-bar`. Moving to another anchor appends to that group. Hidden widgets keep
 their positions. **Restore Default Layout** leaves appearance unchanged. A widget reset keeps its position

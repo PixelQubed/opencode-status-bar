@@ -29,6 +29,8 @@ export interface SettingsPage {
   id: string
   title: string
   sections(): readonly Section[]
+  /** Optional single full-width row, mounted only while this page is visible. */
+  renderPreview?(selectSection: (id: string) => void): import("@opentui/solid").JSX.Element
 }
 
 export interface Directory {
