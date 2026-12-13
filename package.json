@@ -1,7 +1,7 @@
 {
   "name": "@pixelqubed/opencode-status-bar",
   "version": "1.1.2",
-  "description": "A compact, configurable status bar for OpenCode V2 Desktop: provider allowances with reset countdowns, context and token use, model and reasoning variant, Git branch, running sessions and server status, from telemetry OpenCode already has.",
+  "description": "A configurable status bar for OpenCode V2 Desktop and terminal, with provider allowances, reset countdowns, context, tokens, session cost, model activity and Git branch.",
   "author": "PixelQubed",
   "license": "MIT",
   "homepage": "https://github.com/PixelQubed/opencode-status-bar#readme",
@@ -31,6 +31,7 @@
     "./contract": "./src/core/contrib.ts",
     "./telemetry": "./src/telemetry/contract.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs",
+    "./tui": "./src/tui/index.tsx",
     "./package.json": "./package.json"
   },
   "files": [
@@ -57,6 +58,9 @@
   },
   "devDependencies": {
     "@opencode/plugin": "2.4.5",
+    "@opencode/theme": "2.4.5",
+    "@opentui/core": "0.9.13",
+    "@opentui/solid": "0.9.13",
     "@types/bun": "1.3.14",
     "@types/node": "^24.0.0",
     "effect": "4.1.0",

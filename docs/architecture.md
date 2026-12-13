@@ -16,6 +16,14 @@ src/server.ts                                          src/gui.tsx
 
 ## Parts
 
+- **`src/tui/`** is a separate OpenTUI entry. It appends one row to `home.footer` or
+  `session.composer.top`. The command opens host select and alert dialogs independently of the row.
+  `session.ts` reads OpenCode's session and location caches and uses the shared context calculations.
+  `feed.ts` reads the existing server snapshot, coalesces change events and cancels outstanding reads on
+  scope change or disposal. The history dialog requests only the selected account and checks the current
+  reset period again before drawing. A local timer updates countdowns. This entry has no provider client,
+  endpoint scheduler, credential store or Desktop dependency. Only presentation uses `terminal-layout`.
+
 - **`src/core/`** holds pure, tested logic with no host imports: header and frame parsers, the telemetry model and
   its validation (`telemetry.ts`), the account-aware store (`store.ts`) and usage history (`history.ts`), provider
   usage addresses (`endpoints.ts`), classification, source adapters, session statistics, formatting, preferences

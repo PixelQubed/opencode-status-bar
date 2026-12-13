@@ -2,7 +2,44 @@
 
 The figures in the screenshots are demonstration values published by a test plugin in an isolated profile with no model credentials.
 
-## What the bar shows by default
+## Terminal
+
+The footer spans the window below the composer and sidebar. Click a reading to open its live details.
+Click another to switch. Click the same widget, click outside or press Esc to dismiss.
+Use `/status-details` to choose a widget by keyboard, including one hidden for lack of space.
+Scroll with the wheel, arrows or Page Up and Page Down. Press S or click **Settings** to edit that widget.
+
+**Provider Allowances** shows the provider, windows, remaining share, reset times and sources where available.
+Tab switches accounts. History uses recorded readings in the current period. A projection requires sufficient
+suitable samples. **Context Window** shows capacity and the latest step. **Session Tokens** and **Session Cost**
+use the session totals. **Model** distinguishes the last observed model from a different current selection.
+**Session Activity**, **Git Branch** and **Telemetry Status** use the client's available workspace data.
+
+Open **Status Bar** in the command palette or enter `/status-bar` for settings, even with every widget hidden.
+The command ID is `status-bar.open`. In Configurator, the **Status Bar** tab shows a full-width live
+preview above the shortcut row. It shares the current screen's readings and follows changes to layout,
+visibility and terminal size. Click a preview widget to open its section or use the left and right arrows.
+Hidden widgets remain available through the section tabs. Without Configurator, choose
+**Widget Layout** to show, hide, move or configure individual widgets. Settings save in the same client-local
+`terminal-layout` store for `status-bar`. Moving to another anchor appends to that group. Hidden widgets keep
+their positions. **Restore Default Layout** leaves appearance unchanged. A widget reset keeps its position
+and visibility.
+
+Model and Session Cost start hidden. Telemetry Status stays quiet while connected. The three groups shorten
+labels or omit widgets as space runs out. **ASCII Mode** uses plain text for gauges and readings.
+**Developer Mode** adds safe diagnostic information. Both start off.
+
+The terminal uses the latest observed model when available and the current session's recorded tokens and cost.
+The branch and session values come from OpenCode's cache. **Reconnect to Telemetry** retries a failed snapshot
+read. The terminal never starts provider reads. Desktop-only usage and cooldown reports can be missing when
+Desktop is closed. The [server's existing capture and source settings](telemetry.md) still apply. The terminal
+does not change those settings or load Desktop widgets.
+
+For an attached service, the client must be able to resolve the terminal package locally and the service needs
+the matching server part for allowances. A remote filesystem path may be unavailable on this computer. Independent
+servers have separate readings. Use the same service and project for a shared view.
+
+## What the Desktop bar shows by default
 
 From left to right:
 
