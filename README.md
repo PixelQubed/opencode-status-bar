@@ -5,18 +5,22 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3B3350?style=flat-square)](https://github.com/PixelQubed/opencode-status-bar/blob/main/LICENSE)
 [![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
 
-A configurable status bar for **OpenCode V2 Desktop** (2.4.5 or later) and the **Windows TUI** (2.5.1).
-Both use OpenCode's theme and share the server's telemetry.
+**Status Bar now spans the OpenCode terminal below the prompt and sidebar.** It also runs on
+**OpenCode Desktop 2.4.5 or later**. Both interfaces share the server’s telemetry and keep their own layouts.
 
-- **Plan allowances** with reset countdowns, or a balance where the provider reports one.
-- **Detail views** with usage history, pace projections and a live layout preview in settings.
-- **Session and Git** widgets show context window use, branch and changes.
-- **Desktop** has fourteen widgets and nine gauge styles. Arrange them by dragging or with the keyboard.
-- **Widget options** set the layout, font and size. The bar adapts to narrow windows.
+- **Check allowances** and reset countdowns, or a balance where the provider reports one.
+- **Click a terminal widget** for usage history, context, Git, model activity, tokens or session cost.
+- **Arrange widgets** in left, centre and right groups. Set which ones give way on narrow terminals.
+- **Preview the live footer** inside Configurator and click a reading to edit that widget.
+- **On Desktop**, arrange fourteen widgets by dragging or keyboard and choose from nine gauge styles.
 
 ![The status bar under an OpenCode window, with a provider's allowance detail open: five-hour and weekly use, reset times and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/hero.png)
 
-*Demonstration values, published by a test plugin in a profile with no model credentials.*
+*Desktop demonstration with synthetic readings.*
+
+![Status Bar settings in the TUI with a live three-group footer showing allowance, Git, activity, context and tokens](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/screenshots/terminal.png)
+
+*OpenCode 2.5.1 on Windows with optional Configurator. All readings are demonstration values.*
 
 ## Install
 
@@ -24,9 +28,11 @@ Both use OpenCode's theme and share the server's telemetry.
 opencode plugin add @pixelqubed/opencode-status-bar
 ```
 
-Restart OpenCode. In the terminal, enter `/status-bar` for [details and layout](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/guide.md#terminal).
-On Desktop, for allowances reported during a session, choose the agent in an **OpenCode chat** and
-send a message to establish the usage link. Then check **Settings → Status bar → Providers**.
+Restart OpenCode. In the TUI, enter `/status-bar` for settings or `/status-details` to choose a widget
+by keyboard. Press **S** in a detail view to edit that widget. Both commands work without Configurator.
+
+On Desktop, send a message in an **OpenCode chat** to establish the usage link for session reporting.
+Then check **Settings → Status bar → Providers**.
 [Installation and options](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/install.md).
 
 ## Compatibility and limits
@@ -39,8 +45,7 @@ send a message to establish the usage link. Then check **Settings → Status bar
   On-demand Claude usage is unavailable.
 - **Sign in with ChatGPT** shows a reached limit only. The older Codex sign-in relies on response fields that may change.
 - **Companion widgets** need unique IDs. The layout reserves `divider:` and `spacer:` for separators and spaces.
-- **Host limits.** The Desktop plugin API is experimental. Linux checks cover unit tests and the package build.
-- **Not verified on screen:** a live session's model, token and context figures.
+- **Tested on Windows** with OpenCode TUI and Desktop 2.4.5 and 2.5.1. The Desktop plugin API is experimental. Linux checks cover tests and builds. The terminal session checks used synthetic readings.
 
 [Privacy, security and vulnerability reporting](https://github.com/PixelQubed/opencode-status-bar/blob/main/docs/security.md).
 

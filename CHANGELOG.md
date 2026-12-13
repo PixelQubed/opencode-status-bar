@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 — 13 December 2026
+
+**Native TUI support is now documented alongside Desktop.** The README now shows the live footer preview inside Configurator and explains mouse and keyboard access. The installation guide covers terminal setup and standalone use.
+
+This documentation patch keeps the runtime from 1.2.0 unchanged.
+
+## 1.2.0 — 13 December 2026
+
+### A live, interactive footer for the OpenCode terminal
+
+Status Bar now runs across the bottom of the TUI, below both the prompt and the sidebar. Desktop and the terminal share the same server readings, so opening a second interface adds no extra polling.
+
+- Click a reading or run `/status-details` for provider allowances, reset times, context, tokens, cost, model, activity, Git or connection details. History and projections appear when enough data is available.
+- Switch details by clicking another widget. Press Esc to dismiss or S to edit the selected widget.
+- Use `/status-bar` to arrange left, centre and right groups and choose which readings stay visible on narrow screens.
+- With Configurator installed, click a widget in the live settings preview to jump to its controls. Standalone settings use the same saved layout.
+
+## 1.1.3 — 12 December 2026
 
 - Shared polling releases each completed wait’s abort listener, preventing a build-up during long sessions.
 - Reject widget IDs beginning with `divider:` or `spacer:` so the layout cannot mistake them for spacing controls.

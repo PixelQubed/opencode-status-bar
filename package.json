@@ -1,7 +1,7 @@
 {
   "name": "@pixelqubed/opencode-status-bar",
   "version": "1.1.2",
-  "description": "A configurable status bar for OpenCode V2 Desktop and terminal, with provider allowances, reset countdowns, context, tokens, session cost, model activity and Git branch.",
+  "description": "Interactive status bar for OpenCode V2 Desktop and TUI. Track provider allowances, resets, context, tokens, cost, model activity and Git with a live terminal layout preview.",
   "author": "PixelQubed",
   "license": "MIT",
   "homepage": "https://github.com/PixelQubed/opencode-status-bar#readme",
@@ -19,6 +19,7 @@
     "opencode",
     "opencode-plugin",
     "opencode-desktop",
+    "opencode-tui",
     "status-bar",
     "quota",
     "usage",
