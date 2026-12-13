@@ -4,10 +4,16 @@ import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, Sho
 import { STATUS_BAR_ID, StatusRpc } from "../rpc"
 import type { TelemetryState } from "../core/telemetry"
 import { observe } from "./feed"
-import { layout } from "./layout"
+import { layout, widgetPrefs } from "./layout"
 import { openMenu } from "./menu"
 import { sessionView } from "./session"
 import { row, type View } from "./widgets"
+
+function luminance(colour: Plugin.Context["theme"]["text"]["base"]) {
+  const [r, g, b] = colour.toInts()
+  const linear = (v: number) => v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
 
 export default Plugin.define({
   id: STATUS_BAR_ID,
@@ -15,6 +21,7 @@ export default Plugin.define({
     const barPlugin = createRoot(dispose => {
       const [stored, save] = ctx.storage.store("terminal-layout", { initial: layout() })
       const prefs = createMemo(() => layout(stored))
+      const shared = createMemo(() => widgetPrefs(prefs()))
       const order = createMemo(() => prefs().order.filter(id => !prefs().hidden.includes(id)))
       const route = createMemo(() => {
         const page = ctx.ui.router.current()
@@ -26,6 +33,7 @@ export default Plugin.define({
       const [now, setNow] = createSignal(Date.now())
       const view = (): View => ({
         ...session(), state: state(), unavailable: unavailable(), now: now(), ascii: prefs().ascii,
+        prefs: shared(), gaugeCells: prefs().gaugeCells,
       })
       const target = createMemo(() => {
         const location = ctx.location ?? ctx.data.location.default()
@@ -79,30 +87,64 @@ export default Plugin.define({
       }
       function bar() {
         const [width, setWidth] = createSignal(0)
+        const [hover, setHover] = createSignal(false)
+        const [pressed, setPressed] = createSignal(false)
+        const shown = createMemo(() => {
+          const page = ctx.ui.router.current().type
+          return order().length > 0 && (prefs().placement === "app" || page === "session" ||
+            (prefs().placement === "chat" && page === "home"))
+        })
+        const inset = () => width() < 24 ? 0 : width() < 70 || prefs().spacing === "tight" ? 1 : 2
+        const surface = () => pressed() ? ctx.theme.background.action.primary.pressed
+          : hover() ? ctx.theme.background.raised.high : ctx.theme.background.raised.base
+        const secondary = createMemo(() => {
+          const bg = luminance(surface())
+          const fg = luminance(ctx.theme.text.muted)
+          const ratio = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05)
+          return !hover() && ratio >= 4.5 ? ctx.theme.text.muted : ctx.theme.text.base
+        })
         createEffect(() => {
-          if (!order().includes("allowance") || !state()?.providers.length) return
+          if (!shown() || !order().includes("allowance") || !state()?.providers.length) return
           const clock = setInterval(() => setNow(Date.now()), 1000)
           onCleanup(() => clearInterval(clock))
         })
-        const segments = createMemo(() => row(view(), order(), width()), [], {
+        const segments = createMemo(() => row(view(), order(), width() - 2 * inset(), prefs()), [], {
           equals: (a, b) => a.length === b.length && a.every((s, i) => s.text === b[i]?.text && s.tone === b[i]?.tone),
         })
-        return <Show when={order().length}>
-          <box width="100%" height={1} overflow="hidden"
+        return <Show when={shown()}>
+          <box id="status-bar.terminal" width="100%" height={1} flexShrink={0} overflow="hidden"
+            paddingLeft={inset()} paddingRight={inset()} backgroundColor={surface()}
             onSizeChange={function () { setWidth(this.width) }}
-            onMouseDown={event => { if (event.button === 0) void open() }}>
-            <text wrapMode="none">
+            onMouseOver={() => setHover(true)}
+            onMouseOut={() => { setHover(false); setPressed(false) }}
+            onMouseDrag={() => setPressed(false)}
+            onMouseDown={event => {
+              if (event.button !== 0) return
+              event.stopPropagation()
+              event.preventDefault()
+              setPressed(true)
+            }}
+            onMouseUp={event => {
+              // OpenTUI hit-tests up independently. Mounting a dialog on down
+              // would put its dismissible backdrop under this same release.
+              if (event.button !== 0 || !pressed()) return
+              event.stopPropagation()
+              event.preventDefault()
+              setPressed(false)
+              if (!event.isDragging) void open()
+            }}>
+            <text wrapMode="none" selectable={false}>
               <For each={segments()}>{part =>
-                <span style={{ fg: !part.tone ? ctx.theme.text.base : part.tone === "textMuted"
-                  ? ctx.theme.text.muted : ctx.theme.text.feedback[part.tone].base }}>{part.text}</span>
+                <span style={{ fg: pressed() ? ctx.theme.text.action.primary.pressed
+                  : !part.tone ? ctx.theme.text.base : part.tone === "textMuted"
+                  ? secondary() : ctx.theme.text.feedback[part.tone].base }}>{part.text}</span>
               }</For>
             </text>
           </box>
         </Show>
       }
-      const home = ctx.ui.slot({ append: "home.footer", render: bar })
-      const composer = ctx.ui.slot({ append: "session.composer.top", render: bar })
-      onCleanup(() => { closed = true; pending?.abort(); home(); composer() })
+      const unmount = ctx.ui.slot({ append: "app", render: bar })
+      onCleanup(() => { closed = true; pending?.abort(); unmount() })
       return { open, dispose }
     })
     // The 2.5.1 keymap resolves its provider through the caller's Solid owner.

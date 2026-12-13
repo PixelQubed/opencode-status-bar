@@ -2,7 +2,8 @@ import { classify, classifyBalance, evidenceTime, headline, ordered, type Allowa
 import { readAt, timeAt, type Timeline } from "../core/chart"
 import { age, compact, countdown, money, pct, usd, whole } from "../core/format"
 import type { Period } from "../core/history"
-import { DEFAULT_PREFS } from "../core/prefs"
+import { DEFAULT_PREFS, type Prefs } from "../core/prefs"
+import type { Layout } from "./layout"
 import { optionOf } from "../core/widget-options"
 import { readableName } from "../core/provider-logo"
 import { basisOf } from "../core/provenance"
@@ -37,6 +38,8 @@ export interface View {
   cost?: number
   ascii: boolean
   unavailable: boolean
+  prefs?: Prefs
+  gaugeCells?: number
 }
 
 type Tone = "warning" | "error" | "success" | "textMuted"
@@ -45,10 +48,8 @@ interface Chip { labels: readonly string[]; tone?: Tone }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 const missing = "Unavailable"
-const staleAfterMs = DEFAULT_PREFS.staleMinutes * 60_000
-const warnAt = Number(optionOf(DEFAULT_PREFS, "allowance", "warnAt"))
-const contextWarnAt = Number(optionOf(DEFAULT_PREFS, "context", "warnAt"))
-const contextAlertAt = Number(optionOf(DEFAULT_PREFS, "context", "alertAt"))
+const option = (view: View, id: WidgetID, key: string) =>
+  optionOf(view.prefs ?? DEFAULT_PREFS, id === "activity" ? "sessions" : id, key)
 const fieldWidth = 80
 
 export function cleanText(text: string, ascii: boolean): string {
@@ -87,7 +88,10 @@ const finite = (value: number | undefined): value is number => value !== undefin
 const label = (view: View, value: string | undefined, width = fieldWidth) => value === undefined ? "" : fitText(value, width, view.ascii)
 const titleCase = (text: string) => text.replace(/(^|[\s-])(\p{Ll})/gu, (_, gap: string, letter: string) => gap + letter.toUpperCase())
 const split = (view: View, ...parts: string[]) => parts.filter(Boolean).join(view.ascii ? " | " : " · ")
-const options = (view: View) => ({ now: view.now, staleAfterMs, warnAt })
+const options = (view: View) => ({
+  now: view.now, staleAfterMs: (view.prefs ?? DEFAULT_PREFS).staleMinutes * 60_000,
+  warnAt: Number(option(view, "allowance", "warnAt")),
+})
 export const providerName = (view: View, id: string, width = fieldWidth) =>
   label(view, Object.hasOwn(Object.prototype, id.trim().toLowerCase()) ? id : readableName(id), width) || "Provider"
 
@@ -179,12 +183,14 @@ function throttleText(view: View, provider: ProviderTelemetry): string {
   if (!throttle || !finite(throttle.at) || throttle.at > view.now) return ""
   const retry = throttle.at + (throttle.retryAfterMs ?? 0) - view.now
   if (retry > 0) return `Retry in ${countdown(retry)}`
-  if (view.now - throttle.at > staleAfterMs) return ""
+  if (view.now - throttle.at > options(view).staleAfterMs) return ""
   return throttle.planLimit ? "Plan Limit Reached" : "Rate Limit Observed"
 }
 
 function allowanceChip(view: View): Chip | undefined {
-  const candidates = currentProviders(view).map(provider => ({ provider, window: headline(provider.windows, options(view)), balance: provider.balances[0] }))
+  const candidates = currentProviders(view)
+    .filter(p => view.prefs?.allowanceScope !== "active" || p.providerID === view.providerID)
+    .map(provider => ({ provider, window: headline(provider.windows, options(view)), balance: provider.balances[0] }))
   // A finished window can explain the last reading in details without hiding another provider's current figure.
   const choice = candidates.find(({ window, balance }) => {
     const state = window ? windowState(view, window) : classifyBalance(balance, options(view))
@@ -196,14 +202,20 @@ function allowanceChip(view: View): Chip | undefined {
   const unverified = provider.account.unverified ? "Unverified" : ""
   if (window) {
     const state = windowState(view, window)
-    const value = windowValue(view, window, state)
+    const left = option(view, "allowance", "display") === "left" && finite(window.usedPercent)
+      && state !== "expired" && state !== "unknown"
+    const share = left ? Math.max(0, 100 - window.usedPercent!) : window.usedPercent
+    const value = left ? estimate(view, basisOf(window), pct(share!) + " Left") : windowValue(view, window, state)
     const status = state === "stale" || (state === "exhausted" && value !== stateLabels.exhausted && (window.usedPercent ?? 0) < 100)
       ? stateLabels[state]
       : ""
-    const reset = state !== "stale" ? resetIn(view, window) : ""
-    const meter = (state === "ok" || state === "warning" || state === "exhausted") && finite(window.usedPercent) ? gauge(window.usedPercent, 6, view.ascii) : ""
+    const reset = state !== "stale" && option(view, "allowance", "reset") ? resetIn(view, window) : ""
+    const meter = (state === "ok" || state === "warning" || state === "exhausted") && finite(share)
+      && option(view, "allowance", "gauge") !== "none" ? gauge(share, view.gaugeCells ?? 6, view.ascii) : ""
     const summary = [value, status, unverified].filter(Boolean).join(" ")
-    return { labels: [[name, meter, summary, reset && `Resets in ${reset}`].filter(Boolean).join(" "), `${name} ${summary}`, `Usage ${summary}`], tone: stateTone[state] }
+    const kind = option(view, "allowance", "presentation") === "detailed" ? windowTitle(window) : ""
+    return { labels: [[name, kind, meter, summary, reset && `Resets in ${reset}`].filter(Boolean).join(" "),
+      [name, meter, summary].filter(Boolean).join(" "), `${name} ${summary}`, `Usage ${summary}`], tone: stateTone[state] }
   }
   if (balance) {
     const state = classifyBalance(balance, options(view))
@@ -226,17 +238,19 @@ function chip(view: View, id: WidgetID): Chip | undefined {
       if (!finite(percent)) return { labels: [`Context ${compact(used)} Tokens`, `Ctx ${compact(used)}`] }
       const counts = finite(limit) ? `${compact(used)}/${compact(limit)}` : ""
       const figure = pct(percent)
-      return { labels: [["Context", gauge(percent, 6, view.ascii), figure, counts].filter(Boolean).join(" "), `Context ${figure}`, `Ctx ${figure}`], tone: percent >= contextAlertAt ? "error" : percent >= contextWarnAt ? "warning" : undefined }
+      const meter = option(view, id, "gauge") === "none" ? "" : gauge(percent, view.gaugeCells ?? 6, view.ascii)
+      return { labels: [["Context", meter, figure, counts].filter(Boolean).join(" "), `Context ${figure}`, `Ctx ${figure}`],
+        tone: percent >= Number(option(view, id, "alertAt")) ? "error" : percent >= Number(option(view, id, "warnAt")) ? "warning" : undefined }
     }
     case "model": {
       const model = label(view, view.model, 32)
       if (!model) return undefined
-      const variant = label(view, view.variant, 14)
+      const variant = option(view, id, "variant") ? label(view, view.variant, 14) : ""
       return { labels: [split(view, model, variant), model, label(view, model, 14)] }
     }
     case "activity": {
       const status = titleCase(label(view, view.activity, 18))
-      const agent = label(view, view.agent, 16)
+      const agent = option(view, id, "agent") ? label(view, view.agent, 16) : ""
       if (!status && !agent) return undefined
       const tone = status === "Running" ? "success" : status.toLowerCase().startsWith("waiting") ? "warning" : "textMuted"
       return { labels: [split(view, status, agent), status || agent], tone }
@@ -256,30 +270,39 @@ function chip(view: View, id: WidgetID): Chip | undefined {
   }
 }
 
-export function row(view: View, order: readonly WidgetID[], width: number): Segment[] {
+export function row(view: View, order: readonly WidgetID[], width: number, style?: Pick<Layout, "spacing" | "separator">): Segment[] {
   if (!Number.isFinite(width) || width < 1) return []
-  const separator = view.ascii ? " | " : " · "
+  const pad = style?.spacing === "relaxed" ? "  " : style?.spacing === "tight" ? "" : " "
+  const mark = style?.separator === "space" ? " " : view.ascii ? "|" : style?.separator === "line" ? "│" : "·"
+  const separator = pad + mark + pad
   const gap = cellWidth(separator)
   let left = Math.floor(width)
-  const chosen: { variants: { text: string; cells: number }[]; index: number; tone?: Tone }[] = []
-  for (const id of new Set(order)) {
+  // Budget complete readings by keep priority, but preserve the owner's display order.
+  const priority = (id: WidgetID) => {
+    const keep = option(view, id, "keep")
+    return keep === "pinned" ? 0 : keep === "high" ? 1 : keep === "low" ? 3 : 2
+  }
+  const ranked = [...new Set(order)].sort((a, b) => priority(a) - priority(b))
+  const chosen: { id: WidgetID; variants: { text: string; cells: number }[]; index: number; tone?: Tone }[] = []
+  for (const id of ranked) {
     const item = chip(view, id)
     if (!item) continue
-    const variants = item.labels.map(text => ({ text, cells: cellWidth(text) })).sort((a, b) => b.cells - a.cells)
+    const labels = option(view, id, "presentation") === "compact" ? item.labels.slice(-1) : item.labels
+    const variants = labels.map(text => ({ text, cells: cellWidth(text) })).sort((a, b) => b.cells - a.cells)
     const index = variants.length - 1
     const cost = variants[index]!.cells + (chosen.length ? gap : 0)
     if (cost > left) continue
-    chosen.push({ variants, index, tone: item.tone })
+    chosen.push({ id, variants, index, tone: item.tone })
     left -= cost
   }
   if (!chosen.length) {
-    const first = order.map(id => chip(view, id)).find(item => item !== undefined)
+    const first = ranked.map(id => chip(view, id)).find(item => item !== undefined)
     if (first) return [{ text: fitText(first.labels.at(-1)!, width, view.ascii), tone: first.tone }]
     return order.includes("server") ? [{ text: fitText("/status-bar", width, view.ascii), tone: "textMuted" }] : []
   }
-  // Spend spare columns in order after fitting complete compact labels.
+  // Spend spare columns in display order after fitting complete compact labels.
   const output: Segment[] = []
-  for (const item of chosen) {
+  for (const item of chosen.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) {
     const base = item.variants[item.index]!
     const best = item.variants.find(v => v.cells <= base.cells + left) ?? base
     left -= best.cells - base.cells
@@ -338,13 +361,13 @@ export function details(view: View, id: WidgetID): string[] {
 }
 
 /** Use absolute percentage levels over the observed span, holding the last observation between sample times. */
-export function sparkline(period: Period, width: number, ascii: boolean): string {
+export function sparkline(period: Period, width: number, ascii: boolean, fillSpan = false): string {
   if (!Number.isFinite(width) || width < 1) return ""
   const samples = period.samples.filter(s => finite(s.at) && finite(s.used) && s.at < period.resetsAt)
   const first = samples[0], last = samples.at(-1)
   if (!first || !last) return ""
   const levels = ascii ? "._-~=+*#" : "▁▂▃▄▅▆▇█"
-  const columns = Math.min(Math.floor(width), samples.length)
+  const columns = fillSpan && last.at > first.at ? Math.floor(width) : Math.min(Math.floor(width), samples.length)
   const time: Timeline = { start: first.at, end: last.at, now: last.at, samples, startKnown: false }
   return Array.from({ length: columns }, (_, index) => {
     const value = index === columns - 1 ? last.used : readAt(time, timeAt(time, index / (columns - 1))).used ?? first.used

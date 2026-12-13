@@ -117,7 +117,7 @@ test("history is lazy, account-specific, and ignores a late response after navig
   const replies: unknown[] = [undefined, "history", 0, "history", 0]
   const alerts: string[] = []
   const requests: string[][] = []
-  const ctx = { renderer: { terminalWidth: 70 }, ui: { dialog: {
+  const ctx = { renderer: { terminalWidth: 70, getSelection: () => null }, ui: { dialog: {
     select: async () => replies.shift(),
     alert: async ({ message }: { message: string }) => alerts.push(message),
   } } } as unknown as Plugin.Context

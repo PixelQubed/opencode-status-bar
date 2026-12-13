@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { layout, widgetPrefs } from "../src/tui/layout"
 import type { AllowanceWindow } from "../src/core/allowance"
 import type { Period } from "../src/core/history"
 import type { ProviderTelemetry, TelemetryState } from "../src/core/telemetry"
@@ -17,6 +18,23 @@ const telemetry = (providers: readonly ProviderTelemetry[]): TelemetryState => (
 const render = (view: View, width: number, order: readonly WidgetID[] = ids) => row(view, order, width).map(segment => segment.text).join("")
 
 describe("Terminal Widgets", () => {
+  test("shares allowance settings and separates row preferences from recorded detail", () => {
+    const prefs = widgetPrefs(layout({ widgetOptions: { allowance: { display: "left", reset: false, gauge: "none" } } }))
+    const view = { ...base, prefs, state: telemetry([fixture]) }
+    expect(render(view, 100)).toBe("Terminal fixt… 63% Left")
+    expect(details(view, "allowance").join(" ")).toContain("37% Used")
+    expect(render({ ...view, prefs: { ...prefs, allowanceScope: "active" }, providerID: "other" }, 80, ["allowance"])).toBe("")
+    expect(layout({ gaugeCells: -8, staleMinutes: -4, widgetOptions: { allowance: { warnAt: -1 } } })).toEqual(layout())
+  })
+
+  test("keeps a pinned branch on narrow screens without changing display order at full width", () => {
+    const prefs = widgetPrefs(layout({ widgetOptions: { branch: { keep: "pinned" } } }))
+    const view = { ...base, branch: "main", activity: "idle", prefs }
+    expect(render(view, 8, ["activity", "branch"])).toBe("Git main")
+    const line = row(view, ["activity", "branch"], 40, { spacing: "relaxed", separator: "line" })
+    expect(line.map(s => s.text).join("")).toBe("Idle  │  Git main")
+  })
+
   test("shows a current allowance outside the selected model's provider and filters inactive and unrelated accounts", () => {
     const state = telemetry([
       { ...fixture, providerID: "selected", windows: [] },
