@@ -1,9 +1,9 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { countdown, pct } from "../core/format"
 import { parsePeriods, periodFits } from "../core/history"
-import { STALE_CHOICES } from "../core/prefs"
+import { SIDES, STALE_CHOICES, type Side } from "../core/prefs"
 import { KEEPS, optionOf, resetOptions, setOption, type OptionValue } from "../core/widget-options"
-import { arrange, layout, widgetPrefs, type Change, type Layout } from "./layout"
+import { arrange, layout, sideName, widgetPrefs, type Change, type Layout } from "./layout"
 import { currentProviders, details, fitText, providerName, sparkline, titles, windowTitle, type View, type WidgetID } from "./widgets"
 
 interface Menu {
@@ -111,6 +111,7 @@ async function appearance(menu: Menu) {
   const key = await selector(menu)({
     title: "Appearance",
     options: [
+      { title: "Edge Padding", value: "padding", footer: label(value.padding) },
       { title: "Widget Spacing", value: "spacing", footer: label(value.spacing) },
       { title: "Separator", value: "separator", footer: label(value.separator) },
       { title: "Gauge Width", value: "gauge", footer: value.gaugeCells + " cells" },
@@ -121,6 +122,9 @@ async function appearance(menu: Menu) {
   if (key === "placement") {
     const next = await choose(menu, "Bottom Row", value.placement, ["app", "chat", "session"] as const, Object.values(placement))
     if (next) await menu.save(draft => { draft.placement = next })
+  } else if (key === "padding") {
+    const next = await choose(menu, "Edge Padding (cells)", value.padding, ["auto", 0, 1, 2, 3, 4] as const)
+    if (next !== undefined) await menu.save(draft => { draft.padding = next })
   } else if (key === "spacing") {
     const next = await choose(menu, "Widget Spacing", value.spacing, ["tight", "normal", "relaxed"] as const)
     if (next) await menu.save(draft => { draft.spacing = next })
@@ -135,33 +139,40 @@ async function appearance(menu: Menu) {
 
 async function editLayout(menu: Menu) {
   const { prefs, save, active } = menu
-  const { order, hidden } = prefs()
+  const { widgets } = prefs()
   const key = await selector(menu)<WidgetID | "reset">({
     title: "Widget Layout",
     options: [
-      ...order.map((id, index) => ({ title: titles[id], value: id, footer: hidden.includes(id) ? "Hidden" : String(index + 1) })),
-      { title: "Restore Default Layout", value: "reset" },
+      ...SIDES.flatMap(side => widgets.filter(w => w.side === side).map(({ id, on }, index) => ({
+        title: titles[id], value: id, category: sideName[side], footer: on ? String(index + 1) : "Hidden",
+      }))),
+      { title: "Restore Default Layout", value: "reset", category: "Layout" },
     ],
   })
   if (!key || !active()) return
-  if (key === "reset") return save(draft => { draft.order = layout().order; draft.hidden = layout().hidden })
-  const index = order.indexOf(key)
-  const change = await selector(menu)<Change | "configure">({
+  if (key === "reset") return save(draft => { draft.widgets = layout().widgets })
+  const item = widgets.find(w => w.id === key)!
+  const group = widgets.filter(w => w.side === item.side)
+  const index = group.indexOf(item)
+  const change = await selector(menu)<Change | "configure" | "anchor">({
     title: titles[key],
     options: [
-      { title: hidden.includes(key) ? "Show Widget" : "Hide Widget", value: "toggle" },
+      { title: item.on ? "Hide Widget" : "Show Widget", value: "toggle" },
+      { title: "Anchor Group", value: "anchor", footer: sideName[item.side] },
+      { title: "Move Earlier", value: "earlier", disabled: index === 0,
+        footer: index > 0 ? "Before " + titles[group[index - 1]!.id] : undefined },
+      { title: "Move Later", value: "later", disabled: index === group.length - 1,
+        footer: index < group.length - 1 ? "After " + titles[group[index + 1]!.id] : undefined },
       { title: "Configure Widget", value: "configure" },
-      { title: "Move Earlier", value: "earlier", disabled: index === 0 },
-      { title: "Move Later", value: "later", disabled: index === order.length - 1 },
     ],
   })
   if (!change || !active()) return
   if (change === "configure") return configure(menu, key)
-  await save(draft => {
-    const next = arrange(layout(draft), key, change)
-    draft.order = next.order
-    draft.hidden = next.hidden
-  })
+  const action = change === "anchor" ? await selector(menu)<Side>({
+    title: "Anchor Group", current: item.side,
+    options: SIDES.map(side => ({ title: sideName[side], value: side })),
+  }) : change
+  if (action && active()) await save(draft => { draft.widgets = arrange(draft, key, action).widgets })
 }
 
 async function historyView(menu: Menu) {
@@ -208,7 +219,7 @@ export async function openMenu(menu: Menu) {
     title: "Status Bar",
     placeholder: "Find a widget or setting",
     options: [
-      ...options.order.map(id => ({ title: titles[id], value: id, category: "Details" })),
+      ...options.widgets.map(({ id }) => ({ title: titles[id], value: id, category: "Details" })),
       { title: "Usage History", value: "history", category: "Details" },
       ...(snapshot.unavailable ? [{ title: "Reconnect to Telemetry", value: "retry" as const, category: "Details" }] : []),
       { title: "Widget Layout", value: "layout", category: "Terminal" },

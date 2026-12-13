@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { layout, widgetPrefs } from "../src/tui/layout"
+import { layout, widgetPrefs, type Layout } from "../src/tui/layout"
 import type { AllowanceWindow } from "../src/core/allowance"
 import type { Period } from "../src/core/history"
 import type { ProviderTelemetry, TelemetryState } from "../src/core/telemetry"
-import { cellWidth, cleanText, currentProviders, details, fitText, ids, row, sparkline, type View, type WidgetID } from "../src/tui/widgets"
+import { cellWidth, cleanText, currentProviders, details, fitText, ids, groups, sparkline, type View, type WidgetID } from "../src/tui/widgets"
 
 const now = 2_000_000_000
 const window: AllowanceWindow = {
@@ -15,6 +15,8 @@ const base: View = { now, ascii: false, unavailable: false }
 const telemetry = (providers: readonly ProviderTelemetry[]): TelemetryState => ({
   version: 2, revision: 1, capture: true, providers, sources: [], seen: [], settings: { endpoints: false, cli: false, cliOff: [] },
 })
+const row = (view: View, order: readonly WidgetID[], width: number, style?: Pick<Layout, "spacing" | "separator">) =>
+  groups(view, [...new Set(order)].map(id => ({ id, on: true, side: "start" })), width, style).flatMap(g => g.parts)
 const render = (view: View, width: number, order: readonly WidgetID[] = ids) => row(view, order, width).map(segment => segment.text).join("")
 
 describe("Terminal Widgets", () => {
@@ -135,4 +137,44 @@ describe("Terminal Widgets", () => {
     expect(sparkline({ ...period, samples: [] }, 12, true)).toBe("")
     expect(sparkline(period, 0, true)).toBe("")
   })
+})
+
+test("anchors each populated group to the application even when either edge is empty", () => {
+  const { widgets } = layout()
+  for (const branch of [undefined, "短", "very-long-branch-name"]) {
+    for (const used of [0, 9900, 10000]) {
+      const view = { ...base, state: telemetry([]), activity: "idle", branch,
+        context: used ? { used, limit: 10000, percent: used / 100 } : undefined }
+      const placed = groups(view, widgets, 119)
+      expect(placed.find(g => g.side === "centre")).toMatchObject({ start: 57, width: 4 })
+      expect(placed.find(g => g.side === "start")?.start).toBe(branch ? 0 : undefined)
+      const end = placed.find(g => g.side === "end")
+      expect(end && end.start + end.width).toBe(used ? 119 : undefined)
+    }
+  }
+  expect(groups(base, widgets.map(w => ({ ...w, on: false })), 60)).toEqual([])
+})
+
+test("never overlaps groups, leaks a separator or splits a wide character during a resize", () => {
+  const settings = layout({ spacing: "relaxed", separator: "line", widgetOptions: { sessions: { keep: "pinned" } } })
+  const view = { ...base, prefs: widgetPrefs(settings), state: telemetry([fixture]), activity: "idle",
+    agent: "部署", branch: "測試👨‍💻é", context: { used: 9000, limit: 10000, percent: 90 },
+    tokens: { input: 900, output: 10, reasoning: 5, cache: { read: 0, write: 0 } } }
+  const at = (width: number) => groups(view, settings.widgets, width, settings)
+  const wide = at(250)
+  expect(wide.map(g => g.side)).toEqual(["start", "centre", "end"])
+  for (let width = 250; width >= 1; width--) {
+    let edge = 0
+    for (const group of at(width)) {
+      const text = group.parts.map(p => p.text).join("")
+      expect(text.trim()).not.toMatch(/^│|│$/u)
+      expect(cellWidth(text)).toBe(group.width)
+      expect(group.start).toBeGreaterThanOrEqual(edge)
+      edge = group.start + group.width
+      expect(edge).toBeLessThanOrEqual(width)
+      if (group.side === "end") expect(edge).toBe(width)
+      if (group.side === "centre") expect(group.start).toBe(Math.floor((width - group.width) / 2))
+    }
+  }
+  expect(at(250)).toEqual(wide)
 })

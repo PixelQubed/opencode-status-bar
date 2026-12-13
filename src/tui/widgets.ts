@@ -2,8 +2,9 @@ import { classify, classifyBalance, evidenceTime, headline, ordered, type Allowa
 import { readAt, timeAt, type Timeline } from "../core/chart"
 import { age, compact, countdown, money, pct, usd, whole } from "../core/format"
 import type { Period } from "../core/history"
-import { DEFAULT_PREFS, type Prefs } from "../core/prefs"
-import type { Layout } from "./layout"
+import { DEFAULT_PREFS, SIDES, type Prefs, type Side } from "../core/prefs"
+import type { Layout, Place } from "./layout"
+import { ghostOf, overflowRank, shedRank, yieldOrder, type Keep, type Priority, type Stage } from "../core/layout"
 import { optionOf } from "../core/widget-options"
 import { readableName } from "../core/provider-logo"
 import { basisOf } from "../core/provenance"
@@ -270,46 +271,111 @@ function chip(view: View, id: WidgetID): Chip | undefined {
   }
 }
 
-export function row(view: View, order: readonly WidgetID[], width: number, style?: Pick<Layout, "spacing" | "separator">): Segment[] {
+export interface Group {
+  side: Side
+  start: number
+  width: number
+  parts: Segment[]
+}
+
+const priorities: Record<WidgetID, Priority> = {
+  allowance: "high", context: "high", model: "high", server: "high",
+  activity: "medium", branch: "medium", tokens: "low", cost: "low",
+}
+
+export function groups(view: View, widgets: readonly Place[], width: number,
+  style?: Pick<Layout, "spacing" | "separator">): Group[] {
   if (!Number.isFinite(width) || width < 1) return []
+  const available = Math.floor(width)
   const pad = style?.spacing === "relaxed" ? "  " : style?.spacing === "tight" ? "" : " "
   const mark = style?.separator === "space" ? " " : view.ascii ? "|" : style?.separator === "line" ? "│" : "·"
   const separator = pad + mark + pad
   const gap = cellWidth(separator)
-  let left = Math.floor(width)
-  // Budget complete readings by keep priority, but preserve the owner's display order.
-  const priority = (id: WidgetID) => {
-    const keep = option(view, id, "keep")
-    return keep === "pinned" ? 0 : keep === "high" ? 1 : keep === "low" ? 3 : 2
-  }
-  const ranked = [...new Set(order)].sort((a, b) => priority(a) - priority(b))
-  const chosen: { id: WidgetID; variants: { text: string; cells: number }[]; index: number; tone?: Tone }[] = []
-  for (const id of ranked) {
-    const item = chip(view, id)
-    if (!item) continue
+  const cells = widgets.flatMap(({ id, side, on }, order) => {
+    const item = on && chip(view, id)
+    if (!item) return []
     const labels = option(view, id, "presentation") === "compact" ? item.labels.slice(-1) : item.labels
-    const variants = labels.map(text => ({ text, cells: cellWidth(text) })).sort((a, b) => b.cells - a.cells)
-    const index = variants.length - 1
-    const cost = variants[index]!.cells + (chosen.length ? gap : 0)
-    if (cost > left) continue
-    chosen.push({ id, variants, index, tone: item.tone })
-    left -= cost
+    const variants = labels.map(text => ({
+      text, width: cellWidth(text), reserve: cellWidth(ghostOf(text)),
+    })).sort((a, b) => b.width - a.width).filter((v, i, all) => !i || v.width < all[i - 1]!.width)
+    return [{ id, side, order, variants, index: 0, tone: item.tone }]
+  })
+  if (!cells.length && widgets.some(w => w.id === "server" && w.on)) {
+    const side = widgets.find(w => w.id === "server")!.side
+    const text = fitText("/status-bar", available, view.ascii)
+    const size = cellWidth(text)
+    return [{ side, start: origin(side, available, size), width: size, parts: [{ text, tone: "textMuted" }] }]
   }
-  if (!chosen.length) {
-    const first = ranked.map(id => chip(view, id)).find(item => item !== undefined)
-    if (first) return [{ text: fitText(first.labels.at(-1)!, width, view.ascii), tone: first.tone }]
-    return order.includes("server") ? [{ text: fitText("/status-bar", width, view.ascii), tone: "textMuted" }] : []
+  const sizes = (reserve: boolean) => {
+    const span = { start: 0, centre: 0, end: 0 }
+    for (const cell of cells) {
+      const variant = cell.variants[cell.index]
+      if (!variant) continue
+      span[cell.side] += (span[cell.side] ? gap : 0) + (reserve ? variant.reserve : variant.width)
+    }
+    return span
   }
-  // Spend spare columns in display order after fitting complete compact labels.
-  const output: Segment[] = []
-  for (const item of chosen.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) {
-    const base = item.variants[item.index]!
-    const best = item.variants.find(v => v.cells <= base.cells + left) ?? base
-    left -= best.cells - base.cells
-    if (output.length) output.push({ text: separator, tone: "textMuted" })
-    output.push({ text: best.text, tone: item.tone })
+  // Only the groups involved in a collision yield. A crowded left side
+  // must never cost the right side a widget that still fits.
+  const conflicts = (span: Record<Side, number>) => {
+    const sides = new Set<Side>()
+    if (!span.centre) {
+      if (span.start + span.end + (span.start && span.end ? gap : 0) > available)
+        for (const side of SIDES) if (span[side]) sides.add(side)
+    } else {
+      const mid = origin("centre", available, span.centre)
+      if (mid < 0) sides.add("centre")
+      if (span.start && span.start + gap > mid) sides.add("start").add("centre")
+      if (span.end && mid + span.centre + gap + span.end > available) sides.add("end").add("centre")
+    }
+    return sides
   }
-  return output
+  while (true) {
+    const crowded = conflicts(sizes(true))
+    if (!crowded.size) break
+    const candidates = cells.filter(c => crowded.has(c.side) && c.index < c.variants.length)
+    const steps = yieldOrder(candidates.map(cell => {
+      const priority = priorities[cell.id]
+      const last = cell.index + 1 === cell.variants.length
+      const stage = Math.min(3, cell.index + (cell.id === "allowance" ? 0 : 1)) as Stage
+      const rank = last ? overflowRank(priority, option(view, cell.id, "keep") as Keep)
+        : shedRank({ priority }, stage)
+      return { cell, order: cell.order, last, rank }
+    }))
+    const step = steps[0]
+    if (!step) break
+    if (step.last) {
+      // Never drop a complete reading just to reserve its next digit.
+      const actual = conflicts(sizes(false))
+      if (!actual.size) break
+      if (!actual.has(step.cell.side)) {
+        steps.find(s => actual.has(s.cell.side))!.cell.index++
+        continue
+      }
+      if (cells.filter(c => c.index < c.variants.length).length === 1) {
+        const variant = step.cell.variants[step.cell.index]!
+        const text = fitText(variant.text, available, view.ascii)
+        const size = cellWidth(text)
+        return [{ side: step.cell.side, start: origin(step.cell.side, available, size), width: size, parts: [{ text, tone: step.cell.tone }] }]
+      }
+    }
+    step.cell.index++
+  }
+  const span = sizes(false)
+  return SIDES.filter(side => span[side]).map(side => {
+    const parts: Segment[] = []
+    for (const cell of cells) {
+      const variant = cell.variants[cell.index]
+      if (!variant || cell.side !== side) continue
+      if (parts.length) parts.push({ text: separator, tone: "textMuted" })
+      parts.push({ text: variant.text, tone: cell.tone })
+    }
+    return { side, start: origin(side, available, span[side]), width: span[side], parts }
+  })
+}
+
+function origin(side: Side, available: number, size: number) {
+  return side === "start" ? 0 : side === "end" ? available - size : Math.floor((available - size) / 2)
 }
 
 function allowanceDetails(view: View): string[] {

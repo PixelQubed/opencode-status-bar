@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { lastAssistantWithUsage } from "@opencode/client/solid"
 import type { Plugin } from "@opencode/plugin/tui"
 import { observe } from "../src/tui/feed"
-import { arrange, layout } from "../src/tui/layout"
+import { arrange, layout, updateLayout, type StoredLayout } from "../src/tui/layout"
 import { openMenu } from "../src/tui/menu"
 import { sessionView, usageStep } from "../src/tui/session"
 import { ids, type View } from "../src/tui/widgets"
@@ -97,13 +97,13 @@ test("cache-only session adapter follows the Desktop usage selector across compa
 
 test("terminal settings repair unknown keys, retain order, hide independently and clamp moves", () => {
   const stored = layout({ order: ["cost", "cost", "bogus" as never], ascii: 1 as never, hidden: ["tokens", "tokens"] })
-  expect(stored.order).toEqual(["cost", ...ids.filter(id => id !== "cost")])
+  expect(stored.widgets.map(w => w.id)).toEqual(["cost", ...ids.filter(id => id !== "cost")])
   expect(stored.ascii).toBe(false)
-  expect(stored.hidden).toEqual(["tokens"])
+  expect(stored.widgets.filter(w => !w.on).map(w => w.id)).toEqual(["tokens"])
   expect(arrange(stored, "cost", "earlier")).toEqual(stored)
-  expect(arrange(stored, "cost", "later").order[1]).toBe("cost")
-  expect(arrange(stored, "tokens", "toggle").hidden).toEqual([])
-  expect(stored.hidden).toEqual(["tokens"])
+  expect(arrange(stored, "cost", "later").widgets[1]?.id).toBe("cost")
+  expect(arrange(stored, "tokens", "toggle").widgets.filter(w => !w.on)).toEqual([])
+  expect(stored.widgets.filter(w => !w.on).map(w => w.id)).toEqual(["tokens"])
 })
 
 test("history is lazy, account-specific, and ignores a late response after navigation", async () => {
@@ -136,4 +136,25 @@ test("history is lazy, account-specific, and ignores a late response after navig
   expect(alerts[0]).toContain("13% to 37%")
   await openMenu(menu)
   expect(alerts).toHaveLength(1)
+})
+
+test("upgrades a flat layout on first edit, preserving local order, visibility and other settings", () => {
+  const draft: StoredLayout = { order: ["branch", "model", "activity"], hidden: ["model"], gaugeCells: 8 }
+  const legacy = layout(draft)
+  expect(legacy.widgets.every(w => w.side === "start")).toBe(true)
+  expect(draft.widgets).toBeUndefined()
+  const moved = arrange(arrange(legacy, "model", "end"), "activity", "end")
+  const earlier = arrange(moved, "activity", "earlier")
+  expect(earlier.widgets.slice(-2)).toEqual([
+    { id: "activity", on: true, side: "end" }, { id: "model", on: false, side: "end" },
+  ])
+  expect(arrange(earlier, "activity", "earlier")).toEqual(earlier)
+  expect(arrange(earlier, "activity", "later")).toEqual(moved)
+  expect(earlier.widgets.slice(0, -2)).toEqual(legacy.widgets.filter(w => !["activity", "model"].includes(w.id)))
+  updateLayout(draft, next => Object.assign(next, arrange(earlier, "branch", "centre")))
+  expect(draft.order).toBeUndefined()
+  expect(draft.hidden).toBeUndefined()
+  expect(layout(JSON.parse(JSON.stringify(draft)))).toEqual(arrange(earlier, "branch", "centre"))
+  expect(draft.gaugeCells).toBe(8)
+  expect(layout({ widgets: [...draft.widgets!, ...legacy.widgets] }).widgets).toEqual(draft.widgets!)
 })

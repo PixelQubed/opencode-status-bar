@@ -4,10 +4,10 @@ import { createEffect, createMemo, createRoot, createSignal, For, onCleanup, Sho
 import { STATUS_BAR_ID, StatusRpc } from "../rpc"
 import type { TelemetryState } from "../core/telemetry"
 import { observe } from "./feed"
-import { layout, widgetPrefs } from "./layout"
+import { layout, updateLayout, widgetPrefs, type Layout, type StoredLayout } from "./layout"
 import { openMenu } from "./menu"
 import { sessionView } from "./session"
-import { row, type View } from "./widgets"
+import { groups, type View } from "./widgets"
 
 function luminance(colour: Plugin.Context["theme"]["text"]["base"]) {
   const [r, g, b] = colour.toInts()
@@ -19,10 +19,11 @@ export default Plugin.define({
   id: STATUS_BAR_ID,
   setup(ctx) {
     const barPlugin = createRoot(dispose => {
-      const [stored, save] = ctx.storage.store("terminal-layout", { initial: layout() })
+      const [stored, persist] = ctx.storage.store<StoredLayout>("terminal-layout", { initial: {} })
+      const save = (change: (draft: Layout) => void) => persist(draft => updateLayout(draft, change))
       const prefs = createMemo(() => layout(stored))
       const shared = createMemo(() => widgetPrefs(prefs()))
-      const order = createMemo(() => prefs().order.filter(id => !prefs().hidden.includes(id)))
+      const order = createMemo(() => prefs().widgets.filter(w => w.on).map(w => w.id))
       const route = createMemo(() => {
         const page = ctx.ui.router.current()
         return page.type === "session" ? page.sessionID : undefined
@@ -94,7 +95,11 @@ export default Plugin.define({
           return order().length > 0 && (prefs().placement === "app" || page === "session" ||
             (prefs().placement === "chat" && page === "home"))
         })
-        const inset = () => width() < 24 ? 0 : width() < 70 || prefs().spacing === "tight" ? 1 : 2
+        const inset = () => {
+          const padding = prefs().padding
+          const auto = width() < 24 ? 0 : width() < 70 || prefs().spacing === "tight" ? 1 : 2
+          return padding === "auto" ? auto : Math.min(padding, Math.max(0, Math.floor((width() - 1) / 2)))
+        }
         const surface = () => pressed() ? ctx.theme.background.action.primary.pressed
           : hover() ? ctx.theme.background.raised.high : ctx.theme.background.raised.base
         const secondary = createMemo(() => {
@@ -108,12 +113,23 @@ export default Plugin.define({
           const clock = setInterval(() => setNow(Date.now()), 1000)
           onCleanup(() => clearInterval(clock))
         })
-        const segments = createMemo(() => row(view(), order(), width() - 2 * inset(), prefs()), [], {
-          equals: (a, b) => a.length === b.length && a.every((s, i) => s.text === b[i]?.text && s.tone === b[i]?.tone),
+        const placed = createMemo(() => {
+          let edge = 0
+          return groups(view(), prefs().widgets, width() - 2 * inset(), prefs()).map(group => {
+            const margin = group.start - edge
+            edge = group.start + group.width
+            return { ...group, margin }
+          })
+        }, [], {
+          equals: (a, b) => a.length === b.length && a.every((g, i) => {
+            const other = b[i]!
+            return g.start === other.start && g.side === other.side && g.width === other.width &&
+              g.parts.length === other.parts.length && g.parts.every((p, j) => p.text === other.parts[j]?.text && p.tone === other.parts[j]?.tone)
+          }),
         })
         return <Show when={shown()}>
           <box id="status-bar.terminal" width="100%" height={1} flexShrink={0} overflow="hidden"
-            paddingLeft={inset()} paddingRight={inset()} backgroundColor={surface()}
+            flexDirection="row" paddingLeft={inset()} paddingRight={inset()} backgroundColor={surface()}
             onSizeChange={function () { setWidth(this.width) }}
             onMouseOver={() => setHover(true)}
             onMouseOut={() => { setHover(false); setPressed(false) }}
@@ -133,13 +149,16 @@ export default Plugin.define({
               setPressed(false)
               if (!event.isDragging) void open()
             }}>
-            <text wrapMode="none" selectable={false}>
-              <For each={segments()}>{part =>
+            <For each={placed()}>{group =>
+              <text id={"status-bar." + group.side} width={group.width} flexShrink={0} wrapMode="none" selectable={false}
+                marginLeft={group.margin}>
+                <For each={group.parts}>{part =>
                 <span style={{ fg: pressed() ? ctx.theme.text.action.primary.pressed
                   : !part.tone ? ctx.theme.text.base : part.tone === "textMuted"
                   ? secondary() : ctx.theme.text.feedback[part.tone].base }}>{part.text}</span>
-              }</For>
-            </text>
+                }</For>
+              </text>
+            }</For>
           </box>
         </Show>
       }
