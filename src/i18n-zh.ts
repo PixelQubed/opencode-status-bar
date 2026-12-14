@@ -237,7 +237,7 @@ export const zh: Record<MessageKey, string> = {
   "opt.detail.segmentGap.description": "各分段之间的空隙。",
   "opt.detail.rounding.description": "条形与柱形的圆角程度，按完全圆角的百分比计算。",
   "opt.detail.projection": "预测线",
-  "opt.detail.projection.description": "以虚线展示按当前速率推演至重置时的趋势。仅为推算，非实测数据。",
+  "opt.detail.projection.description": "以虚线展示按当前速率推演至重置时的趋势。仅为推算，非已记录数据。",
   "opt.detail.even": "匀速参考线",
   "opt.detail.even.description":
     "展示从周期开始（0%）到重置（100%）匀速消耗时各时刻应达到的比例。仅在已知窗口时长时绘制。",
@@ -248,7 +248,7 @@ export const zh: Record<MessageKey, string> = {
   "opt.detail.crosshair": "十字准线",
   "opt.detail.crosshair.description": "在指针所在时刻显示一条竖向参考线。",
   "opt.detail.points": "数据点高亮",
-  "opt.detail.points.description": "在指针所在时刻高亮各条曲线上的点：实心为实测记录，空心为预测值或匀速线。",
+  "opt.detail.points.description": "在指针所在时刻高亮各条曲线上的点：实心为记录值，空心为预测值或匀速线。",
   "opt.detail.tracking": "指针追踪",
   "opt.detail.tracking.description":
     "“连续”模式读取指针所在的每个时刻；“吸附到观测点”在指针靠近观测点或当前时刻时自动对齐。",
@@ -256,7 +256,7 @@ export const zh: Record<MessageKey, string> = {
   "opt.detail.tracking.snap": "吸附到观测点",
   "opt.detail.tooltip": "悬停提示",
   "opt.detail.tooltip.description":
-    "显示指针所在时刻的时间、占比，以及该数据属于实测、延续上次观测还是预测。",
+    "显示指针所在时刻的时间、占比，以及该数据属于记录值、延续上次记录还是预测。",
   "opt.detail.tooltipValues": "提示内容",
   "opt.detail.tooltipValues.description": "仅显示占比，或同时显示剩余量、匀速参考与趋势预测。",
   "opt.detail.tooltipValues.full": "用量、剩余与速率",
@@ -535,13 +535,13 @@ export const zh: Record<MessageKey, string> = {
   "chart.projection": "趋势预测",
   "chart.local": "基于本地历史绘制",
   "chart.early": "当前窗口刚开始，暂不足以预测",
-  "chart.out": "按当前速率将会耗尽",
+  "chart.out": "按当前速率推算，额度现已耗尽",
   "chart.runsOut": "按当前速率，预计 {{time}} 后耗尽（{{clock}}）",
   "chart.atReset.left": "按当前速率，重置时预计剩余 {{value}}",
   "chart.atReset.used": "按当前速率，重置时预计已用 {{value}}",
   "allowance.demo": "示例数据与历史，并非你的实际用量",
   "chart.basis.projected": "预测",
-  "chart.read.recorded": "实测",
+  "chart.read.recorded": "已记录",
   "chart.read.demo": "示例",
   "chart.read.held": "延续上次记录（{{time}}）",
   "chart.read.projected": "按迄今速率预测",
@@ -582,7 +582,7 @@ export const zh: Record<MessageKey, string> = {
   "unit.output-tokens": "输出 Token",
   "unit.usd": "美元",
 
-  "allowance.basis.observed": "实测",
+  "allowance.basis.observed": "已观测",
   "allowance.basis.reported": "已上报",
   "allowance.basis.calculated": "推算",
   "allowance.basis.estimated": "估算",
@@ -827,7 +827,7 @@ export const zh: Record<MessageKey, string> = {
   "opt.labelCase.upper": "全大写",
   "opt.padding": "内边距",
   "opt.padding.description": "组件内部四周及各部分之间的留白（相对标准留白的百分比）。",
-  "opt.lineOpacity": "透明度",
+  "opt.lineOpacity": "不透明度",
   "opt.lineOpacity.description": "分隔线的显眼程度（相对标准分隔线的百分比）。",
   "opt.lineWeight": "线宽",
   "opt.lineHeight": "高度",
@@ -953,5 +953,5 @@ export const zh: Record<MessageKey, string> = {
 
   na: "—",
   "preview.tag": "预览",
-  "preview.tip": "打开状态栏设置页时显示示例数据；离开设置页后即恢复为你自己的实时数据。",
+  "preview.tip": "预览中可用的提供商额度会照常显示，其他项目可能使用示例数据。离开设置页后不再显示示例数据。",
 }
