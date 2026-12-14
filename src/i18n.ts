@@ -1,3 +1,5 @@
+import { zh } from "./i18n-zh"
+
 /**
  * The bar's copy. English is the source and the fallback for every key. Placeholders are `{{name}}`; plural keys end
  * in a CLDR category (`.one`, `.other`). Labels in the bar itself are kept to a word or two.
@@ -911,5 +913,5 @@ const en = {
   "preview.tip": "Sample figures while Status bar settings is open, where the bar has no live ones. Leave the page to see your own.",
 }
 
-export const i18n = { en }
+export const i18n = { en, zh }
 export type MessageKey = keyof typeof en
