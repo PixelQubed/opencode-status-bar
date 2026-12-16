@@ -43,6 +43,23 @@ test("dynamic key families have copy for every member", () => {
   for (const v of ["ready", "unavailable", "loading"]) expect(en[`diag.link.${v}`]).toBeDefined()
 })
 
+test("zh catalogue covers every en key and preserves placeholders", () => {
+  const zh = i18n.zh as Record<string, string>
+  const enKeys = Object.keys(en).sort()
+  const zhKeys = Object.keys(zh).sort()
+  expect(zhKeys).toEqual(enKeys)
+
+  const placeholders = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]!).sort()
+  const mismatched: string[] = []
+  for (const key of enKeys) {
+    if (!zh[key]?.trim()) mismatched.push(`${key}: empty`)
+    if (placeholders(en[key]!).join(",") !== placeholders(zh[key]!).join(",")) {
+      mismatched.push(`${key}: placeholders ${placeholders(en[key]!).join(",")} != ${placeholders(zh[key]!).join(",")}`)
+    }
+  }
+  expect(mismatched).toEqual([])
+})
+
 test("settings titles are in title case (\"Type of Tuning\"); their descriptions and choices are not", () => {
   const options = new Set([PRESENTATION_OPTION, ...LAYOUT_OPTIONS, ...Object.values(WIDGET_OPTIONS).flat()].map(d => d.key))
   const wrong = Object.entries(en).filter(([key, value]) => isTitleKey(key, options) && titleCase(value) !== value)
