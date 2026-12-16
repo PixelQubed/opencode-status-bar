@@ -39,6 +39,12 @@ For an attached service, the client must be able to resolve the terminal package
 the matching server part for allowances. A remote filesystem path may be unavailable on this computer. Independent
 servers have separate readings. Use the same service and project for a shared view.
 
+## Desktop language
+
+Status Bar follows OpenCode Desktop’s language setting. Choose **简体中文** (Simplified Chinese) in OpenCode
+to see the widget labels, settings and chart tooltips in Chinese. You can switch back to English in the same place.
+The terminal footer keeps its existing language.
+
 ## What the Desktop bar shows by default
 
 From left to right:
