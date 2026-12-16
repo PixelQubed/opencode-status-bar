@@ -1,5 +1,11 @@
 # Qualification
 
+## Status Bar 1.3.0
+
+See the [Windows qualification record](releases/desktop-1.3.0.md) for Desktop language switching,
+charts and companion plugins, plus service and terminal checks on OpenCode 2.4.5 and 2.5.1.
+The [machine-readable results](releases/windows-1.3.0.json) identify the exact candidate and captures.
+
 ## Terminal reference candidate
 
 On 12 December 2026, the Windows candidate based on `db0f515` passed the checks below. Its source manifest

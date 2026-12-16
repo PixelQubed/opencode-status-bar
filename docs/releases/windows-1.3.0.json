@@ -1,0 +1,112 @@
+{
+  "source": "cd18016b0d3f3086462e0bcf75580f3b37d8e13a",
+  "testedAt": "2026-12-16",
+  "platform": "Windows 11 x64 10.0.26200",
+  "inputsSha256": "ca20f23c90e26e6849cfc6ab907f431b168bdfbc82515eef09c11357364a3015",
+  "localCandidateSha256": "58928c834aa8d0c74a6178b27321b1cce965b71c62e13bd1a92d53c9400464fa",
+  "guiSha256": "382a842117bef1b9147d9afa219950a0e2b25733f4e53adce532befdf453e4f1",
+  "tests": 463,
+  "assertions": 10024,
+  "rendererChecks": [
+    "hover",
+    "flicker",
+    "fit",
+    "layout",
+    "settings",
+    "sizes",
+    "graphs",
+    "cli",
+    "cleanup",
+    "perf",
+    "markup"
+  ],
+  "desktop": "2.5.1",
+  "locale": {
+    "englishKeys": 882,
+    "chineseKeys": 882,
+    "placeholderOccurrences": 135,
+    "messagesWithPlaceholders": 109,
+    "revisedKeys": [
+      "opt.detail.projection.description",
+      "opt.detail.points.description",
+      "opt.detail.tooltip.description",
+      "chart.out",
+      "chart.read.recorded",
+      "allowance.basis.observed",
+      "opt.lineOpacity",
+      "preview.tip"
+    ],
+    "afterRestart": "zh-Hans",
+    "fallback": "zh-Hant to English"
+  },
+  "narrowPanelsCssPx": {
+    "widgets": 468,
+    "detail": 468,
+    "providers": 468,
+    "advanced": 468
+  },
+  "windowsScalePercent": 125,
+  "zoomPercent": [
+    100,
+    125,
+    150
+  ],
+  "companions": {
+    "opencode-configurator": "1.1.1",
+    "opencode-wide-mode": "1.2.1",
+    "opencode-extension-manager": "1.3.1"
+  },
+  "taskbookSource": "d773e9272d54892cb05c027e3baf6ac01e3d4e67",
+  "terminalTransport": "Explicit authenticated loopback service",
+  "hosts": [
+    {
+      "host": "2.4.5",
+      "service": [
+        "fresh 1.3.0",
+        "1.2.1 to 1.3.0",
+        "scoped telemetry",
+        "synthetic bridge"
+      ],
+      "conptySHA256": "0c94f7b5674801b9f50ef72a7cf74fbaaa45269c90341b0d689ab297f66f13d4",
+      "settings": [
+        "combined",
+        "reverse",
+        "standalone"
+      ]
+    },
+    {
+      "host": "2.5.1",
+      "service": [
+        "fresh 1.3.0",
+        "1.2.1 to 1.3.0",
+        "scoped telemetry",
+        "synthetic bridge"
+      ],
+      "conptySHA256": "435545fa956faebbe10314a73258dc50100a0f7420d3868c9e54254fea4e6e37",
+      "settings": [
+        "combined",
+        "reverse",
+        "standalone"
+      ]
+    }
+  ],
+  "capturesSha256": {
+    "12-restart": "5fd1cb413c71a5da17ceb4d711263b64b179c4c019bf6c3f5c1391e2144b7046",
+    "17-mixed": "50fb4a60f96f644ffc77563b69b19b5a6cbdb78e26a6406b3a6926a681fb1485",
+    "21-chart": "a8f1fab36e6ebe4790c7e22aa3c8152a968741aecbf732a6d91de5aa43cd1f03",
+    "22-tooltip": "19c76f89ee8879f0df38f9791f150db680d87a83945744c685b25f19a68cc02e",
+    "23-projected": "6b992ae89d03d14c5d609b75f5b3d50aacc3c129fba3e118ce321aa773abf2e4",
+    "25-recorded": "61c11eb93cb564c646846081f29d5a9ee1f88952228a10684baa04006a548fe2",
+    "29-off": "a8172c57ec93b1d579c2b2f34d9b8dfa087d5bb2a2671709deca34765e9d5aa9",
+    "30-on": "4035268a6350cf9b1fb30698efb3fb6dc78f358d1343c62e8676a2369239a4f1",
+    "37-detail": "1482105adaa127812bea005fe07ec9c3c2eddd5a6dad9395a58b45c14b989056",
+    "39-fallback": "ca09f9bb1131ed99166f459932dff44ce5404b97ab4767bc63c3f24265aeb737",
+    "40-english": "342358c61747dc350fe1ff576729e5265f355d7b7d0e7bdc788a44cfc5450ff1",
+    "41-example": "6b1c84d72fbd7d7d3a48d6717cfbe17d49f63e68ab48a3b5953584c1ca3e1b84"
+  },
+  "cleanup": {
+    "profileProcesses": 0,
+    "listeners": 0,
+    "ownerPids": 0
+  }
+}

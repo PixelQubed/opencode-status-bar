@@ -41,9 +41,20 @@ servers have separate readings. Use the same service and project for a shared vi
 
 ## Desktop language
 
-Status Bar follows OpenCode Desktop’s language setting. Choose **简体中文** (Simplified Chinese) in OpenCode
+From Status Bar 1.3.0, open **Settings → Preferences → Language** in OpenCode Desktop and choose **简体中文**
 to see the widget labels, settings and chart tooltips in Chinese. You can switch back to English in the same place.
-The terminal footer keeps its existing language.
+Desktop remembers your choice after a restart. If you select a language that Status Bar does not supply,
+such as Traditional Chinese, the plugin uses English. The terminal footer keeps its existing language.
+
+![Simplified Chinese chart settings and a tooltip showing a sample reading of 21% used and 79% remaining](screenshots/desktop-zh.png)
+
+In an allowance chart, **已记录** (recorded) means Status Bar saved the reading at that point in time.
+The value can still be an estimate (**估算**). **已观测** (observed) describes how the source obtained
+the value. A dashed line shows a projection. When usage reaches 100%, the card says the allowance is
+already exhausted.
+
+While you edit the layout, **预览** (Preview) keeps available provider readings and fills gaps with
+sample data. Leave settings to clear the samples.
 
 ## What the Desktop bar shows by default
 
