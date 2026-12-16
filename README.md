@@ -5,7 +5,7 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-3B3350?style=flat-square)](https://github.com/PixelQubed/opencode-status-bar/blob/main/LICENSE)
 [![Buy me a brew](https://img.shields.io/badge/Buy%20me%20a%20brew-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/pixelqubed)
 
-**Status Bar now spans the OpenCode terminal below the prompt and sidebar.** It also runs on
+Track usage in the **OpenCode terminal** and on
 **OpenCode Desktop 2.4.5 or later**. Both interfaces share the server’s telemetry and keep their own layouts.
 
 - **Check allowances** and reset countdowns, or a balance where the provider reports one.
@@ -13,6 +13,7 @@
 - **Arrange widgets** in left, centre and right groups. Set which ones give way on narrow terminals.
 - **Preview the live footer** inside Configurator and click a reading to edit that widget.
 - **On Desktop**, arrange fourteen widgets by dragging or keyboard and choose from nine gauge styles.
+- Choose **简体中文** in OpenCode for Desktop widgets, charts and settings in Simplified Chinese.
 
 ![The status bar under an OpenCode window, with a provider's allowance detail open: five-hour and weekly use, reset times and source](https://raw.githubusercontent.com/PixelQubed/opencode-status-bar/main/docs/images/hero.png)
 

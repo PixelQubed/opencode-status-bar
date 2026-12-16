@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.0 — Unreleased
+## 1.3.0 — 16 December 2026
 
 **Status Bar now supports Simplified Chinese in OpenCode Desktop.** Choose **简体中文** in OpenCode’s language
 settings to translate the bar, widget details, charts and settings. The terminal footer is unchanged.
