@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 — Unreleased
+
+**Status Bar now supports Simplified Chinese in OpenCode Desktop.** Choose **简体中文** in OpenCode’s language
+settings to translate the bar, widget details, charts and settings. The terminal footer is unchanged.
+
+Thanks to [@TacLoky](https://github.com/TacLoky) for the translation and the test that checks all 882 messages
+and their placeholders in [#12](https://github.com/PixelQubed/opencode-status-bar/pull/12).
+
 ## 1.2.1 — 13 December 2026
 
 **Native TUI support is now documented alongside Desktop.** The README now shows the live footer preview inside Configurator and explains mouse and keyboard access. The installation guide covers terminal setup and standalone use.
